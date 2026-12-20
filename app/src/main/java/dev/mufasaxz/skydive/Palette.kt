@@ -66,7 +66,7 @@ enum class Palette(
             val end = Color.valueOf(shadow.toInt())
             val f = i / 5f
             Color.argb(
-                .38f + f * .62f,
+                .55f + f * .45f,
                 color.red() * (1 - f) + end.red() * f,
                 color.green() * (1 - f) + end.green() * f,
                 color.blue() * (1 - f) + end.blue() * f,

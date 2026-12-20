@@ -39,6 +39,12 @@ class VoiceDecoder(model: Model, useKeyword: Boolean) : AutoCloseable {
         return frame
     }
 
+    fun reset() {
+        previous = null
+        speech.reset()
+        wake?.reset()
+    }
+
     override fun close() {
         wake?.close()
         speech.close()
@@ -53,6 +59,7 @@ object VoiceInput {
         name: String,
         level: (Float) -> Unit,
         state: (Boolean) -> Unit,
+        speaking: () -> Boolean,
         heard: (Transcript, UtteranceBuffer) -> Unit,
     ) {
         check(
@@ -82,6 +89,7 @@ object VoiceInput {
                 mic.startRecording()
                 check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 var silenced: Boolean? = null
+                var echo = false
                 var checks = 0
                 while (currentCoroutineContext().isActive) {
                     val n = mic.read(samples, 0, samples.size)
@@ -97,6 +105,14 @@ object VoiceInput {
                     var energy = 0L
                     for (i in 0 until n) energy += samples[i] * samples[i]
                     level(((sqrt(energy.toDouble() / n) - 50) / 2700).toFloat().coerceIn(0f, 1f))
+                    // Reset both decoders at playback boundaries so a reply cannot become
+                    // the prefix of the next request. Stop remains available during playback.
+                    val playback = withContext(Dispatchers.Main) { speaking() }
+                    if (playback != echo) {
+                        decoder.reset()
+                        audio.clear()
+                        echo = playback
+                    }
                     audio.add(samples, n)
                     val frame = decoder.accept(samples, n)
                     if (frame != null && silenced == false)

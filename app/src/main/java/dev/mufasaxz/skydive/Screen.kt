@@ -21,6 +21,8 @@ class Screen : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val fade = Runnable { clear() }
     private var dialog: AlertDialog? = null
+    val reviewing
+        get() = dialog?.isShowing == true
 
     fun finishGlow() {
         if (edge?.illustration == null && edge?.ink == null) clear()
@@ -68,7 +70,7 @@ class Screen : AccessibilityService() {
                         AccessibilityEvent.TYPE_VIEW_CLICKED,
                     ) && SystemClock.elapsedRealtime() - lastAction > 800L)
         ) {
-            if (sky.session != null) sky.session?.pause()
+            if (sky.session != null) sky.session?.takeOver()
             else {
                 sky.engine.cancel()
                 clear()
@@ -132,9 +134,13 @@ class Screen : AccessibilityService() {
         dialog = null
     }
 
-    fun confirm(title: String, message: String, accept: () -> Unit) {
+    fun confirm(title: String, message: String, accept: () -> Unit) =
+        confirm(title, message, accept, {})
+
+    fun confirm(title: String, message: String, accept: () -> Unit, reject: () -> Unit) {
         dismiss()
         val session = sky.session
+        var accepted = false
         val popup =
             AlertDialog.Builder(
                     this,
@@ -145,6 +151,7 @@ class Screen : AccessibilityService() {
                 .setMessage(message)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Confirm") { _, _ ->
+                    accepted = true
                     handler.postDelayed(
                         { if (sky.unlocked && sky.session === session) accept() },
                         300,
@@ -152,7 +159,10 @@ class Screen : AccessibilityService() {
                 }
                 .create()
         dialog = popup
-        popup.setOnDismissListener { if (dialog === popup) dialog = null }
+        popup.setOnDismissListener {
+            if (dialog === popup) dialog = null
+            if (!accepted) reject()
+        }
         popup.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         popup.show()

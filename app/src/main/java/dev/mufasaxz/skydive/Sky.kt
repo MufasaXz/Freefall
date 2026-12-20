@@ -14,6 +14,9 @@ import org.vosk.Model
 
 class Sky : Application() {
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
+    val reviews
+        get() = prefs.getBoolean("review", true)
+
     val name
         get() = prefs.getString("name", "Main Phone")!!
 
@@ -116,7 +119,6 @@ class Session : Service() {
     private var expire: Job? = null
     private var decodeJob: Job? = null
     private val commandModel by lazy { CommandModel(File(filesDir, "voice-015/commands.bin")) }
-    private var suppressEcho = false
     private var lastPartial = ""
     private var locked = false
     private var invokeWhenReady = false
@@ -131,7 +133,6 @@ class Session : Service() {
                     captureName.value = null
                     invokeWhenReady = false
                     lastPartial = ""
-                    suppressEcho = false
                 } else if (locked) {
                     locked = false
                     if (listening) captureName.value = sky.wake
@@ -275,6 +276,7 @@ class Session : Service() {
                                             if (available && invokeWhenReady) invokeVoice()
                                         }
                                     },
+                                    { replies.speaking },
                                     { frame, audio ->
                                         if (captureName.value == name) hear(frame, audio)
                                     },
@@ -312,8 +314,11 @@ class Session : Service() {
         sky.show("Listening…")
     }
 
+    private val followUpMs
+        get() = if (sky.prefs.getBoolean("followUp", true)) 45000L else 12000L
+
     private fun arm() {
-        awakeUntil = SystemClock.elapsedRealtime() + 12000
+        awakeUntil = SystemClock.elapsedRealtime() + followUpMs
         sky.active = true
         preview = false
         sky.border.sync()
@@ -321,8 +326,18 @@ class Session : Service() {
         sky.update()
         expire?.cancel()
         expire = scope.launch {
-            delay(12000)
-            while ((replies.speaking || decodeJob?.isActive == true) && isActive) delay(300)
+            while (isActive) {
+                delay(250)
+                val now = SystemClock.elapsedRealtime()
+                if (
+                    replies.speaking ||
+                        decodeJob?.isActive == true ||
+                        sky.engine.working ||
+                        sky.screen?.reviewing == true
+                ) {
+                    if (awakeUntil > 0L) awakeUntil = now + followUpMs
+                } else if (now >= awakeUntil) break
+            }
             sky.active = false
             preview = false
             sky.border.sync()
@@ -335,6 +350,16 @@ class Session : Service() {
 
     fun talk(text: String) {
         if (listening && sky.unlocked) replies.say(text)
+    }
+
+    fun takeOver() {
+        if (!sky.active || !sky.unlocked || awakeUntil == 0L) return pause()
+        decodeJob?.cancel()
+        sky.engine.cancel()
+        replies.stop()
+        sky.screen?.clear()
+        arm()
+        sky.show("Listening…")
     }
 
     fun pause() {
@@ -365,16 +390,7 @@ class Session : Service() {
             sky.show("Paused · say ${sky.wake} to resume.")
             return
         }
-        if (
-            !replies.speaking &&
-                suppressEcho &&
-                Commands.heard(phrase, sky.wake, false)?.isNotEmpty() == true
-        )
-            suppressEcho = false
-        if (replies.speaking || suppressEcho) {
-            if (phrase.isNotBlank() || key.isNotBlank() || !partial) suppressEcho = partial
-            return
-        }
+        if (replies.speaking) return
         if (text == null) {
             if (!partial && preview) {
                 preview = false
@@ -400,6 +416,7 @@ class Session : Service() {
                 sky.active = true
                 sky.border.sync()
             }
+            if (now < awakeUntil) awakeUntil = now + followUpMs
             if (text == lastPartial && sky.status == "Listening…") return
             lastPartial = text
             sky.show(text.ifEmpty { "Listening…" })
@@ -446,7 +463,7 @@ class Session : Service() {
             if (action.isBlank()) sky.show("Listening…")
             else {
                 sky.show(action)
-                sky.engine.run(action)
+                sky.engine.run(action, voiceFirst = text)
             }
         }
     }

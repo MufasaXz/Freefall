@@ -232,7 +232,7 @@ object Requests {
         )
             return null
         val rawBody = parts?.get(3).orEmpty()
-        val sendAfter = Regex("(?i) (?:and then|and|then) (?:send it|send the message|hit send)$")
+        val sendAfter = Dictation.dispatch
         val after = parts?.get(2).equals("type", true) && sendAfter.containsMatchIn(rawBody)
         val body = if (after) rawBody.replace(sendAfter, "") else rawBody
         val send =
