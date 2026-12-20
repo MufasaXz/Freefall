@@ -92,7 +92,7 @@ object Commands {
         return Regex("""^(?:sky dive|sky div|ski div|ski dive) \[unk]""")
             .containsMatchIn(keyword) &&
             Regex(
-                    """^(?:hey )?(?!sky diving )\S+(?: \S+)? (?:open|opened|launch|take|click|search|find|send|type|share|show|draw|what|read) .+"""
+                    """^(?:hey )?(?!sky diving )\S+(?: \S+){0,2} (?:turn|switch|set|open|opened|launch|take|click|search|find|send|type|share|show|draw|what|read) .+"""
                 )
                 .matches(clean(phrase))
     }
@@ -142,7 +142,7 @@ object Commands {
         val spoken =
             heard(
                 if (named && isDefaultWake(wake))
-                    clean.replace(Regex("(?i)^(?:hey )?skydiv "), "skydive ")
+                    clean.replace(Regex("(?i)^(?:hey )?sky(?:div|dev|deve|dove) "), "skydive ")
                 else clean,
                 wake,
                 !named,
@@ -156,6 +156,28 @@ object Commands {
                 return first
             return b
         }
+        if (
+            DeviceControls.parse(b) is DeviceControls.Panel &&
+                DeviceControls.parse(a) == null &&
+                !sensitive(a)
+        )
+            return b
+        if (DeviceControls.parse(b) != null && DeviceControls.parse(a) == DeviceControls.parse(b))
+            return b
+        if (
+            Capture.parse(b) != null &&
+                Capture.parse(a) != null &&
+                a.substringBefore(' ') == b.substringBefore(' ')
+        )
+            return b
+        if (
+            Workflow.parse(b) != null &&
+                Workflow.parse(a) != null &&
+                !sensitive(a) &&
+                !sensitive(b) &&
+                a.substringBefore(' ') == b.substringBefore(' ')
+        )
+            return b
         val plan = Requests.parse(b)
         val original = Requests.parse(a)
         if (
@@ -237,9 +259,17 @@ object Commands {
     fun route(raw: String, devices: Collection<String>): Pair<String?, String> {
         val text = raw.trim()
         for (name in devices.sortedByDescending { it.length }) {
-            val prefix = "on $name "
+            val camera =
+                Regex(
+                        """(?i)^((?:(?:open (?:the )?camera,? (?:(?:and|then) )?)?(?:click|take|capture|snap) (?:a |the )?(?:photo|pic|picture)|open (?:the )?camera)) (?:from|on|using|with) (?:my )?${Regex.escape(name)}(,? (?:and|then) .+)?$"""
+                    )
+                    .matchEntire(text)
+            if (camera != null)
+                return name to (camera.groupValues[1] + camera.groupValues[2].removePrefix(","))
+            val namedPrefix =
+                Regex("""(?i)^on (?:my )?${Regex.escape(name)},? (.+)$""").matchEntire(text)
+            if (namedPrefix != null) return name to namedPrefix.groupValues[1]
             val suffix = " on $name"
-            if (text.startsWith(prefix, true)) return name to text.drop(prefix.length).trim()
             if (text.endsWith(suffix, true)) return name to text.dropLast(suffix.length).trim()
         }
         return null to text
@@ -279,6 +309,9 @@ object Commands {
                 "keychain",
                 "onepassword",
                 "paytm",
+                "phonepe",
+                "apps.nbu.paisa",
+                "paypal",
                 "money",
             )
             .any { id.contains(it, true) }
@@ -310,6 +343,12 @@ object Commands {
 
     fun remoteAllowed(text: String): Boolean {
         val s = clean(text)
+        if (
+            DeviceControls.parse(s) != null ||
+                Capture.parse(s) != null ||
+                Requests.parse(s) is Request.Photo
+        )
+            return true
         return s in setOf("camera", "open camera", "stop", "pause", "take over") ||
             listOf("open ", "guide ", "highlight ", "search for ", "type ").any { s.startsWith(it) }
     }

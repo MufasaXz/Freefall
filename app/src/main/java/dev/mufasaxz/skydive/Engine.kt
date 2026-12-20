@@ -35,6 +35,7 @@ class Engine(private val sky: Sky) {
         generation++
         sky.ui?.stopCapture()
         sky.picker = null
+        sky.pendingTorch = null
         job?.cancel()
         sequence?.cancel()
         screen?.dismiss()
@@ -57,15 +58,16 @@ class Engine(private val sky: Sky) {
             sky.session?.pause()
             return
         }
-        if (sky.session?.mesh?.peers?.containsKey(peer) != true) return
+        val link = sky.session?.mesh?.peers?.get(peer) ?: return
         val session = sky.session
-        guard("Request from $peer", text.take(400)) {
-            if (session === sky.session && session?.mesh?.peers?.containsKey(peer) == true)
-                run(text, fromPeer = true)
+        guard("Request from $peer", text) {
+            if (session === sky.session && session?.mesh?.peers?.get(peer) === link)
+                run(text, source = peer)
         }
     }
 
-    fun run(input: String, fromPeer: Boolean = false) {
+    fun run(input: String, source: String? = null) {
+        val fromPeer = source != null
         if (!sky.unlocked || input.isBlank()) return
         cancel()
         val text = Commands.request(input.take(1500))
@@ -96,7 +98,7 @@ class Engine(private val sky: Sky) {
             return status("Yes, I’m listening. What can I do?")
         if (s == "what can you do")
             return status(
-                "I can open apps, guide you on screen, draw, and link phones. Say ask online for a quick fact or ask Google for an AI search."
+                "I can follow visible controls in apps, change volume, open settings, use the flashlight, or request a photo from a paired device."
             )
         if (s == "connections") return status(sky.connections)
         if (s in listOf("what time is it", "time", "tell me the time"))
@@ -153,7 +155,9 @@ class Engine(private val sky: Sky) {
                 if (mesh?.peers?.get(target) == null)
                     return status("$target is offline. Pair it again in Local devices.")
                 if (!Commands.remoteAllowed(command))
-                    return status("Try open camera, open an app, type, search or guide.")
+                    return status(
+                        "Try taking a photo, opening an app or changing a device setting."
+                    )
                 val link = mesh.peers[target]
                 guard("Send to $target?", command) {
                     if (mesh.peers[target] === link) mesh.sendCommand(target, command)
@@ -162,11 +166,64 @@ class Engine(private val sky: Sky) {
                 return
             }
         }
+        Capture.parse(text)?.let { capture ->
+            if (sky.ui == null && screen == null)
+                return status("Open Skydive or enable screen assistance to use the camera.")
+            val app =
+                capture.via?.let { via ->
+                    appIntent(via, false)?.component?.packageName
+                        ?: return status("I couldn’t identify $via on this phone.")
+                }
+            val link = source?.let {
+                mesh?.peers?.get(it) ?: return status("That phone disconnected.")
+            }
+            if (capture.returnToPeer && source == null)
+                return status("Name the connected phone to take the picture.")
+            sky.picker =
+                Sky.Picker(
+                    if (capture.returnToPeer) source else null,
+                    "image/*",
+                    app,
+                    true,
+                    false,
+                    link,
+                    capture.hint,
+                )
+            sky.bringUp()
+            return
+        }
+        DeviceControls.parse(text)?.let { action ->
+            return DeviceControls.perform(sky, action, ::launch)
+        }
         val step = generation
         fun arg(n: Int = 1) = text.split(Regex("\\s+"), limit = n + 1).last()
+        if (fromPeer && Requests.parse(text) is Request.Photo) {
+            val link =
+                source?.let { mesh?.peers?.get(it) }
+                    ?: return status("The requesting device disconnected.")
+            if (sky.ui == null && screen == null) return status("Open Skydive to use the camera.")
+            sky.picker = Sky.Picker(null, "image/*", null, true, true, link)
+            sky.bringUp()
+            return
+        }
         if (!fromPeer) {
             Requests.parse(text)?.let {
                 return execute(it)
+            }
+            Destination.parse(text)?.let { destination ->
+                val app = appIntent(destination.app, false)?.component?.packageName
+                if (app != null && !Commands.protectedPackage(app) && app != sky.packageName)
+                    return navigate(app, destination.app) { status(reach(destination)) }
+            }
+            Workflow.parse(text)?.let { plan ->
+                if (plan.actions.size > 1 || plan.actions.first() !is Workflow.Search) {
+                    val pkg =
+                        if (plan.app != null) appIntent(plan.app, false)?.component?.packageName
+                        else root?.packageName?.toString()
+                    if (pkg == null || Commands.protectedPackage(pkg) || pkg == sky.packageName)
+                        return status("I need an available app with visible controls.")
+                    return navigate(pkg, plan.app ?: pkg) { status(perform(plan)) }
+                }
             }
             Commands.appSearch(text)?.let { (app, query) ->
                 val pkg = appIntent(app, false)?.component?.packageName

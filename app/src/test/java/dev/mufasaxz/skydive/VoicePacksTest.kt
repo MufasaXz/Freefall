@@ -1,0 +1,46 @@
+package dev.mufasaxz.skydive
+
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class VoicePacksTest {
+    @Test
+    fun rejectsBadDownload() = runBlocking {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val zip = File(dir, "wake.tmp").apply { writeText("incomplete") }
+            val packs = VoicePacks(dir)
+            val error = runCatching { packs.install(VoicePacks.Pack.WAKE, zip) }.exceptionOrNull()
+            assertTrue(error is IOException)
+            assertFalse(packs.installed(VoicePacks.Pack.WAKE))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun realSpeechFiles() = runBlocking {
+        val source = System.getenv("SKY_PACK_FIXTURES")
+        val live = System.getenv("SKY_PACK_LIVE") == "1"
+        org.junit.Assume.assumeTrue(source != null || live)
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val packs = VoicePacks(dir)
+            if (!live) {
+                for ((p, name) in
+                    VoicePacks.Pack.entries.zip(
+                        listOf("voice.zip", "commands.bin", "voice.tar.bz2")
+                    )) {
+                    packs.install(p, File(source, name).copyTo(File(dir, name)))
+                }
+            } else packs.ensure { println(it) }
+            assertTrue(VoicePacks.Pack.entries.all { packs.installed(it) })
+            packs.ensure { fail("Already installed") }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}
