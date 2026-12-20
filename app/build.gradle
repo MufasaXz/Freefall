@@ -38,6 +38,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-nearby:19.3.0'
     implementation 'com.google.mlkit:genai-prompt:1.0.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.16.1'
 }
@@ -61,3 +62,8 @@ tasks.register('prepareVoice', Sync) {
 }
 android.sourceSets.main.assets.srcDir(modelDir.get().asFile)
 preBuild.dependsOn 'prepareVoice'
+
+// Robolectric's Android TLS provider inspects the hostname on JDK 17+.
+tasks.withType(Test).configureEach {
+    jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
+}
