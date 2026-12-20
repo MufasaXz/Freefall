@@ -1,12 +1,79 @@
 package dev.mufasaxz.skydive
 
-enum class Mode {
-    Guide,
-    Act,
-    Ask,
-}
-
 object Commands {
+    fun connections(online: Collection<String>, known: Collection<String>): String {
+        val live = online.map { "$it · Connected" }
+        val offline = known.filterNot { it in online }.sorted().map { "$it · Offline" }
+        return (live + offline).joinToString("   /   ").ifEmpty { "No phones connected" }
+    }
+
+    fun request(raw: String): String {
+        val stripped =
+            raw.trim().replace(Regex("""(?i)^(?:(?:can|could|would|will) you |please )+"""), "")
+        val text =
+            if (
+                Regex("""(?i)^(?:type|reply|share|send text|write|on) """).containsMatchIn(stripped)
+            )
+                stripped
+            else stripped.removeSuffix("?")
+        val rules =
+            listOf(
+                "^(?:show me where to (?:tap|click)|show me where|where is|point out|highlight) (?:the )?" to
+                    "highlight ",
+                "^(?:open app switcher)$" to "recent apps",
+                "^(?:launch|bring up|open) (?:the )?" to "open ",
+                "^(?:press|tap on|click on|tap|click) (?:the )?" to "tap ",
+                "^(?:look up|google|search the web for) " to "search for ",
+                "^(?:read my messages|read the messages)$" to "read messages",
+                "^(?:read the screen|what is on my screen)$" to "read screen",
+                "^(?:go to the home screen|go to home|take me home)$" to "home",
+                "^(?:clear the drawing|clear drawing|clear screen)$" to "clear",
+                "^(?:who is connected|which devices are connected|connected devices|connection status|what devices are connected)$" to
+                    "connections",
+            )
+        for ((pattern, prefix) in rules) {
+            val m = Regex(pattern, RegexOption.IGNORE_CASE).find(text) ?: continue
+            return prefix + text.drop(m.value.length).trimEnd('?')
+        }
+        return text
+    }
+
+    fun appSearch(text: String): Pair<String, String>? {
+        val first =
+            Regex(
+                    """open (.{1,42}?) (?:then|and) search (?:for )?(.{1,220})""",
+                    RegexOption.IGNORE_CASE,
+                )
+                .matchEntire(text)
+        val last =
+            Regex("""search (?:for )?(.{1,220}?) (?:in|on) (.{1,42})""", RegexOption.IGNORE_CASE)
+                .matchEntire(text)
+        val (app, query) =
+            when {
+                first != null -> first.groupValues[1] to first.groupValues[2]
+                last != null -> last.groupValues[2] to last.groupValues[1]
+                else -> return null
+            }
+        if (query.contains(" then ", true) || app.contains(" then ", true)) return null
+        return app to query
+    }
+
+    data class FileRequest(val photo: Boolean, val destination: String?, val app: String? = null)
+
+    fun fileRequest(text: String): FileRequest? {
+        val m =
+            Regex(
+                    """(?:share|send|transfer) (?:a |the )?(file|photo|picture|image)(?: to (.{1,48})| (?:using|via|with) (.{1,48}))?""",
+                    RegexOption.IGNORE_CASE,
+                )
+                .matchEntire(text) ?: return null
+        return FileRequest(
+            !m.groupValues[1].equals("file", true),
+            m.groupValues[2].ifBlank { null },
+            m.groupValues[3].takeUnless { it.isBlank() || it.equals("quick share", true) },
+        )
+    }
+
     fun clean(s: String) = s.trim().lowercase().replace(Regex("\\s+"), " ")
 
     val stop = setOf("stop", "pause", "never mind", "cancel", "take over", "stop now")

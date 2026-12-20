@@ -21,29 +21,14 @@ class Screen : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val fade = Runnable { clear() }
     private var dialog: AlertDialog? = null
-    private var sketch: Studio? = null
-
-    fun drawPad() {
-        clear()
-        val panel = Studio(this) { clear() }
-        val params =
-            WindowManager.LayoutParams(
-                -1,
-                -1,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT,
-            )
-        if (runCatching { wm.addView(panel, params) }.isSuccess) {
-            sketch = panel
-            handler.postDelayed(fade, 120000)
-        }
-    }
-
-    fun drawingCommand(s: String) = sketch?.voice(s) == true
 
     fun finishGlow() {
-        if (sketch == null) clear()
+        if (edge?.illustration == null && edge?.ink == null) clear()
+    }
+
+    fun feedback(text: String) {
+        if (edge?.box == null && edge?.illustration == null && edge?.ink == null && dialog == null)
+            glow(label = text)
     }
 
     private var lastAction = 0L
@@ -66,7 +51,7 @@ class Screen : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (sky.session == null || e.packageName == packageName || dialog != null || sketch != null)
+        if (e.packageName == packageName || dialog != null || (sky.session == null && edge == null))
             return
         if (
             e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
@@ -75,8 +60,13 @@ class Screen : AccessibilityService() {
                         AccessibilityEvent.TYPE_VIEW_SCROLLED,
                         AccessibilityEvent.TYPE_VIEW_CLICKED,
                     ) && SystemClock.elapsedRealtime() - lastAction > 800L)
-        )
-            sky.session?.pause()
+        ) {
+            if (sky.session != null) sky.session?.pause()
+            else {
+                sky.engine.cancel()
+                clear()
+            }
+        }
     }
 
     fun acted() {
@@ -85,8 +75,6 @@ class Screen : AccessibilityService() {
 
     fun clear() {
         handler.removeCallbacks(fade)
-        sketch?.let { runCatching { wm.removeView(it) } }
-        sketch = null
         edge?.let { runCatching { wm.removeView(it) } }
         edge = null
     }
@@ -96,8 +84,9 @@ class Screen : AccessibilityService() {
         label: String = "",
         ink: String? = null,
         tool: Tool = Tool.ARROW,
+        sketch: Path? = null,
     ) {
-        if (!sky.unlocked || sketch != null) return
+        if (!sky.unlocked) return
         if (edge == null) {
             val view = Edge(this)
             val params =
@@ -119,12 +108,16 @@ class Screen : AccessibilityService() {
             box = bounds
             caption = label
             this.ink = ink
+            illustration = sketch
             this.tool = tool
             started = SystemClock.uptimeMillis()
             invalidate()
         }
         handler.removeCallbacks(fade)
-        handler.postDelayed(fade, if (bounds != null || ink != null) 10000 else 3500)
+        handler.postDelayed(
+            fade,
+            if (sketch != null || ink != null) 18000 else if (bounds != null) 10000 else 5500,
+        )
     }
 
     fun dismiss() {

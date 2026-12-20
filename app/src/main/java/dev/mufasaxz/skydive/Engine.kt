@@ -62,7 +62,7 @@ class Engine(private val sky: Sky) {
     fun run(input: String, fromPeer: Boolean = false) {
         if (!sky.unlocked || input.isBlank()) return
         cancel()
-        val text = input.trim().take(1500)
+        val text = Commands.request(input.take(1500))
         val s = Commands.clean(text)
         val mesh = sky.session?.mesh
         if (s in Commands.stop) {
@@ -71,11 +71,37 @@ class Engine(private val sky: Sky) {
             sky.show("Paused.")
             return
         }
-        if (!fromPeer && screen?.drawingCommand(s) == true) return
+        if (s == "connections") return status(sky.connections)
+        if (s in listOf("what time is it", "time", "tell me the time"))
+            return status(
+                android.text.format.DateFormat.getTimeFormat(sky).format(java.util.Date())
+            )
+        if (s in listOf("what day is it", "today’s date", "what is the date"))
+            return status(
+                java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL)
+                    .format(java.util.Date())
+            )
+        if (!fromPeer)
+            Commands.fileRequest(text)?.let { file ->
+                val peer =
+                    file.destination?.let { requested ->
+                        mesh?.peers?.keys?.firstOrNull { it.equals(requested, true) }
+                            ?: return status("That phone is offline.")
+                    }
+                if (sky.ui == null && screen == null)
+                    return status("Enable screen assistance to choose files outside Skydive.")
+                val app =
+                    file.app?.let { name ->
+                        appIntent(name)?.component?.packageName
+                            ?: return status("Say the full app name.")
+                    }
+                sky.picker = Sky.Picker(peer, if (file.photo) "image/*" else "*/*", app)
+                sky.bringUp()
+                return
+            }
         if (!fromPeer) {
             val transfer = Commands.transfer(text, mesh?.peers?.keys.orEmpty())
             if (transfer != null && mesh != null) {
-                if (sky.mode != Mode.Act) return status("Use Act mode to share text.")
                 val (to, query, copyVisible) = transfer
                 val value =
                     if (copyVisible)
@@ -90,33 +116,39 @@ class Engine(private val sky: Sky) {
                 guard("Send text to $to?", value) { mesh.sendText(to, value) }
                 return
             }
-            val (target, command) = Commands.route(text, mesh?.peers?.keys.orEmpty())
+            val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
+            val (target, command) = Commands.route(text, (mesh?.peers?.keys.orEmpty() + known))
             if (target != null) {
+                if (mesh?.peers?.get(target) == null)
+                    return status("$target is offline. Pair it again in Local devices.")
                 if (!Commands.remoteAllowed(command))
                     return status("Try open camera, open an app, type, search or guide.")
-                guard("Send to $target?", command) { mesh?.sendCommand(target, command) }
+                val link = mesh.peers[target]
+                guard("Send to $target?", command) {
+                    if (mesh.peers[target] === link) mesh.sendCommand(target, command)
+                    else status("The connection changed. Try again.")
+                }
                 return
             }
         }
-        val mode =
-            when (s) {
-                "guide",
-                "guide mode" -> Mode.Guide
-                "act",
-                "act mode",
-                "control mode" -> Mode.Act
-                "ask",
-                "ask mode" -> Mode.Ask
-                else -> null
-            }
-        if (mode != null) {
-            sky.mode = mode
-            return status("$mode mode")
-        }
-        val act = sky.mode == Mode.Act || fromPeer
         val step = generation
         fun arg(n: Int = 1) = text.split(Regex("\\s+"), limit = n + 1).last()
-        if (!fromPeer && act) {
+        if (!fromPeer) {
+            Commands.appSearch(text)?.let { (app, query) ->
+                val pkg = appIntent(app)?.component?.packageName
+                if (pkg != null) {
+                    val intent =
+                        Intent(Intent.ACTION_SEARCH)
+                            .setPackage(pkg)
+                            .putExtra(SearchManager.QUERY, query)
+                    if (intent.resolveActivity(sky.packageManager) == null)
+                        return status(
+                            "$app doesn’t support direct search. Try open $app then tap search."
+                        )
+                    return guard("Search in $app?", query) { launch(intent) }
+                }
+                if (s.startsWith("open ")) return status("Say the full app name.")
+            }
             val pair = Commands.twoSteps(text)
             if (pair != null) {
                 val (app, follow) = pair
@@ -153,21 +185,27 @@ class Engine(private val sky: Sky) {
             sky.bringUp("devices")
             return
         }
-        if (s.startsWith("ask ") || sky.mode == Mode.Ask && !fromPeer)
-            return ask(if (s.startsWith("ask ")) arg() else text)
+        if (s.startsWith("ask ")) return ask(arg())
         shapeCommand(s)?.let { (tool, label) ->
             return target(label, false, tool)
         }
-        if (s == "draw" || s == "drawing mode" || s == "sketch" || s == "sketch mode") {
-            return screen?.drawPad() ?: status("Enable screen assistance first.")
+        if (s.startsWith("draw ") || s.startsWith("sketch ")) {
+            val overlay = screen ?: return status("Enable screen assistance first.")
+            val idea = arg().take(100)
+            val path = Markings.illustration(idea) ?: return illustrate(idea)
+            overlay.glow(sketch = path)
+            sky.show("Drawing · say clear to dismiss")
+            return
         }
-        if (s.startsWith("draw ") || s.startsWith("write on screen ")) {
-            val value = if (s.startsWith("draw ")) arg() else arg(3)
-            if (value.startsWith("arrow to ", true)) return target(value.drop(9), false)
+        if (
+            s.startsWith("write on screen ") || s.startsWith("write ") && s.endsWith(" on screen")
+        ) {
+            val value = if (s.startsWith("write on screen ")) arg(3) else arg().dropLast(10)
             return screen?.glow(ink = value.take(55)) ?: status("Enable screen assistance first.")
         }
         if (s == "clear") {
             screen?.clear()
+            sky.show("")
             return
         }
         if (s.startsWith("guide ") || s.startsWith("highlight ") || s.startsWith("find "))
@@ -202,9 +240,8 @@ class Engine(private val sky: Sky) {
                 }
             }
         }
-        if (s.startsWith("tap ") || s.startsWith("click ")) return target(arg(), act)
+        if (s.startsWith("tap ") || s.startsWith("click ")) return target(arg(), true)
         if (s.startsWith("copy ")) {
-            if (!act) return target(arg(), false)
             val match =
                 items.firstOrNull { it.label().contains(arg(), true) }?.label()
                     ?: return status("No matching text on screen.")
@@ -222,35 +259,31 @@ class Engine(private val sky: Sky) {
                     s.startsWith("search for ") -> arg(2)
                     else -> arg()
                 }
-            if (!act)
-                return if (s.startsWith("search")) target("search", false) else target(value, false)
             if (s.startsWith("search")) {
                 val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, value)
                 return guard("Search the web?", value) { launch(i) }
             }
             return open(value)
         }
-        if (s.startsWith("share ") || s.startsWith("send file") || s.startsWith("send photo")) {
-            if (!act) return status("Switch to Act mode to share.")
-            if (
-                s == "share file" ||
-                    s == "share photo" ||
-                    s.startsWith("send file") ||
-                    s.startsWith("send photo")
-            ) {
-                sky.bringUp("devices")
-                return status("Choose a device or Android share sheet, then pick your file.")
+        if (s.startsWith("share ")) {
+            val destination =
+                Regex("""(.+?) (?:using|via) (.{1,45})""", RegexOption.IGNORE_CASE)
+                    .matchEntire(arg())
+            val value = destination?.groupValues?.get(1) ?: arg()
+            val app = destination?.groupValues?.get(2)
+            val pkg = app?.let {
+                appIntent(it)?.component?.packageName ?: return status("Say the full app name.")
             }
-            return guard("Share this text?", arg()) {
+            return guard(if (app == null) "Share this text?" else "Share via $app?", value) {
                 val send =
                     Intent(Intent.ACTION_SEND)
                         .setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, arg())
+                        .putExtra(Intent.EXTRA_TEXT, value)
+                        .setPackage(pkg)
                 launch(Intent.createChooser(send, "Share with"))
             }
         }
         if (s.startsWith("type ") || s.startsWith("reply ") || s == "paste") {
-            if (!act) return status("Place the cursor in a field, then say Act mode.")
             val field =
                 items.firstOrNull { it.isEditable && it.isFocused }
                     ?: return status("Select an editable field first.")
@@ -282,9 +315,30 @@ class Engine(private val sky: Sky) {
                 }
             }
         }
-        if (s == "send" || s == "send reply") return target("send", act)
-        if (s.startsWith("scroll ") || s in listOf("back", "go back", "home", "go home")) {
-            if (!act) return status("Use the $s gesture, or switch to Act mode.")
+        if (s == "send" || s == "send reply") return target("send", true)
+        if (s in listOf("volume up", "volume down", "turn up the volume", "turn down the volume")) {
+            val audio = sky.getSystemService(android.media.AudioManager::class.java)
+            audio.adjustStreamVolume(
+                android.media.AudioManager.STREAM_MUSIC,
+                if (s.contains("up")) 1 else -1,
+                android.media.AudioManager.FLAG_SHOW_UI,
+            )
+            return sky.show("Media volume adjusted")
+        }
+        if (
+            s in
+                listOf("recent apps", "show recent apps", "open app switcher", "show notifications")
+        ) {
+            val a = screen ?: return status("Enable screen assistance first.")
+            a.acted()
+            val ok =
+                a.performGlobalAction(
+                    if (s == "show notifications") AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                    else AccessibilityService.GLOBAL_ACTION_RECENTS
+                )
+            return sky.show(if (ok) "Done" else "Action unavailable")
+        }
+        if (s in listOf("scroll up", "scroll down", "back", "go back", "home", "go home")) {
             val a = screen ?: return status("Enable screen assistance first.")
             a.acted()
             val ok =
@@ -316,6 +370,8 @@ class Engine(private val sky: Sky) {
 
     private fun launch(i: Intent) {
         runCatching {
+            if (screen == null && sky.ui == null)
+                return status("Enable screen assistance to open apps in the background.")
             (screen ?: sky).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             sky.show("Opened")
         }
@@ -335,7 +391,8 @@ class Engine(private val sky: Sky) {
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
                 0,
             )
-        val matches = apps.filter { it.loadLabel(pm).toString().equals(name, true) }
+        fun normalized(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        val matches = apps.filter { normalized(it.loadLabel(pm).toString()) == normalized(name) }
         val app =
             matches.singleOrNull()
                 ?: apps.singleOrNull { it.loadLabel(pm).toString().contains(name, true) }
@@ -439,6 +496,35 @@ class Engine(private val sky: Sky) {
         }
     }
 
+    private fun illustrate(idea: String) {
+        sky.show("Drawing on this phone…")
+        job = scope.launch {
+            val fallback = "Custom drawings need Gemini Nano. Try a face, cat, heart or star."
+            try {
+                val ai = Generation.getClient()
+                try {
+                    if (ai.checkStatus() != FeatureStatus.AVAILABLE) {
+                        status(fallback)
+                        return@launch
+                    }
+                    val prompt =
+                        "Create a simple line drawing of the requested object. Output only plain integer x,y pairs between 0 and 100, separated by spaces. Each line is a separate stroke. Maximum 24 lines. No labels or markup. For example a triangle is 50,5 95,90 5,90 50,5. Object: $idea"
+                    val raw = ai.generateContent(prompt).candidates.firstOrNull()?.text.orEmpty()
+                    ensureActive()
+                    val drawing = Markings.strokes(raw)
+                    if (drawing != null && sky.unlocked) {
+                        screen?.glow(sketch = drawing)
+                        sky.show("Drawing · say clear to dismiss")
+                    } else if (sky.unlocked) status("I couldn’t draw that. Try a simpler shape.")
+                } finally {
+                    ai.close()
+                }
+            } catch (_: Exception) {
+                if (isActive) status(fallback)
+            }
+        }
+    }
+
     private fun ask(question: String) {
         val context =
             items.map { it.label().take(120) }.filter { it.isNotEmpty() }.distinct().take(25)
@@ -449,7 +535,7 @@ class Engine(private val sky: Sky) {
                 try {
                     if (ai.checkStatus() != FeatureStatus.AVAILABLE) {
                         status(
-                            "Gemini Nano isn’t ready on this phone. See Voice commands for offline controls."
+                            "Gemini Nano isn’t ready on this phone. Try “open camera” or “highlight search”."
                         )
                         return@launch
                     }
@@ -459,7 +545,7 @@ class Engine(private val sky: Sky) {
                     ensureActive()
                     if (sky.unlocked) {
                         val answer = result.orEmpty().ifBlank { "Try asking another way." }
-                        if (sky.mode == Mode.Guide) {
+                        if (context.isNotEmpty()) {
                             val suggestion =
                                 context
                                     .filter { it.length in 4..48 && answer.contains(it, true) }

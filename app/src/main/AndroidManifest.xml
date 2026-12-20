@@ -31,6 +31,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".Assist" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:exported="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".TileInvocation" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:exported="false" android:taskAffinity=""/>
+        <service android:name=".VoiceTile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:label="Skydive" android:icon="@drawable/mark" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
         <service android:name=".Session" android:foregroundServiceType="microphone|connectedDevice" android:exported="false"/>
         <service android:name=".Screen" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true" android:label="Skydive screen assistance">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

@@ -73,4 +73,50 @@ class CommandsTest {
         assertTrue(Commands.validInviteHost("192.168.43.1"))
         assertTrue(Commands.validInviteHost("172.20.3.8"))
     }
+
+    @Test
+    fun intentIsInferred() {
+        assertEquals("open Maps", Commands.request("Can you please launch Maps?"))
+        assertEquals("highlight search", Commands.request("Show me where to tap the search"))
+        assertEquals("tap Send", Commands.request("Press the Send"))
+        assertEquals("connections", Commands.request("Who is connected?"))
+        assertEquals("type Are you coming?", Commands.request("type Are you coming?"))
+    }
+
+    @Test
+    fun connectedNamesWin() {
+        assertEquals(
+            "Second · Connected   /   Main · Offline",
+            Commands.connections(listOf("Second"), listOf("Main", "Second")),
+        )
+        assertEquals("No phones connected", Commands.connections(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun shareRoutes() {
+        assertEquals(
+            Commands.FileRequest(true, "Spare Phone"),
+            Commands.fileRequest("send a photo to Spare Phone"),
+        )
+        assertEquals(
+            Commands.FileRequest(false, null),
+            Commands.fileRequest("share a file via Quick Share"),
+        )
+        assertEquals(
+            Commands.FileRequest(true, null, "Photos"),
+            Commands.fileRequest("share a photo using Photos"),
+        )
+        assertNull(Commands.fileRequest("send text hello to Spare Phone"))
+    }
+
+    @Test
+    fun appSearchIsScoped() {
+        assertEquals(
+            "YouTube" to "piano lessons",
+            Commands.appSearch("open YouTube and search for piano lessons"),
+        )
+        assertEquals("Photos" to "mountains", Commands.appSearch("search for mountains in Photos"))
+        assertNull(Commands.appSearch("open Photos then search for family then tap send"))
+        assertEquals("type Are you free?", Commands.request("Please type Are you free?"))
+    }
 }

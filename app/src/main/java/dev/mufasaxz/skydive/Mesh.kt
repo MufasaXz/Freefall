@@ -74,7 +74,12 @@ internal fun clientContext(cert: String): SSLContext {
 }
 
 class Mesh(private val session: Session, private val sky: Sky) {
-    class Link(val id: String, val send: (String) -> Unit, val stop: () -> Unit)
+    class Link(
+        val id: String,
+        val transport: String,
+        val send: (String) -> Unit,
+        val stop: () -> Unit,
+    )
 
     val peers = linkedMapOf<String, Link>()
     private val scope = session.scope
@@ -229,6 +234,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val link =
             Link(
                 id,
+                "Wi-Fi",
                 { check(queue.trySend(it).isSuccess) },
                 {
                     queue.close()
@@ -246,7 +252,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 output.writeUTF(sky.name)
                 output.flush()
             }
-            socket.soTimeout = 55000
+            socket.soTimeout = 16000
             val writer =
                 scope.launch(Dispatchers.IO) {
                     try {
@@ -260,7 +266,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
             val heartbeat = scope.launch {
                 while (isActive) {
-                    delay(20000)
+                    delay(5000)
                     queue.trySend("{}")
                 }
             }
@@ -289,7 +295,10 @@ class Mesh(private val session: Session, private val sky: Sky) {
             sky.show("Choose distinct names and connect at most three phones.")
             return false
         }
+        if (!sky.unlocked) return false
         peers[name] = link
+        val history = sky.prefs.getStringSet("known", emptySet()).orEmpty()
+        sky.prefs.edit().putStringSet("known", (peers.keys + history).take(2).toSet()).apply()
         if (!hosting) nearbyClient?.stopDiscovery()
         sky.show("Connected to $name")
         refresh()
@@ -397,6 +406,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                         name,
                         Link(
                             id,
+                            "Nearby",
                             { msg ->
                                 nearby()
                                     .sendPayload(id, Payload.fromBytes(msg.toByteArray()))
@@ -432,9 +442,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun send(peer: String, msg: String) {
         val link = peers[peer] ?: return sky.show("Device disconnected.")
         runCatching {
-                link.send(msg)
-                sky.show("Sent to $peer for review.")
-            }
+            link.send(msg)
+            sky.show("Sent to $peer for review.")
+        }
             .onFailure { sky.show("Link busy.") }
     }
 
@@ -481,6 +491,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
     }
 
+    private fun review(title: String, body: String, accept: () -> Unit): Unit? {
+        val ui = sky.ui
+        if (ui != null) return ui.confirm(title, body, accept = accept)
+        return sky.screen?.confirm(title, body, accept)
+    }
+
     private fun receive(peer: String, msg: String) {
         if (!sky.unlocked || !scope.isActive || msg.length > 30000) return
         runCatching {
@@ -489,7 +505,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
             when (obj.optString("type")) {
                 "action" -> sky.engine.remote(peer, data.take(1500))
                 "text" ->
-                    sky.ui?.confirm("Copy from $peer?", data.take(500)) {
+                    review("Copy from $peer?", data.take(500)) {
                         sky.getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText(peer, data.take(3500)))
                         sky.show("Copied. Focus a field and say paste.")
@@ -507,7 +523,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 "end" ->
                     partial.remove(peer)?.let { (name, stream) ->
                         require(stream.size() == data.toInt())
-                        sky.ui?.confirm(
+                        review(
                             "Save from $peer?",
                             "$name · ${stream.size()} bytes\nSave to Downloads?",
                         ) {
@@ -555,6 +571,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
 
     fun close() {
         nonce = ""
+        invite = null
         attempt++
         runCatching { server?.close() }
         peers.values.toList().forEach { runCatching { it.stop() } }
