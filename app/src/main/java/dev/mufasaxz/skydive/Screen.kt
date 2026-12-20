@@ -40,6 +40,7 @@ class Screen : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        sky.engine.cancel()
         clear()
         dismiss()
         sky.screen = null
@@ -53,7 +54,11 @@ class Screen : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (e.packageName == packageName || dialog != null || (sky.session == null && edge == null))
+        if (
+            e.packageName == packageName ||
+                dialog != null ||
+                (sky.session == null && edge == null && !sky.engine.navigating)
+        )
             return
         if (
             e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
@@ -129,13 +134,21 @@ class Screen : AccessibilityService() {
 
     fun confirm(title: String, message: String, accept: () -> Unit) {
         dismiss()
+        val session = sky.session
         val popup =
-            AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            AlertDialog.Builder(
+                    this,
+                    if (palette().dark) android.R.style.Theme_Material_Dialog_Alert
+                    else android.R.style.Theme_Material_Light_Dialog_Alert,
+                )
                 .setTitle(title)
                 .setMessage(message)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Confirm") { _, _ ->
-                    handler.postDelayed({ if (sky.unlocked && sky.session != null) accept() }, 300)
+                    handler.postDelayed(
+                        { if (sky.unlocked && sky.session === session) accept() },
+                        300,
+                    )
                 }
                 .create()
         dialog = popup

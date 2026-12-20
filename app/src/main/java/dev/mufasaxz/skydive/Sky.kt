@@ -20,7 +20,13 @@ class Sky : Application() {
     val wake
         get() = prefs.getString("wake", "Skydive")!!
 
-    data class Picker(val target: String?, val type: String, val app: String?)
+    data class Picker(
+        val target: String?,
+        val type: String,
+        val app: String?,
+        val capture: Boolean = false,
+        val quick: Boolean = false,
+    )
 
     var picker: Picker? = null
     val connections
@@ -220,25 +226,6 @@ class Session : Service() {
                 val dir = File(filesDir, "voice-015")
                 val flag = File(dir, "ready-v3")
                 if (!flag.exists()) {
-                    fun copyAssets(path: String, folder: File) {
-                        folder.mkdirs()
-                        for (entry in assets.list(path).orEmpty()) {
-                            val source = "$path/$entry"
-                            if (!entry.endsWith(".voicebin")) {
-                                copyAssets(source, File(folder, entry))
-                                continue
-                            }
-                            val out = File(folder, entry.removeSuffix(".voicebin"))
-                            assets.openFd(source).use { fd ->
-                                fd.createInputStream().use { input ->
-                                    out.outputStream().use { output ->
-                                        input.copyTo(output, 262144)
-                                    }
-                                }
-                                check(out.length() == fd.length)
-                            }
-                        }
-                    }
                     copyAssets("voice", dir)
                     check(File(dir, "am/final.mdl").length() > 0)
                     flag.createNewFile()
@@ -315,7 +302,7 @@ class Session : Service() {
         expire?.cancel()
         expire = scope.launch {
             delay(12000)
-            while (replies.speaking && isActive) delay(300)
+            while ((replies.speaking || decodeJob?.isActive == true) && isActive) delay(300)
             sky.active = false
             preview = false
             sky.border.sync()
@@ -350,12 +337,20 @@ class Session : Service() {
         if (locked || !ready || !sky.unlocked || sky.session !== this) return
         val (phrase, key, partial) = frame
         val now = SystemClock.elapsedRealtime()
-        val text = Commands.heard(phrase, sky.wake, now < awakeUntil, key)
+        val verify = !partial && now >= awakeUntil && Commands.verifyWake(phrase, sky.wake, key)
+        val text =
+            Commands.heard(phrase, sky.wake, now < awakeUntil, key) ?: if (verify) "" else null
         if (text in Commands.stop) {
             pause()
             sky.show("Paused · say ${sky.wake} to resume.")
             return
         }
+        if (
+            !replies.speaking &&
+                suppressEcho &&
+                Commands.heard(phrase, sky.wake, false)?.isNotEmpty() == true
+        )
+            suppressEcho = false
         if (replies.speaking || suppressEcho) {
             if (phrase.isNotBlank() || key.isNotBlank() || !partial) suppressEcho = partial
             return
@@ -405,19 +400,27 @@ class Session : Service() {
                     .show()
         }
         decodeJob?.cancel()
-        val uncertain = text.isBlank() && key.endsWith("[unk]") && phrase.isNotBlank()
+        val uncertain =
+            verify ||
+                text.isBlank() && (key.endsWith("[unk]") || phrase.trim().split(" ").size >= 4)
         if (text.isEmpty() && !uncertain) {
             sky.show("Listening…")
             return
         }
-        val named = Commands.heard(phrase, sky.wake, false, key) != null
+        val named = verify || Commands.heard(phrase, sky.wake, false, key) != null
         val clip = audio.copy()
         sky.show("Understanding…")
         decodeJob = scope.launch {
             val second = commandModel.transcribe(clip)
             ensureActive()
             if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
-            val action = Commands.refined(text, second, sky.wake, named)
+            val action = sky.engine.refine(text, second, named)
+            if (verify && action.isBlank() && text.isBlank()) {
+                pause()
+                sky.show("")
+                return@launch
+            }
+            arm()
             if (action.isBlank()) sky.show("Listening…")
             else {
                 sky.show(action)
@@ -439,5 +442,25 @@ class Session : Service() {
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
         sky.ui?.devicesChanged()
         super.onDestroy()
+    }
+}
+
+fun Context.copyAssets(path: String, folder: File) {
+    folder.mkdirs()
+    for (entry in assets.list(path).orEmpty()) {
+        val source = "$path/$entry"
+        if (!entry.endsWith(".voicebin")) {
+            copyAssets(source, File(folder, entry))
+            continue
+        }
+        val out = File(folder, entry.removeSuffix(".voicebin"))
+        assets.openFd(source).use { fd ->
+            fd.createInputStream().use { input ->
+                out.outputStream().use { output ->
+                    input.copyTo(output, 262144)
+                }
+            }
+            check(out.length() == fd.length)
+        }
     }
 }

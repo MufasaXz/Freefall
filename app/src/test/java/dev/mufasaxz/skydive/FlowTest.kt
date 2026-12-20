@@ -73,4 +73,40 @@ class FlowTest {
         assertTrue(sky.prefs.getBoolean("voiceStopped", false))
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun appearanceAndYouTubeLinks() {
+        val controller = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = controller.get()
+        val sky = ui.application as Sky
+        for (option in listOf("Light", "Dark", "Gemini")) {
+            sky.prefs.edit().putString("theme", option).commit()
+            val colors = ui.palette()
+            assertEquals(option.uppercase(), colors.name)
+            assertEquals(6, colors.dots.toSet().size)
+            assertTrue(
+                androidx.core.graphics.ColorUtils.calculateContrast(colors.fg, colors.base) > 7
+            )
+            assertTrue(
+                androidx.core.graphics.ColorUtils.calculateContrast(
+                    colors.onAccent,
+                    colors.accent,
+                ) > 4.5
+            )
+        }
+        sky.engine.run("Open YT and search for PW lecture and open this channel videos")
+        assertEquals(
+            "https://www.youtube.com/@PhysicsWallah/videos",
+            org.robolectric.Shadows.shadowOf(sky).nextStartedActivity.dataString,
+        )
+        sky.engine.run("Search for science & maths on YouTube")
+        assertEquals(
+            "science & maths",
+            org.robolectric.Shadows.shadowOf(sky)
+                .nextStartedActivity
+                .data
+                ?.getQueryParameter("search_query"),
+        )
+        controller.pause().stop().destroy()
+    }
 }
