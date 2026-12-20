@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+*.jks
+*.p12
+*.keystore
+*.apk
+local.properties
+*.env
+*.log
+app/src/main/assets/voice.zip

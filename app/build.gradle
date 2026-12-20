@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' version '9.1.1' }
+android {
+    namespace 'dev.mufasaxz.skydive'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.mufasaxz.skydive'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a','armeabi-v7a','x86_64' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    if (System.getenv('SKY_STORE')) {
+        signingConfigs {
+            upload {
+                storeFile file(System.getenv('SKY_STORE'))
+                storePassword System.getenv('SKY_PASSWORD')
+                keyAlias 'skydive'
+                keyPassword System.getenv('SKY_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.upload
+    }
+    androidResources { noCompress += ['zip'] }
+    testOptions { unitTests.includeAndroidResources = true }
+    packaging { resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
+}
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'androidx.activity:activity-ktx:1.11.0'
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'com.google.android.gms:play-services-nearby:19.3.0'
+    implementation 'com.google.mlkit:genai-prompt:1.0.0'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+tasks.register('checkVoice') {
+    doLast {
+        if (!file('src/main/assets/voice.zip').exists()) throw new GradleException('Run scripts/model.sh first')
+    }
+}
+preBuild.dependsOn 'checkVoice'
