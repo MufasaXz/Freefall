@@ -14,7 +14,6 @@ import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
 import java.io.File
-import java.util.zip.ZipInputStream
 
 class Sky : Application() {
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -63,6 +62,8 @@ class Session : Service(), RecognitionListener {
     private var voice:TextToSpeech? = null
     private var expire:Job? = null
     private var speechReady = false
+    private var speakingUntil=0L
+    private var lastPartial=""
     private val lock = object: BroadcastReceiver(){
         override fun onReceive(c:Context,i:Intent) { sky.finishSession() }
     }
@@ -89,7 +90,7 @@ class Session : Service(), RecognitionListener {
             .setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null,"End session",stop).build()).build()
         val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-            (if(listening) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            (if(listening && Build.VERSION.SDK_INT>=30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         startForeground(56,n,type)
     }
     override fun onStartCommand(intent:Intent?, flags:Int, startId:Int):Int {
@@ -110,16 +111,27 @@ class Session : Service(), RecognitionListener {
                     val dir=File(filesDir,"voice-015")
                     val flag=File(dir,"ready")
                     if(!flag.exists()) {
-                        ZipInputStream(assets.open("voice.zip")).use { zip ->
-                            while(true) {
-                                val entry=zip.nextEntry ?: break
-                                val out=File(dir,entry.name.substringAfter('/'))
-                                if(entry.isDirectory) continue
-                                require(out.canonicalPath.startsWith(dir.canonicalPath+"/"))
-                                out.parentFile!!.mkdirs()
-                                out.outputStream().use { zip.copyTo(it) }
+                        fun copyAssets(path:String, folder:File) {
+                            folder.mkdirs()
+                            for(entry in assets.list(path).orEmpty()) {
+                                val source="$path/$entry"
+                                if(!entry.endsWith(".voicebin")) {
+                                    copyAssets(source,File(folder,entry))
+                                    continue
+                                }
+                                val out=File(folder,entry.removeSuffix(".voicebin"))
+                                assets.openFd(source).use { fd ->
+                                    fd.createInputStream().use { input ->
+                                        out.outputStream().use { output ->
+                                            input.copyTo(output, 262144)
+                                        }
+                                    }
+                                    check(out.length()==fd.length)
+                                }
                             }
                         }
+                        copyAssets("voice",dir)
+                        check(File(dir,"am/final.mdl").length()>0)
                         flag.createNewFile()
                     }
                     val loaded=Model(dir.absolutePath)
@@ -144,12 +156,15 @@ class Session : Service(), RecognitionListener {
         expire=scope.launch {
             delay(12000)
             sky.active=false
-            sky.screen?.clear()
+            sky.screen?.finishGlow()
             sky.update()
         }
     }
     fun talk(text:String) {
-        if(listening && speechReady && sky.unlocked) voice?.speak(text.take(1500),TextToSpeech.QUEUE_FLUSH,null,"reply")
+        if(listening && speechReady && sky.unlocked) {
+            speakingUntil=SystemClock.elapsedRealtime()+800
+            voice?.speak(text.take(1500),TextToSpeech.QUEUE_FLUSH,null,"reply")
+        }
     }
     fun pause() {
         awakeUntil=0
@@ -165,7 +180,10 @@ class Session : Service(), RecognitionListener {
         val phrase=JSONObject(json).optString(if(partial) "partial" else "text")
         if(phrase.isBlank()) return
         val named=Commands.heard(phrase,sky.wake,false)
-        if(voice?.isSpeaking==true && named==null) return
+        if(voice?.isSpeaking==true || SystemClock.elapsedRealtime()<speakingUntil) {
+            // Never allow a reply or text read aloud to become a new action.
+            if(named !in Commands.stop) return
+        }
         val text=Commands.heard(phrase,sky.wake,SystemClock.elapsedRealtime()<awakeUntil) ?: return
         if(text in Commands.stop) {
             pause()
@@ -173,6 +191,8 @@ class Session : Service(), RecognitionListener {
             return
         }
         if(partial) {
+            if(phrase==lastPartial) return
+            lastPartial=phrase
             if(!sky.active || named!=null) {
                 voice?.stop()
                 sky.screen?.glow()
@@ -180,6 +200,7 @@ class Session : Service(), RecognitionListener {
             sky.show(if(text.isEmpty()) "Listening…" else text)
             return
         }
+        lastPartial=""
         arm()
         if(text.isEmpty()) { sky.show("Listening…"); return }
         sky.engine.run(text)

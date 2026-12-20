@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.*
 import android.os.*
+import android.graphics.Path
+import android.widget.Button
+import android.widget.FrameLayout
 import android.view.*
 import android.view.accessibility.*
 import com.google.mlkit.vision.common.InputImage
@@ -18,6 +21,44 @@ class Screen:AccessibilityService() {
     private val handler=Handler(Looper.getMainLooper())
     private val fade=Runnable { clear() }
     private var dialog:AlertDialog?=null
+    private var sketch:FrameLayout?=null
+    fun drawPad() {
+        clear()
+        val panel=FrameLayout(this)
+        val ink=object:View(this) {
+            val path=Path()
+            val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeWidth=dp(4).toFloat()
+                color=Color.rgb(127,228,255)
+                strokeJoin=Paint.Join.ROUND
+                strokeCap=Paint.Cap.ROUND
+                style=Paint.Style.STROKE
+            }
+            override fun onDraw(c:Canvas) { c.drawPath(path,pen) }
+            override fun onTouchEvent(event:MotionEvent):Boolean {
+                when(event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> path.moveTo(event.x,event.y)
+                    MotionEvent.ACTION_MOVE -> path.lineTo(event.x,event.y)
+                    MotionEvent.ACTION_UP -> performClick()
+                }
+                invalidate()
+                return true
+            }
+            override fun performClick():Boolean { super.performClick(); return true }
+        }
+        panel.addView(ink)
+        panel.addView(Button(this).apply {
+            text="Close drawing"
+            setOnClickListener { clear() }
+        },FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=dp(20) })
+        val params=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT)
+        if(runCatching { wm.addView(panel,params) }.isSuccess) {
+            sketch=panel
+            handler.postDelayed(fade,120000)
+        }
+    }
+    fun finishGlow() { if(sketch==null) clear() }
     private var lastAction=0L
     override fun onServiceConnected() { sky.screen=this; sky.update() }
     override fun onDestroy() {
@@ -28,7 +69,7 @@ class Screen:AccessibilityService() {
     }
     override fun onInterrupt() { sky.session?.pause() }
     override fun onAccessibilityEvent(e:AccessibilityEvent) {
-        if(sky.session==null || e.packageName==packageName || dialog!=null) return
+        if(sky.session==null || e.packageName==packageName || dialog!=null || sketch!=null) return
         if(e.eventType==AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
             (e.eventType in listOf(AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_VIEW_CLICKED)
              && SystemClock.elapsedRealtime()-lastAction>800L)) sky.session?.pause()
@@ -36,11 +77,13 @@ class Screen:AccessibilityService() {
     fun acted(){ lastAction=SystemClock.elapsedRealtime() }
     fun clear() {
         handler.removeCallbacks(fade)
+        sketch?.let { runCatching { wm.removeView(it) } }
+        sketch=null
         edge?.let { runCatching { wm.removeView(it) } }
         edge=null
     }
     fun glow(bounds:Rect?=null,label:String="",ink:String?=null) {
-        if(!sky.unlocked) return
+        if(!sky.unlocked || sketch!=null) return
         if(edge==null) {
             val view=Edge(this)
             val params=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
