@@ -78,15 +78,105 @@ object Commands {
 
     val stop = setOf("stop", "pause", "never mind", "cancel", "take over", "stop now")
 
-    fun heard(phrase: String, name: String, awake: Boolean): String? {
+    private val wakeNames =
+        listOf("sky dive", "skydive", "sky devie", "skidive", "sky die", "sky div", "skye dive")
+
+    fun isDefaultWake(name: String) =
+        clean(name) in listOf("skydive", "sky dive", "skidive", "sky devie")
+
+    fun heard(phrase: String, name: String, awake: Boolean, keyword: String = ""): String? {
         val words = clean(phrase).removePrefix("hey ")
-        val key = clean(name)
-        val aliases = if (key == "skydive") listOf("sky dive", "skydive") else listOf(key)
+        val standard = isDefaultWake(name)
+        val aliases = if (standard) wakeNames else listOf(clean(name))
+        if (
+            standard &&
+                keyword.removePrefix("hey ").startsWith("sky dive") &&
+                words in setOf("skydive i", "sky device", "sky dev", "sky divvy")
+        )
+            return ""
         for (alias in aliases) {
             if (words == alias) return ""
             if (words.startsWith("$alias ")) return words.drop(alias.length + 1)
         }
-        return words.takeIf { awake || it in stop }
+        if (words in stop) return words
+        // A wake-only match can open a listening window, never execute a guess.
+        if (standard && words != "sky diving" && !words.startsWith("sky diving ")) {
+            val key = clean(keyword).removePrefix("hey ")
+            if (
+                key in
+                    setOf(
+                        "sky dive",
+                        "sky dive eye",
+                        "sky div eye",
+                        "ski div",
+                        "ski dive",
+                        "sky div",
+                    )
+            )
+                return ""
+            if (key == "sky dive [unk]" && words.startsWith("sky ")) return ""
+        }
+        return words.takeIf { awake && it.isNotBlank() }
+    }
+
+    // A second pass may improve dictation or recover a missed label. Never
+    // let an uncertain transcription silently change the requested action.
+    fun refined(first: String, transcript: String?, wake: String, named: Boolean): String {
+        val clean =
+            transcript?.trim()?.trimEnd('.', '!', '?')?.replace(Regex("""[,.:!]\s+"""), " ")
+                ?: return first
+        if (clean.isEmpty() || clean.startsWith("[") || clean.startsWith("(")) return first
+        val spoken = heard(clean, wake, !named) ?: return first
+        if (spoken.isBlank() || spoken in stop) return first
+        val a = request(first)
+        val b = request(spoken)
+        if (first.isBlank()) return b
+        if (
+            b.startsWith("ask online ") && !a.startsWith("ask online ") ||
+                b.startsWith("ask google ") && !a.startsWith("ask google ")
+        )
+            return first
+        if (a.startsWith("open ") && (a.contains(" then ") || a.contains(" and "))) return first
+        if (a.startsWith("open ") && (b.contains(" then ") || b.contains(" and "))) return first
+        if (
+            a.startsWith("open ") &&
+                a.substringAfter(" ") in setOf("camera", "photos", "maps", "settings")
+        )
+            return first
+        val verb = a.substringBefore(' ')
+        if (!verb.equals(b.substringBefore(' '), true)) {
+            if (
+                verb.lowercase() in setOf("what", "who", "when", "where", "why", "how", "which") &&
+                    b.substringBefore(' ').lowercase() in
+                        setOf("what", "who", "when", "where", "why", "how", "which")
+            )
+                return b
+            return first
+        }
+        if (sensitive(a) || sensitive(b)) return first
+        return if (
+            verb.lowercase() in
+                setOf(
+                    "type",
+                    "reply",
+                    "write",
+                    "draw",
+                    "search",
+                    "ask",
+                    "what",
+                    "who",
+                    "where",
+                    "how",
+                    "why",
+                    "when",
+                    "which",
+                    "open",
+                    "find",
+                    "highlight",
+                )
+        )
+            b
+        else first
     }
 
     fun route(raw: String, devices: Collection<String>): Pair<String?, String> {
@@ -103,7 +193,7 @@ object Commands {
     fun twoSteps(text: String): Pair<String, String>? {
         val match =
             Regex(
-                    """open (.{1,48}?) then ((?:guide|find|highlight|tap|click) .{1,90}|scroll (?:up|down)|read screen)""",
+                    """open (.{1,48}?) (?:and then|then|and) ((?:guide|find|highlight|tap|click) .{1,90}|scroll (?:up|down)|read screen)""",
                     RegexOption.IGNORE_CASE,
                 )
                 .matchEntire(text.trim()) ?: return null

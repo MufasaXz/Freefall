@@ -24,7 +24,7 @@ abstract class Motion(c: Context) : View(c) {
     var time = 0f
 
     override fun onDraw(canvas: Canvas) {
-        if (ValueAnimator.areAnimatorsEnabled()) {
+        if (ValueAnimator.areAnimatorsEnabled() && isShown) {
             time = (android.os.SystemClock.uptimeMillis() % 600000L) / 1000f
             postInvalidateOnAnimation()
         }
@@ -34,7 +34,7 @@ abstract class Motion(c: Context) : View(c) {
     abstract fun drawFrame(canvas: Canvas, w: Float, h: Float)
 }
 
-// Equal-area latitude bands rotate in 3D and unfold into rows of sound waves.
+// The listening wave takes priority over the idle choreography.
 class Particles(c: Context) : Motion(c) {
     var live = false
         set(value) {
@@ -49,7 +49,10 @@ class Particles(c: Context) : Motion(c) {
         }
 
     private var mix = 0f
-    private var rotation = 0f
+    private val scenes = ParticleScenes()
+    private var elapsed = 0f
+    private var level = 0f
+    private val sky = c.applicationContext as Sky
     private var previous = 0f
     private val dots = Array(6) { FloatArray(2400) }
     private val count = IntArray(6)
@@ -69,29 +72,17 @@ class Particles(c: Context) : Motion(c) {
         previous = time
         val target = if (live || typing) 1f else 0f
         mix = if (ValueAnimator.areAnimatorsEnabled()) mix + (target - mix) * step * 6 else target
-        rotation += step * (.21f + .25f * mix)
-        val radius = min(w * .354f, h * .414f) * (1f + .024f * sin(time * 1.65f))
-        val wave = mix * mix * (3 - 2 * mix)
+        elapsed += step
+        level += ((if (live) sky.level else 0f) - level) * min(1f, step * 12)
+        val radius = min(w * .354f, h * .414f) * (1f + .023f * sin(elapsed * 1.65f))
+        val positions = scenes.frame(elapsed, mix, level)
         count.fill(0)
-        for (i in 0 until 1152) {
-            val y = 1f - (i + .5f) / 576
-            val a = i * 2.39996323f + rotation
-            val r = sqrt(1 - y * y)
-            val z = sin(a) * r
-            val ripple = 1 + .049f * sin(y * 7 + rotation * 8 + z * 2)
-            val scale = radius * ripple * (.96f + .16f * z)
-            val x = cos(a) * r * scale
-            val u = (i % 72) / 71f
-            val phase = u * 8 + time * 3 + i / 72 * .19f
-            val wy =
-                radius *
-                    (sin(phase) * .33f + cos(phase * 1.8f) * .11f + (i / 72 - 7.5f) * .042f) *
-                    sin(u * PI.toFloat())
-            val level = ((z + 1) * 2.999f).toInt().coerceIn(0, 5)
-            val at = count[level]
-            dots[level][at] = w / 2 + x * (1 - wave) + (u - .5f) * w * .97f * wave
-            dots[level][at + 1] = h / 2 + y * scale * (1 - wave) + wy * wave
-            count[level] += 2
+        for (i in 0 until ParticleScenes.COUNT) {
+            val bucket = (positions[3 * i + 2] * 6).toInt().coerceIn(0, 5)
+            val at = count[bucket]
+            dots[bucket][at] = w / 2 + positions[3 * i] * radius
+            dots[bucket][at + 1] = h / 2 + positions[3 * i + 1] * radius
+            count[bucket] += 2
         }
         paint.strokeCap = Paint.Cap.ROUND
         for (i in count.indices) {
@@ -152,6 +143,7 @@ class Night(c: Context) : View(c) {
 }
 
 class Edge(c: Context) : Motion(c) {
+    private val border = DotBorder(resources.displayMetrics.density)
     var tool = Tool.ARROW
     var started = 0L
     var box: Rect? = null
@@ -168,11 +160,7 @@ class Edge(c: Context) : Motion(c) {
                 setLocalMatrix(Matrix().apply { setRotate(time * 72, w / 2, h / 2) })
             }
         p.style = Paint.Style.STROKE
-        for (i in 10 downTo 1) {
-            p.alpha = if (i == 1) 255 else 10 + (10 - i) * 3
-            p.strokeWidth = s * i * (3.7f + sin(time * 4) * .8f)
-            canvas.drawRoundRect(0f, 0f, w, h, 28 * s, 28 * s, p)
-        }
+        if (!(context.applicationContext as Sky).border.visible) border.draw(canvas, w, h, time, 0f)
         p.alpha = 255
         p.strokeWidth = s * 3
         box?.let {

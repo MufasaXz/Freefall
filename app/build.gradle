@@ -6,7 +6,7 @@ android {
         applicationId 'dev.mufasaxz.skydive'
         minSdk 29
         targetSdk 36
-        versionCode 2
+        versionCode 3
         versionName '1.0'
         ndk { abiFilters 'arm64-v8a','armeabi-v7a','x86_64' }
     }
@@ -44,7 +44,7 @@ dependencies {
 }
 tasks.register('checkVoice') {
     doLast {
-        if (!file('model/voice.zip').exists()) throw new GradleException('Run scripts/model.sh first')
+        if (!file('model/voice.zip').exists() || !file('model/commands.bin').exists() || !file('model/whisper.cpp-1.9.6/CMakeLists.txt').exists()) throw new GradleException('Run scripts/model.sh first')
     }
 }
 preBuild.dependsOn 'checkVoice'
@@ -58,6 +58,7 @@ tasks.register('prepareVoice', Sync) {
         }
         includeEmptyDirs = false
     }
+    from('model/commands.bin') { into 'voice'; rename { 'commands.bin.voicebin' } }
     into modelDir
 }
 android.sourceSets.main.assets.srcDir(modelDir.get().asFile)
@@ -67,3 +68,12 @@ preBuild.dependsOn 'prepareVoice'
 tasks.withType(Test).configureEach {
     jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
 }
+
+tasks.register('prepareCommands', Exec) {
+    dependsOn 'checkVoice'
+    inputs.files(fileTree('src/main/cpp'), file('model/whisper-source.tar.gz'),file('../scripts/native.sh'))
+    outputs.dir(layout.buildDirectory.dir('generated/native'))
+    commandLine 'bash', '../scripts/native.sh'
+}
+android.sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir('generated/native').get().asFile)
+preBuild.dependsOn 'prepareCommands'

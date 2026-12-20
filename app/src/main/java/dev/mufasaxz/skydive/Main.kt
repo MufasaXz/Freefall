@@ -336,12 +336,23 @@ class Main : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         sky.ui = this
+        sky.border.sync()
+        if (
+            sky.session?.listening != true &&
+                prefs.getBoolean("handsFree", false) &&
+                !prefs.getBoolean("voiceStopped", false) &&
+                granted(RECORD_AUDIO) &&
+                sky.unlocked
+        ) {
+            startForegroundService(Intent(this, Session::class.java).setAction("voice"))
+        }
         devicesChanged()
         checkPicker()
     }
 
     override fun onPause() {
         if (sky.ui === this) sky.ui = null
+        sky.border.sync()
         super.onPause()
     }
 
@@ -358,7 +369,7 @@ class Main : ComponentActivity() {
         val session = sky.session
         val ready = session?.ready == true
         val live = session?.listening == true
-        val waiting = sky.status == "Listening…"
+        val waiting = sky.active && sky.status == "Listening…"
         art?.live = sky.active
         headline?.text =
             when {
@@ -372,8 +383,8 @@ class Main : ComponentActivity() {
                 page != "home" -> sky.status
                 waiting -> "What would you like to do?"
                 sky.status.isNotEmpty() -> sky.status
-                ready && sky.screen == null ->
-                    "Enable screen assistance in Settings for app controls."
+                ready && sky.screen == null && !Settings.canDrawOverlays(this) ->
+                    "Tap here to enable the listening wave over other apps."
                 ready -> "I’m here, even in other apps."
                 else -> "Type a request or tap the microphone."
             }
@@ -442,10 +453,14 @@ class Main : ComponentActivity() {
                         wake.error = "Choose a different name"
                     else if (n.length < 2) name.error = "Use a short device name"
                     else {
-                        if (n != sky.name && sky.session != null) sky.finishSession()
+                        if (n != sky.name && sky.session != null)
+                            sky.session?.mesh?.peers?.keys?.toList()?.forEach {
+                                sky.session?.mesh?.disconnect(it)
+                            }
                         prefs.edit().putString("name", n).putString("wake", w).apply()
                         getSystemService(InputMethodManager::class.java)
                             .hideSoftInputFromWindow(wake.windowToken, 0)
+                        sky.session?.reloadName()
                         sky.session?.notification()
                         showPage(if (next == "setup") "access" else "home")
                     }
@@ -457,7 +472,7 @@ class Main : ComponentActivity() {
                 }
                 title("Hands-free voice")
                 text(
-                    "Skydive listens for “${sky.wake}” on this phone while it’s unlocked, even in other apps. Voice pauses on lock. End the session from the notification or Settings.",
+                    "Skydive listens for “${sky.wake}” on this phone while it’s unlocked, even in other apps. Opening Skydive resumes voice until you end the session. Voice pauses on lock. End the session from the notification or Settings.",
                     16,
                 )
                 tag("SCREEN CONTROL")
@@ -473,9 +488,11 @@ class Main : ComponentActivity() {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
                     }
+                if (sky.screen == null && !Settings.canDrawOverlays(this))
+                    button("Allow just the listening wave") { borderPermission() }
                 tag("MICROPHONE & NOTIFICATIONS")
                 text(
-                    "Allow microphone access for wake detection and notifications for session controls. Camera and Nearby access are requested when pairing."
+                    "Allow microphone access for wake detection and notifications for session controls. For the wave on your Home screen, enable screen assistance or allow display over other apps."
                 )
                 button("Enable hands-free voice", true) {
                     prefs.edit().putBoolean("setup", true).putBoolean("handsFree", false).apply()
@@ -484,7 +501,7 @@ class Main : ComponentActivity() {
                 }
                 button("Continue without voice") {
                     prefs.edit().putBoolean("setup", true).putBoolean("handsFree", false).apply()
-                    sky.finishSession()
+                    sky.stopListening()
                     showPage("home")
                 }
             }
@@ -567,7 +584,14 @@ class Main : ComponentActivity() {
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
-                    if (sky.status.isNotEmpty())
+                    if (
+                        sky.status.isEmpty() &&
+                            sky.screen == null &&
+                            !Settings.canDrawOverlays(this@Main) &&
+                            sky.session?.ready == true
+                    )
+                        borderPermission()
+                    else if (sky.status.isNotEmpty())
                         AlertDialog.Builder(this@Main)
                             .setMessage(sky.status)
                             .setPositiveButton("Close", null)
@@ -647,6 +671,20 @@ class Main : ComponentActivity() {
         add(row, 66, 14)
     }
 
+    private fun borderPermission() {
+        confirm(
+            "Show the listening wave?",
+            "Allow Skydive to display a touch-through wave over apps when you speak. Screen assistance also provides this wave and is needed for app controls.",
+        ) {
+            val i =
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName"),
+                )
+            runCatching { startActivity(i) }.onFailure { showPage("access") }
+        }
+    }
+
     private fun settings() {
         nav("Home") { showPage("home") }
         title("Settings")
@@ -656,6 +694,7 @@ class Main : ComponentActivity() {
         button("Voice examples") { showPage("help") }
         tag("VOICE & PRIVACY")
         button("Permissions") { showPage("access") }
+        if (sky.screen == null) button("Listening wave over apps") { borderPermission() }
         button("Default assistant") {
             val roles = getSystemService(android.app.role.RoleManager::class.java)
             val role = android.app.role.RoleManager.ROLE_ASSISTANT
@@ -675,6 +714,11 @@ class Main : ComponentActivity() {
                         Toast.makeText(this, "Tile added", Toast.LENGTH_SHORT).show()
                 }
             }
+        button("Test spoken replies") {
+            if (sky.session?.ready == true)
+                sky.session?.talk("Listening. I can hear your requests and speak the results.")
+            else showPage("access")
+        }
         button("On-device AI") {
             confirm(
                 "Set up Gemini Nano?",
@@ -687,7 +731,7 @@ class Main : ComponentActivity() {
         voiceLabel =
             button("End session") {
                 if (sky.session != null) {
-                    sky.finishSession()
+                    sky.stopListening()
                     showPage("home")
                 } else showPage("access")
             }
@@ -755,7 +799,7 @@ class Main : ComponentActivity() {
         )
         if (mesh != null)
             button("End session") {
-                sky.finishSession()
+                sky.stopListening()
                 showPage("home")
             }
     }
@@ -773,6 +817,8 @@ class Main : ComponentActivity() {
                 "DRAWING" to
                     "Draw a happy face • Circle inbox • Draw an arrow to search • Write on screen hello • Clear",
                 "MESSAGES" to "Read messages • Type see you at six • Tap send",
+                "ONLINE" to
+                    "Ask online what is a red dwarf • Ask Google why is the sky blue. The question goes to Wikipedia or Google. Only use these for public topics.",
                 "ASSISTANCE" to "What can I do here? • Scan screen • What time is it?",
                 "DEVICES" to
                     "Who is connected? • Open camera on Second Phone • Copy meeting time to Second Phone • Send a photo to Second Phone • Share a file",

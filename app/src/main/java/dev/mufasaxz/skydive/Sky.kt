@@ -6,14 +6,11 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.*
-import android.speech.tts.TextToSpeech
 import java.io.File
 import kotlinx.coroutines.*
-import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import org.vosk.Model
-import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 
 class Sky : Application() {
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -44,6 +41,13 @@ class Sky : Application() {
     val engine by lazy { Engine(this) }
     var status = ""
     var active = false
+    @Volatile var level = 0f
+    val border by lazy { WakeBorder(this) }
+
+    fun stopListening() {
+        prefs.edit().putBoolean("voiceStopped", true).apply()
+        finishSession()
+    }
 
     fun update() {
         ui?.refresh()
@@ -76,7 +80,7 @@ class Sky : Application() {
     }
 }
 
-class Session : Service(), RecognitionListener {
+class Session : Service() {
     val sky
         get() = application as Sky
 
@@ -86,13 +90,23 @@ class Session : Service(), RecognitionListener {
     var listening = false
     var ready = false
     var awakeUntil = 0L
-    private var model: Model? = null
-    private var recognizer: Recognizer? = null
-    private var service: SpeechService? = null
-    private var voice: TextToSpeech? = null
+    private val captureName = MutableStateFlow<String?>(null)
+    private var blocked = false
+    private var preview = false
+
+    fun reloadName() {
+        if (listening && !locked && captureName.value != sky.wake) {
+            pause()
+            ready = false
+            captureName.value = sky.wake
+            notification()
+        }
+    }
+
+    private val replies by lazy { Replies(sky) }
     private var expire: Job? = null
-    private var speechReady = false
-    private var speakingUntil = 0L
+    private var decodeJob: Job? = null
+    private val commandModel by lazy { CommandModel(File(filesDir, "voice-015/commands.bin")) }
     private var suppressEcho = false
     private var lastPartial = ""
     private var locked = false
@@ -104,11 +118,14 @@ class Session : Service(), RecognitionListener {
                     locked = true
                     pause()
                     sky.picker = null
-                    releaseMic()
+                    ready = false
+                    captureName.value = null
+                    invokeWhenReady = false
+                    lastPartial = ""
+                    suppressEcho = false
                 } else if (locked) {
                     locked = false
-                    if (listening && recognizer != null)
-                        runCatching { openMic() }.onFailure { onError(IllegalStateException()) }
+                    if (listening) captureName.value = sky.wake
                 }
                 notification()
             }
@@ -127,19 +144,7 @@ class Session : Service(), RecognitionListener {
                 addAction(Intent.ACTION_SCREEN_ON)
             },
         )
-        voice =
-            TextToSpeech(this) { result ->
-                if (result == TextToSpeech.SUCCESS) {
-                    val local =
-                        voice?.voices?.firstOrNull {
-                            it.locale.language == "en" && !it.isNetworkConnectionRequired
-                        }
-                    if (local != null) {
-                        voice?.voice = local
-                        speechReady = true
-                    }
-                }
-            }
+        replies.start()
     }
 
     private var currentType = -1
@@ -159,6 +164,8 @@ class Session : Service(), RecognitionListener {
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle(
                     if (locked) "Skydive · paused while locked"
+                    else if (blocked) "Skydive · microphone unavailable"
+                    else if (sky.active && ready) "Skydive · listening now"
                     else if (ready) "Skydive · listening for ${sky.wake}"
                     else if (listening) "Skydive · preparing voice" else "Skydive · local session"
                 )
@@ -179,7 +186,11 @@ class Session : Service(), RecognitionListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop" || !sky.unlocked) {
+        if (intent?.action == "stop") {
+            sky.stopListening()
+            return START_NOT_STICKY
+        }
+        if (!sky.unlocked) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -188,7 +199,10 @@ class Session : Service(), RecognitionListener {
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
         val start = mic && !listening
-        if (mic) listening = true
+        if (mic) {
+            sky.prefs.edit().putBoolean("voiceStopped", false).apply()
+            listening = true
+        }
         notification()
         if (mic && intent?.action == "invoke") {
             if (ready) invokeVoice() else invokeWhenReady = true
@@ -200,72 +214,93 @@ class Session : Service(), RecognitionListener {
 
     private fun startVoice() {
         sky.show("Preparing offline voice…")
-        scope.launch {
+        captureName.value = sky.wake
+        scope.launch(Dispatchers.IO) {
             try {
-                withContext(Dispatchers.IO) {
-                    val dir = File(filesDir, "voice-015")
-                    val flag = File(dir, "ready")
-                    if (!flag.exists()) {
-                        fun copyAssets(path: String, folder: File) {
-                            folder.mkdirs()
-                            for (entry in assets.list(path).orEmpty()) {
-                                val source = "$path/$entry"
-                                if (!entry.endsWith(".voicebin")) {
-                                    copyAssets(source, File(folder, entry))
-                                    continue
-                                }
-                                val out = File(folder, entry.removeSuffix(".voicebin"))
-                                assets.openFd(source).use { fd ->
-                                    fd.createInputStream().use { input ->
-                                        out.outputStream().use { output ->
-                                            input.copyTo(output, 262144)
-                                        }
+                val dir = File(filesDir, "voice-015")
+                val flag = File(dir, "ready-v3")
+                if (!flag.exists()) {
+                    fun copyAssets(path: String, folder: File) {
+                        folder.mkdirs()
+                        for (entry in assets.list(path).orEmpty()) {
+                            val source = "$path/$entry"
+                            if (!entry.endsWith(".voicebin")) {
+                                copyAssets(source, File(folder, entry))
+                                continue
+                            }
+                            val out = File(folder, entry.removeSuffix(".voicebin"))
+                            assets.openFd(source).use { fd ->
+                                fd.createInputStream().use { input ->
+                                    out.outputStream().use { output ->
+                                        input.copyTo(output, 262144)
                                     }
-                                    check(out.length() == fd.length)
                                 }
+                                check(out.length() == fd.length)
                             }
                         }
-                        copyAssets("voice", dir)
-                        check(File(dir, "am/final.mdl").length() > 0)
-                        flag.createNewFile()
                     }
-                    val loaded = Model(dir.absolutePath)
-                    if (!scope.isActive) loaded.close() else model = loaded
+                    copyAssets("voice", dir)
+                    check(File(dir, "am/final.mdl").length() > 0)
+                    flag.createNewFile()
                 }
-                recognizer = Recognizer(requireNotNull(model), 16000f)
-                if (sky.unlocked && !locked) openMic() else locked = true
-            } catch (_: Exception) {
-                if (isActive) onError(IllegalStateException())
+                Model(dir.absolutePath).use { model ->
+                    captureName.collectLatest { name ->
+                        if (name == null) return@collectLatest
+                        var retry = 0
+                        while (isActive) {
+                            try {
+                                VoiceInput.capture(
+                                    sky,
+                                    model,
+                                    name,
+                                    { sky.level = it },
+                                    { available ->
+                                        if (captureName.value == name && sky.unlocked) {
+                                            ready = available
+                                            blocked = !available
+                                            if (!available) pause()
+                                            notification()
+                                            sky.show(
+                                                if (available) ""
+                                                else
+                                                    "Microphone busy or muted. Check Android mic access."
+                                            )
+                                            if (available && invokeWhenReady) invokeVoice()
+                                        }
+                                    },
+                                    { frame, audio ->
+                                        if (captureName.value == name) hear(frame, audio)
+                                    },
+                                )
+                                break
+                            } catch (e: Exception) {
+                                currentCoroutineContext().ensureActive()
+                                if (++retry > 3 || e is SecurityException) throw e
+                                withContext(Dispatchers.Main) {
+                                    ready = false
+                                    blocked = true
+                                    pause()
+                                    notification()
+                                    sky.show("Reconnecting microphone…")
+                                }
+                                delay(1000L * retry)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    sky.show("Voice unavailable. Check microphone access and try again.")
+                    stopSelf()
+                }
             }
         }
-    }
-
-    private fun releaseMic() {
-        ready = false
-        service?.cancel()
-        service?.shutdown()
-        service = null
-        recognizer?.reset()
-        lastPartial = ""
-        suppressEcho = false
-        invokeWhenReady = false
-    }
-
-    private fun openMic() {
-        if (service != null) return
-        service = SpeechService(requireNotNull(recognizer), 16000f)
-        check(service!!.startListening(this))
-        ready = true
-        notification()
-        sky.show("")
-        if (invokeWhenReady) invokeVoice()
     }
 
     fun invokeVoice() {
         if (!ready || !sky.unlocked) return
         invokeWhenReady = false
-        voice?.stop()
-        speakingUntil = 0
+        replies.stop()
         arm()
         sky.show("Listening…")
     }
@@ -273,12 +308,18 @@ class Session : Service(), RecognitionListener {
     private fun arm() {
         awakeUntil = SystemClock.elapsedRealtime() + 12000
         sky.active = true
-        sky.screen?.glow()
+        preview = false
+        sky.border.sync()
+        notification()
         sky.update()
         expire?.cancel()
         expire = scope.launch {
             delay(12000)
+            while (replies.speaking && isActive) delay(300)
             sky.active = false
+            preview = false
+            sky.border.sync()
+            notification()
             sky.screen?.finishGlow()
             if (sky.status == "Listening…") sky.show("")
             sky.update()
@@ -286,89 +327,113 @@ class Session : Service(), RecognitionListener {
     }
 
     fun talk(text: String) {
-        if (listening && speechReady && sky.unlocked) {
-            speakingUntil = SystemClock.elapsedRealtime() + 800
-            voice?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "reply")
-        }
+        if (listening && sky.unlocked) replies.say(text)
     }
 
     fun pause() {
+        decodeJob?.cancel()
         awakeUntil = 0
         expire?.cancel()
-        voice?.stop()
+        replies.stop()
+        val wasActive = sky.active
         sky.active = false
+        preview = false
+        sky.border.sync()
+        if (wasActive && scope.isActive) notification()
         if (sky.status == "Listening…") sky.status = ""
         sky.engine.cancel()
         sky.screen?.clear()
         sky.update()
     }
 
-    private fun hear(json: String, partial: Boolean) {
+    private fun hear(frame: Transcript, audio: UtteranceBuffer) {
         if (locked || !ready || !sky.unlocked || sky.session !== this) return
-        val phrase = JSONObject(json).optString(if (partial) "partial" else "text")
-        if (!partial && phrase.isBlank()) suppressEcho = false
-        if (phrase.isBlank()) return
-        val named = Commands.heard(phrase, sky.wake, false)
-        if (voice?.isSpeaking == true || SystemClock.elapsedRealtime() < speakingUntil) {
-            // Never allow a reply or text read aloud to become a new action.
-            if (named !in Commands.stop) {
-                suppressEcho = partial
-                return
-            }
-        }
-        if (suppressEcho && named !in Commands.stop) {
-            if (!partial) suppressEcho = false
-            return
-        }
-        val text =
-            Commands.heard(phrase, sky.wake, SystemClock.elapsedRealtime() < awakeUntil) ?: return
+        val (phrase, key, partial) = frame
+        val now = SystemClock.elapsedRealtime()
+        val text = Commands.heard(phrase, sky.wake, now < awakeUntil, key)
         if (text in Commands.stop) {
             pause()
             sky.show("Paused · say ${sky.wake} to resume.")
             return
         }
-        if (partial) {
-            if (phrase == lastPartial) return
-            lastPartial = phrase
-            if (!sky.active || named != null) {
-                voice?.stop()
-                sky.screen?.glow()
+        if (replies.speaking || suppressEcho) {
+            if (phrase.isNotBlank() || key.isNotBlank() || !partial) suppressEcho = partial
+            return
+        }
+        if (text == null) {
+            if (!partial && preview) {
+                preview = false
+                sky.active = false
+                sky.border.sync()
+                sky.show("")
             }
-            sky.show(if (text.isEmpty()) "Listening…" else text)
+            return
+        }
+        if (partial) {
+            if (!sky.active) {
+                preview = true
+                expire?.cancel()
+                expire = scope.launch {
+                    delay(8000)
+                    if (preview) {
+                        preview = false
+                        sky.active = false
+                        sky.border.sync()
+                        sky.show("")
+                    }
+                }
+                sky.active = true
+                sky.border.sync()
+            }
+            if (text == lastPartial && sky.status == "Listening…") return
+            lastPartial = text
+            sky.show(text.ifEmpty { "Listening…" })
             return
         }
         lastPartial = ""
+        val newWake = now >= awakeUntil
         arm()
-        if (text.isEmpty()) {
+        if (newWake) {
+            getSystemService(Vibrator::class.java)
+                ?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+            if (sky.ui == null && !sky.border.visible)
+                android.widget.Toast.makeText(
+                        this,
+                        "Skydive is listening",
+                        android.widget.Toast.LENGTH_SHORT,
+                    )
+                    .show()
+        }
+        decodeJob?.cancel()
+        val uncertain = text.isBlank() && key.endsWith("[unk]") && phrase.isNotBlank()
+        if (text.isEmpty() && !uncertain) {
             sky.show("Listening…")
             return
         }
-        sky.engine.run(text)
-    }
-
-    override fun onPartialResult(h: String) = hear(h, true)
-
-    override fun onResult(h: String) = hear(h, false)
-
-    override fun onFinalResult(h: String) {}
-
-    override fun onTimeout() {}
-
-    override fun onError(e: Exception) {
-        sky.show("Voice unavailable. Check microphone permission and restart.")
-        stopSelf()
+        val named = Commands.heard(phrase, sky.wake, false, key) != null
+        val clip = audio.copy()
+        sky.show("Understanding…")
+        decodeJob = scope.launch {
+            val second = commandModel.transcribe(clip)
+            ensureActive()
+            if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
+            val action = Commands.refined(text, second, sky.wake, named)
+            if (action.isBlank()) sky.show("Listening…")
+            else {
+                sky.show(action)
+                sky.engine.run(action)
+            }
+        }
     }
 
     override fun onBind(intent: Intent?) = null
 
     override fun onDestroy() {
+        scope.cancel()
+        kotlin.concurrent.thread(name = "Release command model") { commandModel.close() }
         pause()
         unregisterReceiver(lock)
-        scope.cancel()
-        releaseMic()
-        recognizer?.close()
-        model?.close()
-        voice?.shutdown()
+        replies.shutdown()
         sky.session = null
         mesh.close()
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
