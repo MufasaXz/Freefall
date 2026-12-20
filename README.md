@@ -1,6 +1,6 @@
 # Skydive for Android
 
-Skydive 1.0 (build 4) is a voice assistant for one to three Android phones. The main phone can coordinate two others over a local network. The interaction design draws on [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/).
+Skydive 1.0 (build 5) is a voice assistant for one to three Android phones. The main phone can coordinate two others over a local network. The interaction design draws on [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/).
 
 <p align="center"><img src="docs/home.png" width="260" alt="Skydive Home with a bloom of blue dots, a wake prompt, connection status and a request field"> <img src="docs/appearance.png" width="260" alt="Settings with the appearance options in light mode"> <img src="docs/listening.png" width="260" alt="Animated glow and dots on the Android launcher while listening"></p>
 
@@ -12,7 +12,7 @@ Choose **System**, **Light**, **Dark** or **Gemini** under Settings → Appearan
 
 1. Choose a familiar English wake name and a unique name for this phone. Try “Skydive” or “Nova”.
 2. For controls over other apps, review the disclosure and enable **Skydive screen assistance** in Android Accessibility settings. Some Android builds restrict accessibility services in sideloaded apps.
-3. Choose **Enable hands-free voice** and allow microphone access and notifications. Wait for the wake prompt. You can now leave the app and say “Hey Skydive, open camera”. You can also type requests on Home.
+3. Choose **Enable hands-free voice** and allow microphone access and notifications. The first hands-free setup automatically downloads up to 168 MB of speech data. Allow roughly 300 MB of free space for installation. Wait for the wake prompt. You can now leave the app and say “Hey Skydive, open camera”. You can also type requests on Home.
 4. Optionally choose **Settings → Default assistant** for the Android assistant gesture during a session. Add the Skydive tile from Quick Settings to invoke voice after a session ends. On Android 13 and up you can request the tile from Skydive Settings.
 
 The microphone runs in a visible foreground service. When the screen locks, Skydive releases the microphone and blocks commands. Unlocking resumes an existing voice session. Android may stop a service for battery or resource reasons. After reboot, force stop or **End session**, invoke Skydive again. The app does not start a listener on boot.
@@ -29,9 +29,9 @@ A thin edge glow appears while Skydive listens. The dotted wave follows your vol
 
 ## Speech and answers
 
-The APK includes the offline Vosk speech model, a wake phrase decoder and quantized Whisper Base English. On first launch, Skydive unpacks them to private storage. Whisper rechecks activated requests locally. A short rolling audio buffer stays in memory during recognition. Skydive never uploads microphone audio.
+The APK contains the native recognition and synthesis runtimes. When hands-free voice is enabled, Skydive installs Vosk, Whisper Base English and the Piper voice into private storage. Existing completed build 4 packs are reused. Downloads use HTTPS and are checked against pinned SHA-256 digests. An interrupted transfer retries and can resume if the server supports byte ranges. Tap the mic to retry setup if it stops. Whisper rechecks activated requests locally. A short rolling audio buffer stays in memory during recognition. Skydive never uploads microphone audio.
 
-A bundled English neural voice reads the actual reply offline. If synthesis fails, Skydive tries a local Google or other installed English voice. Use **Settings → Test spoken replies** during a voice session. The first session needs extra time and storage to prepare the models.
+The downloaded English neural voice reads the actual reply offline. If synthesis fails, Skydive tries a local Google or other installed English voice. Use **Settings → Test spoken replies** during a voice session. The first session needs extra time and storage to prepare the models.
 
 Direct controls work without Gemini Nano. For public questions, “Ask online” sends the spoken question as text to the English Wikipedia API and reads a short attributed extract. If the lookup fails, Skydive tries local AI when available. “Ask Google” opens Google AI Mode in a browser, subject to Google’s regional and account availability. These routes do not include screen labels or images. Avoid putting private information into an online question.
 
@@ -54,7 +54,23 @@ Use your wake name before the first request. You have 12 seconds to follow up. S
 | Share | “Share a photo”, “Share a file via Quick Share”, “Share meeting notes via Gmail” |
 | Coordinate | “Who is connected?”, “Open camera on Second Phone”, “Copy meeting time to Second Phone”, “Send a photo to Second Phone” |
 
-The assistant infers guidance or action from the request. Drawings are temporary, touch-through overlays. Say “clear” or wait for them to fade. Built-in shapes, commands and English speech recognition work offline. **Settings → On-device AI** can download Gemini Nano on supported devices for questions, screen guidance and custom line drawings. Model output cannot execute actions. A separate model download is only needed for optional Gemini Nano features.
+The assistant infers guidance or action from the request. Drawings are temporary, touch-through overlays. Say “clear” or wait for them to fade. Built-in shapes, commands and English speech recognition work offline. **Settings → On-device AI** can download Gemini Nano on supported devices for questions, screen guidance and custom line drawings. Gemini Nano can suggest a visible control for navigation. Each suggestion requires a user review and a fresh check against the screen before a tap. Gemini Nano is optional and managed by Android on compatible devices.
+
+## Device and app controls
+
+| Try saying | What happens |
+| --- | --- |
+| “Turn on the flashlight” | Uses the rear flash after camera permission is granted. |
+| “Set media volume to fifty percent” | Applies the nearest supported volume level. |
+| “Set brightness to 45 percent” | Opens Android’s modify system settings permission when needed. Repeat the request after granting it. The change switches to manual brightness. |
+| “Turn Wi-Fi off” or “Open Bluetooth settings” | Opens Android’s system controls. Use the system switch to finish. |
+| “Show quick settings”, “Battery level”, “Set a timer for five minutes”, “Next song” | Uses Android or the active media session. |
+| “Open Photos then tap Albums then scroll down” | Follows visible labels in the same app. |
+| “Open Maps and go to saved places” | Checks visible labels and can request an on-device navigation suggestion if available. |
+| “Take a photo on Second Phone and send it back” | Requests a visible capture and a reviewed local transfer from the paired phone. |
+| “Take a picture from Second Phone and share it via Telegram to Family” | After review, opens Telegram on the capturing phone with the photo. Choose the correct chat and send in Telegram. |
+
+Explicit sequences support up to eight steps with taps, scrolling, search, highlighting and final text entry in an empty field. Use the wording shown on the screen. Some controls need review. Protected surfaces, ambiguous labels, missing accessibility support or an app switch can stop a sequence. Navigation suggestions are limited to five steps. Skydive does not bypass Android settings, device locks or app restrictions.
 
 ## How actions work
 
@@ -73,7 +89,7 @@ Home and the notification show connected and offline names. **Local devices** sh
 
 ## Privacy and limits
 
-- Commands between phones require local pairing. The receiving phone reviews requests. The camera command opens the camera interface. There is no remote screen stream or internet control relay.
+- Commands between phones require local pairing. The receiving phone reviews requests. For paired capture, keep both phones unlocked and connected. The second phone needs Skydive open or screen assistance enabled to review the request. It shows a cancellable countdown and a photo preview before transfer. “Open camera” only opens the camera interface. There is no remote screen stream or internet control relay.
 - Confirm incoming text or files in Skydive or through screen assistance while unlocked. Direct transfers support up to 8 MB. Larger files can use Android’s share sheet. External apps and web searches may use the internet.
 - Screen assistance uses accessible labels on demand. OCR processes a screenshot in memory. Some apps, protected windows, password fields and custom controls are unavailable. Keep private information out of requests.
 - Review all sensitive actions. Financial and destructive actions should be completed manually. Android may require physical confirmation. Detection of sensitive controls and touch takeover depends on the app and device.
@@ -81,7 +97,7 @@ Home and the notification show connected and offline names. **Local devices** sh
 
 ## Build and test
 
-Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash and the included Gradle wrapper. Set ANDROID_HOME to the SDK directory. Minimum Android version is 10. The setup script verifies the offline [Vosk English model](https://alphacephei.com/vosk/models) (vosk-model-small-en-us-0.15, Apache 2.0), [Whisper Base English Q5_1](https://huggingface.co/ggerganov/whisper.cpp) and [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) (MIT). Gradle builds the command recognizer for all three Android ABIs. Speech synthesis uses [sherpa-onnx 1.12.30](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.30) with [Piper en_US-ljspeech-medium](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models), trained on the public-domain [LJ Speech dataset](https://keithito.com/LJ-Speech-Dataset/). The model card ships with the assets. The runtime includes [eSpeak NG](https://github.com/espeak-ng/espeak-ng) for phonemes. Review its GPL terms and source distribution obligations before distributing this private build publicly.
+Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash and the included Gradle wrapper. Set ANDROID_HOME to the SDK directory. Minimum Android version is 10. The app verifies the downloaded [Vosk English model](https://alphacephei.com/vosk/models) (vosk-model-small-en-us-0.15, Apache 2.0), [Whisper Base English Q5_1](https://huggingface.co/ggerganov/whisper.cpp) and the Piper archive. The build script verifies [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) (MIT). Gradle builds the command recognizer for all three Android ABIs. Speech synthesis uses [sherpa-onnx 1.12.30](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.30) with [Piper en_US-ljspeech-medium](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models), trained on the public-domain [LJ Speech dataset](https://keithito.com/LJ-Speech-Dataset/). The model card is included in the voice download. The runtime includes [eSpeak NG](https://github.com/espeak-ng/espeak-ng) for phonemes. Review its GPL terms and source distribution obligations before distributing this private build publicly.
 
 ```sh
 ./scripts/model.sh
@@ -90,8 +106,10 @@ Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash 
 
 For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. The key alias is skydive. Run `./gradlew assembleRelease`. Keep signing files outside Git.
 
-Automated tests cover onboarding, wake and stop routing, connection labels, app searches, drawing, bounded workflows, local addresses, file requests, QR encoding and TLS trust. An Android 11 emulator was used to check installation, offline voice startup and foreground service persistence after leaving Home. A development replay used synthetic English speech and desktop Vosk with the app’s Kotlin decoder. Whisper was tested through the JNI bridge on the host. The emulator has no Google TTS engine. The bundled voice produced audio in a separate host synthesis test.
+Automated tests cover onboarding, wake and stop routing, connection labels, app searches, drawing, bounded workflows, local addresses, file requests, QR encoding and TLS trust. An Android 11 emulator was used to check installation, offline voice startup and foreground service persistence after leaving Home. A development replay used synthetic English speech and desktop Vosk with the app’s Kotlin decoder. Whisper was tested through the JNI bridge on the host. The emulator has no Google TTS engine. The downloaded voice produced audio in a separate host synthesis test.
 
 During development, 27 synthetic recordings (nine phrases in three English voices) went through desktop Vosk, the native Whisper bridge and request parsing. All 27 selected the expected action or app. Two of the three message drafts misheard the final word “five”. This is a small tuning set and measures routing only. It does not measure successful app interactions or real-world speech accuracy.
+
+In build 5, a host test fetched and installed all three speech packs from the live sources. The default tests skip the large integration download. To repeat it locally, run `SKY_PACK_LIVE=1 ./gradlew testDebugUnitTest --tests '*VoicePacksTest' --rerun-tasks`. A small synthetic tuning set for the new device and paired-camera commands routed 20 of 21 phrases. One missed the wake word.
 
 Real-device testing is still needed for speech accuracy, gesture integration, Nearby, multi-phone transfers and third-party app behavior.

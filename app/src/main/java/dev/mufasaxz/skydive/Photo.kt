@@ -12,7 +12,11 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.*
 
 /** Capture only while the requested preview is visible. Hide or touch to cancel the timer. */
-class Photo(private val ui: Main, private val done: (Uri?) -> Unit) {
+class Photo(
+    private val ui: Main,
+    private val connected: () -> Boolean,
+    private val done: (Uri?) -> Unit,
+) {
     private val sky
         get() = ui.application as Sky
 
@@ -94,7 +98,7 @@ class Photo(private val ui: Main, private val done: (Uri?) -> Unit) {
 
     private fun count(n: Int, capture: ImageCapture) {
         if (closed) return
-        if (!sky.unlocked || !ui.hasWindowFocus() || sky.ui !== ui) return close()
+        if (!connected() || !sky.unlocked || !ui.hasWindowFocus() || sky.ui !== ui) return close()
         if (n > 0) {
             timer.text = "Photo in $n  ·  Tap to cancel"
             frame.postDelayed({ count(n - 1, capture) }, 1000)

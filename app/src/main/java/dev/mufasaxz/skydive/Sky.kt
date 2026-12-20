@@ -26,9 +26,12 @@ class Sky : Application() {
         val app: String?,
         val capture: Boolean = false,
         val quick: Boolean = false,
+        val source: Mesh.Link? = null,
+        val recipient: String? = null,
     )
 
     var picker: Picker? = null
+    var pendingTorch: Boolean? = null
     val connections
         get() =
             Commands.connections(
@@ -224,11 +227,28 @@ class Session : Service() {
         scope.launch(Dispatchers.IO) {
             try {
                 val dir = File(filesDir, "voice-015")
-                val flag = File(dir, "ready-v3")
-                if (!flag.exists()) {
-                    copyAssets("voice", dir)
-                    check(File(dir, "am/final.mdl").length() > 0)
-                    flag.createNewFile()
+                try {
+                    VoicePacks(filesDir).ensure { label ->
+                        withContext(Dispatchers.Main) { sky.show(label) }
+                    }
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    withContext(Dispatchers.Main) {
+                        sky.show(
+                            if (e.message == "storage")
+                                "Voice unavailable. Free up at least 300 MB, then tap the mic."
+                            else
+                                "Voice unavailable. Check internet access and tap the mic to retry setup."
+                        )
+                        listening = false
+                        captureName.value = null
+                        if (mesh.peers.isEmpty()) stopSelf() else notification()
+                    }
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    replies.warmUp()
+                    sky.show("Starting offline voice…")
                 }
                 Model(dir.absolutePath).use { model ->
                     captureName.collectLatest { name ->
@@ -388,6 +408,8 @@ class Session : Service() {
         lastPartial = ""
         val newWake = now >= awakeUntil
         arm()
+        // A tentative wake must not grant a follow-up window before Whisper confirms it.
+        if (verify && text.isBlank()) awakeUntil = 0L
         if (newWake) {
             getSystemService(Vibrator::class.java)
                 ?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
@@ -442,25 +464,5 @@ class Session : Service() {
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
         sky.ui?.devicesChanged()
         super.onDestroy()
-    }
-}
-
-fun Context.copyAssets(path: String, folder: File) {
-    folder.mkdirs()
-    for (entry in assets.list(path).orEmpty()) {
-        val source = "$path/$entry"
-        if (!entry.endsWith(".voicebin")) {
-            copyAssets(source, File(folder, entry))
-            continue
-        }
-        val out = File(folder, entry.removeSuffix(".voicebin"))
-        assets.openFd(source).use { fd ->
-            fd.createInputStream().use { input ->
-                out.outputStream().use { output ->
-                    input.copyTo(output, 262144)
-                }
-            }
-            check(out.length() == fd.length)
-        }
     }
 }

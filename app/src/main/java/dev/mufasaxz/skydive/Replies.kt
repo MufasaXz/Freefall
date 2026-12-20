@@ -25,7 +25,7 @@ class Replies(private val sky: Sky) {
         get() = SystemClock.elapsedRealtime() < guardedUntil || tts?.isSpeaking == true || busy
 
     fun start(google: Boolean = true) {
-        if (google) worker.execute { runCatching { prepare() } }
+
         val engine = if (google) "com.google.android.tts" else null
         tts =
             TextToSpeech(
@@ -102,16 +102,13 @@ class Replies(private val sky: Sky) {
         }
     }
 
+    fun warmUp() {
+        if (!closed) worker.execute { runCatching { if (model == null) prepare() } }
+    }
+
     private fun prepare(): OfflineTts {
         val dir = File(sky.filesDir, "lj-medium-1")
-        val flag = File(dir, "ready")
-        synchronized(Replies::class.java) {
-            if (!flag.exists()) {
-                sky.copyAssets("narrator", dir)
-                check(File(dir, "en_US-ljspeech-medium.onnx").length() == 63531507L)
-                flag.createNewFile()
-            }
-        }
+        check(File(dir, "ready").exists())
         val config =
             OfflineTtsConfig().apply {
                 model.numThreads = 2

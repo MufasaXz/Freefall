@@ -45,8 +45,25 @@ class FlowTest {
         assertFalse(
             labels.any { it in setOf("Guide", "Act", "Ask", "Sketch studio", "Start listening") }
         )
-        sky.engine.run("Who is connected?")
+        val ask =
+            views(ui.window.decorView).filterIsInstance<EditText>().first {
+                it.hint == "Ask Skydive"
+            }
+        ask.setText("Who is connected?")
+        ask.dispatchKeyEvent(
+            android.view.KeyEvent(
+                android.view.KeyEvent.ACTION_DOWN,
+                android.view.KeyEvent.KEYCODE_ENTER,
+            )
+        )
         assertEquals("No phones connected", sky.status)
+        assertTrue(ask.text.isEmpty())
+        sky.engine.run("open Bluetooth settings")
+        assertEquals(
+            android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,
+            org.robolectric.Shadows.shadowOf(sky).nextStartedActivity.action,
+        )
+        sky.engine.run("Who is connected?")
         views(ui.window.decorView)
             .filterIsInstance<TextView>()
             .last { it.text.startsWith("No phones") }

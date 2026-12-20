@@ -74,8 +74,10 @@ class Main : ComponentActivity() {
     private var quick = false
     private var capturePending = false
     private var shareDialog: AlertDialog? = null
+    private var reviewId = 0L
 
     fun stopCapture() {
+        reviewId++
         capturePending = false
         photo?.close()
         shareDialog?.dismiss()
@@ -83,7 +85,20 @@ class Main : ComponentActivity() {
     }
 
     private fun checkPicker() {
-        val (target, type, app, capture, nearby) = sky.picker ?: return
+        sky.pendingTorch?.let { on ->
+            if (capturePending) return
+            capturePending = true
+            request(listOf(CAMERA)) {
+                capturePending = false
+                if (sky.pendingTorch != on) return@request
+                sky.pendingTorch = null
+                if (granted(CAMERA)) DeviceControls.torch(sky, on)
+                else sky.show("Camera access is required for the flashlight.")
+            }
+            return
+        }
+        val pending = sky.picker ?: return
+        val (target, type, app, capture, nearby) = pending
         sky.picker = null
         if (picking || !sky.unlocked) return
         quick = nearby
@@ -94,11 +109,21 @@ class Main : ComponentActivity() {
                 capturePending = false
                 if (!granted(CAMERA) || !sky.unlocked)
                     return@request sky.show("Camera access required.")
+                val link = pending.source
+                fun connected() =
+                    link == null || sky.session?.mesh?.peers?.values?.any { it === link } == true
+                if (!connected()) return@request sky.show("The requesting phone disconnected.")
                 val task =
-                    Photo(this) { uri ->
+                    Photo(this, ::connected) { uri ->
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
-                            if (nearby) quickShare(uri) else sky.speak("Photo saved to Pictures.")
+                            when {
+                                !connected() ->
+                                    sky.show("Photo saved. The requesting phone disconnected.")
+                                app != null || target != null -> reviewCapture(uri, pending)
+                                nearby -> quickShare(uri)
+                                else -> sky.speak("Photo saved to Pictures.")
+                            }
                         } else sky.show("Capture stopped.")
                     }
                 photo = task
@@ -110,6 +135,94 @@ class Main : ComponentActivity() {
         fileTarget = target
         picking = true
         files.launch(arrayOf(type))
+    }
+
+    private fun reviewCapture(uri: android.net.Uri, request: Sky.Picker) {
+        val id = ++reviewId
+        val app = request.app
+        val peer = request.target
+        val label =
+            if (app == null) peer
+            else
+                runCatching {
+                    packageManager
+                        .getApplicationLabel(packageManager.getApplicationInfo(app, 0))
+                        .toString()
+                }
+                    .getOrNull()
+        if (label == null) return sky.show("Photo saved. Sharing destination unavailable.")
+        sky.show("Preparing photo for review…")
+        kotlin.concurrent.thread(name = "Preview captured photo") {
+            val bitmap = runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) {
+                    decoder,
+                    info,
+                    _ ->
+                    decoder.setTargetSampleSize(
+                        maxOf(1, maxOf(info.size.width, info.size.height) / 600)
+                    )
+                }
+            }
+                .getOrNull()
+            runOnUiThread {
+                if (
+                    isFinishing || isDestroyed || !sky.unlocked || sky.ui !== this || id != reviewId
+                )
+                    return@runOnUiThread
+                if (bitmap == null)
+                    return@runOnUiThread sky.show(
+                        "Saved the photo. Preview unavailable, so sharing stopped."
+                    )
+                val preview =
+                    ImageView(this).apply {
+                        setImageBitmap(bitmap)
+                        adjustViewBounds = true
+                        maxHeight = dp(300)
+                    }
+                val detail =
+                    if (peer != null) "Send this photo over your paired local connection?"
+                    else
+                        "Choose ${request.recipient?:"the recipient"} in $label and check the chat before sending."
+                val popup =
+                    AlertDialog.Builder(this)
+                        .setTitle(
+                            if (peer != null) "Send photo to $label?" else "Share photo via $label?"
+                        )
+                        .setMessage(detail)
+                        .setView(preview)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton(if (peer != null) "Send" else "Continue") { _, _ ->
+                            if (id != reviewId || !sky.unlocked || sky.ui !== this)
+                                return@setPositiveButton
+                            val mesh = sky.session?.mesh
+                            if (
+                                request.source != null &&
+                                    mesh?.peers?.values?.any { it === request.source } != true
+                            )
+                                return@setPositiveButton sky.show("The paired phone disconnected.")
+                            if (
+                                peer != null && mesh != null && mesh.peers[peer] === request.source
+                            ) {
+                                mesh.sendFile(peer, uri)
+                            } else if (app != null) {
+                                val intent =
+                                    Intent(Intent.ACTION_SEND)
+                                        .setType("image/jpeg")
+                                        .setPackage(app)
+                                        .putExtra(Intent.EXTRA_STREAM, uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching { startActivity(intent) }
+                                    .onFailure { sky.show("$label can’t receive this photo.") }
+                            }
+                        }
+                        .create()
+                shareDialog = popup
+                popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                popup.show()
+                popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+                sky.show("Photo saved to Pictures.")
+            }
+        }
     }
 
     private fun quickShare(uri: android.net.Uri) {
@@ -379,6 +492,9 @@ class Main : ComponentActivity() {
                             WindowInsets.Type.displayCutout()
                     )
                 v.setPadding(p.left, p.top, p.right, p.bottom)
+                if (ins.isVisible(WindowInsets.Type.ime()) && editor?.hasFocus() == true) {
+                    v.post { if (editor?.hasFocus() == true) scroll.fullScroll(View.FOCUS_DOWN) }
+                }
                 ins
             }
         }
@@ -597,7 +713,7 @@ class Main : ComponentActivity() {
                     button("Allow just the listening wave") { borderPermission() }
                 tag("MICROPHONE & NOTIFICATIONS")
                 text(
-                    "Allow microphone access for wake detection and notifications for session controls. For the wave on your Home screen, enable screen assistance or allow display over other apps."
+                    "Voice setup automatically downloads up to 168 MB once. Allow microphone access for wake detection and notifications for session controls. For the wave on your Home screen, enable screen assistance or allow display over other apps."
                 )
                 button("Enable hands-free voice", true) {
                     prefs.edit().putBoolean("setup", true).putBoolean("handsFree", false).apply()
@@ -764,8 +880,19 @@ class Main : ComponentActivity() {
                 .hideSoftInputFromWindow(input.windowToken, 0)
             sky.engine.run(request)
         }
-        input.setOnEditorActionListener { _, id, _ ->
-            if (id == EditorInfo.IME_ACTION_SEND) {
+        input.setOnEditorActionListener { _, id, event ->
+            if (
+                event != null &&
+                    event.keyCode in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+            ) {
+                if (
+                    event.action == KeyEvent.ACTION_DOWN &&
+                        event.repeatCount == 0 &&
+                        input.text.isNotBlank()
+                )
+                    go()
+                true
+            } else if (id == EditorInfo.IME_ACTION_SEND) {
                 go()
                 true
             } else false
@@ -868,7 +995,7 @@ class Main : ComponentActivity() {
         button("On-device AI") {
             confirm(
                 "Set up Gemini Nano?",
-                "Compatible phones can download model files from Google. Questions and screen context stay on your phone.",
+                "Compatible phones can download Gemini Nano from Google for questions and navigation suggestions. Screen labels stay on this phone. Review suggestions before tapping.",
             ) {
                 showPage("home")
                 sky.engine.prepareModel()
@@ -962,6 +1089,12 @@ class Main : ComponentActivity() {
                     "Open Telegram and find the Physics channel • Open WhatsApp and send a message to Family saying I’m on my way",
                 "MEDIA" to
                     "Open YouTube and search for PW lecture and open the channel videos • Take a photo and share it via Quick Share",
+                "PHONE & TABLET" to
+                    "Turn on the flashlight • Open Bluetooth settings • Set brightness to 45 percent • Set media volume to 30 percent • Battery level • Set a timer for 5 minutes",
+                "APP STEPS" to
+                    "Open Photos then tap Albums then scroll down • Open Maps and go to saved places",
+                "PAIRED CAMERA" to
+                    "Take a photo on Second Phone and send it back • Take a picture on Second Phone and share it via Telegram to Family",
                 "NAVIGATION" to
                     "Open Maps then tap search • Go home • Scroll down • Show me where to tap compose",
                 "DRAWING" to

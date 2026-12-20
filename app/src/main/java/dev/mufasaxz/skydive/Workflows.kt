@@ -1,0 +1,169 @@
+package dev.mufasaxz.skydive
+
+/** Explicit voice steps only. Screen content is a lookup table, never a source of new steps. */
+data class Workflow(val app: String?, val actions: List<Step>) {
+    sealed interface Step
+
+    data class Tap(val label: String) : Step
+
+    data class Scroll(val down: Boolean) : Step
+
+    data class Search(val query: String) : Step
+
+    data class Type(val value: String) : Step
+
+    data class Point(val label: String) : Step
+
+    companion object {
+        private val boundary =
+            Regex(
+                """(?i),? (?:and then|then|and) (?=(?:tap|select|choose|press|click|scroll|search|type|enter|highlight|show me|open|delete|send|share|pay|buy|install|allow|confirm|remove|transfer|post)\b)"""
+            )
+
+        fun parse(raw: String): Workflow? {
+            if (raw.length > 600) return null
+            val parts = raw.trim().split(boundary)
+            if (parts.size !in 2..9) return null
+            val app = parts.first().takeIf { it.startsWith("open ", true) }?.drop(5)?.trim()
+            if (app != null && app.length !in 1..60) return null
+            val steps = parts.drop(if (app == null) 0 else 1)
+            if (steps.size > 8) return null
+            val actions = steps.mapIndexed { index, word ->
+                val s =
+                    Commands.request(word.replaceFirst(Regex("(?i)^(?:select|choose) "), "tap "))
+                val command = Commands.clean(s)
+                val arg = s.substringAfter(' ', "").trim()
+                if (arg.isEmpty() || arg.length > 220) return null
+                when {
+                    command == "scroll down" || command == "scroll up" ->
+                        Scroll(command.endsWith("down"))
+                    command.startsWith("tap ") || command.startsWith("open ") -> Tap(arg)
+                    command.startsWith("search ") ->
+                        Search(arg.replaceFirst(Regex("(?i)^for "), ""))
+                    (command.startsWith("type ") || command.startsWith("enter ")) &&
+                        index == steps.lastIndex -> Type(arg)
+                    (command.startsWith("guide ") || command.startsWith("highlight ")) &&
+                        index == steps.lastIndex -> Point(arg)
+                    else -> return null
+                }
+            }
+            return Workflow(app, actions)
+        }
+    }
+}
+
+/** The recipient is a review hint. Android or the chosen app owns recipient selection. */
+data class Capture(
+    val via: String? = null,
+    val hint: String? = null,
+    val returnToPeer: Boolean = false,
+) {
+    companion object {
+        private const val join = "(?:and then|and|then)"
+        private val start =
+            Regex(
+                """(?i)^(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the )?(?:picture|photo|pic)(?: (?:in|with) (?:the )?camera)?(?:,? $join (.+))?$"""
+            )
+
+        fun parse(raw: String): Capture? {
+            val parts = start.matchEntire(raw.trim()) ?: return null
+            val rest = parts.groupValues[1]
+            if (rest.isBlank()) return Capture()
+            val normalized =
+                rest
+                    .replaceFirst(
+                        Regex(
+                            """(?i)^send (?:from|via|using) (telegram|tg|whats ?app) (?:this |that |the )?(?:picture|photo|pic) to """
+                        ),
+                        "send it via $1 to ",
+                    )
+                    .replaceFirst(
+                        Regex("""(?i)^send me (?:the |that )?(?:photo|pic|picture) """),
+                        "send it to me ",
+                    )
+            val share =
+                Regex(
+                        """(?i)^(?:share|send) (?:it|(?:the |that |this )?(?:picture|photo|pic|image|file))(?: (.+))?$"""
+                    )
+                    .matchEntire(normalized)
+                    ?.groupValues
+                    ?.get(1) ?: return null
+            if (
+                Commands.clean(share) in
+                    setOf("back", "back to me", "to me", "to this phone", "back to this phone")
+            )
+                return Capture(returnToPeer = true)
+            val appFirst =
+                Regex("""(?i)(?:using|via|with|through|from|on|by) (.{1,45}?)(?: to (.{1,60}))?""")
+                    .matchEntire(share)
+            val appLast =
+                Regex("""(?i)to (.{1,60}?) (?:using|via|through|on|with) (.{1,45})""")
+                    .matchEntire(share)
+            val (via, hint) =
+                when {
+                    appFirst != null -> appFirst.groupValues[1] to appFirst.groupValues[2]
+                    appLast != null -> appLast.groupValues[2] to appLast.groupValues[1]
+                    Commands.clean(share) in setOf("to my telegram", "to my tg") ->
+                        "Telegram" to "my Telegram"
+                    else -> return null
+                }
+            if (Apps.key(via) == "quickshare") return null
+            return Capture(via, hint.ifBlank { null })
+        }
+    }
+}
+
+/** Model output can only suggest a displayed control index for a user-reviewed navigation. */
+data class Destination(val app: String, val goal: String) {
+    companion object {
+        fun parse(text: String): Destination? {
+            val prefix =
+                Regex(
+                        """(?i)^open (.{1,48}?) (?:and then|and|then) (?:navigate to|go to|take me to|show me|look for|find|bring up|open) (?:the )?(.{1,110})$"""
+                    )
+                    .matchEntire(text)
+            val suffix =
+                Regex(
+                        """(?i)^(?:navigate to|show me|find|open|take me to) (?:the )?(.{1,110}?) (?:inside|in) (.{1,48})$"""
+                    )
+                    .matchEntire(text)
+            val target =
+                when {
+                    prefix != null -> Destination(prefix.groupValues[1], prefix.groupValues[2])
+                    suffix != null -> Destination(suffix.groupValues[2], suffix.groupValues[1])
+                    else -> return null
+                }
+            if (Commands.sensitive(target.goal) || target.goal.contains(" then ", true)) return null
+            return target
+        }
+
+        fun options(controls: List<Control>): List<String> {
+            val available = controls.filter {
+                it.clickable &&
+                    !it.editable &&
+                    it.name.length in 2..54 &&
+                    !Commands.sensitive(it.name) &&
+                    !it.name.contains(
+                        Regex(
+                            """\b(pin|otp|security|passcode|checkout|card|grant|account access|turn off|turn on)\b"""
+                        )
+                    )
+            }
+            return available.groupBy { it.name }.filterValues { it.size == 1 }.keys.take(35)
+        }
+
+        fun exact(goal: String, choices: List<String>): String? {
+            val words =
+                Commands.clean(goal)
+                    .removeSuffix(" page")
+                    .removeSuffix(" tab")
+                    .removeSuffix(" section")
+            return choices.singleOrNull { it == words }
+        }
+
+        fun suggestion(output: String, choices: List<String>): String? {
+            val number = output.trim().toIntOrNull() ?: return null
+            return if (number in 1..choices.size) choices[number - 1] else null
+        }
+    }
+}
