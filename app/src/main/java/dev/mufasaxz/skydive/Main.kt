@@ -37,6 +37,7 @@ class Main : ComponentActivity() {
     private var deviceLabel: TextView? = null
     private var mic: ImageButton? = null
     private var permissionLabel: TextView? = null
+    private var nanoLabel: TextView? = null
     private var voiceLabel: TextView? = null
     private var headline: TextView? = null
     private var editor: EditText? = null
@@ -84,7 +85,10 @@ class Main : ComponentActivity() {
         shareDialog = null
     }
 
-    private fun checkPicker() {
+    val takingPhoto
+        get() = photo != null || capturePending
+
+    fun checkPicker() {
         sky.pendingTorch?.let { on ->
             if (capturePending) return
             capturePending = true
@@ -114,7 +118,7 @@ class Main : ComponentActivity() {
                     link == null || sky.session?.mesh?.peers?.values?.any { it === link } == true
                 if (!connected()) return@request sky.show("The requesting phone disconnected.")
                 val task =
-                    Photo(this, ::connected) { uri ->
+                    Photo(this, ::connected) { uri, reason ->
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
                             when {
@@ -124,7 +128,7 @@ class Main : ComponentActivity() {
                                 nearby -> quickShare(uri)
                                 else -> sky.speak("Photo saved to Pictures.")
                             }
-                        } else sky.show("Capture stopped.")
+                        } else sky.show(reason)
                     }
                 photo = task
                 task.start()
@@ -550,7 +554,7 @@ class Main : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (prefs.getBoolean("setup", false)) showPage(intent.getStringExtra("page") ?: "home")
-        if (sky.ui === this) checkPicker()
+        if (sky.ui === this && hasWindowFocus()) checkPicker()
     }
 
     override fun onResume() {
@@ -567,6 +571,7 @@ class Main : ComponentActivity() {
             startForegroundService(Intent(this, Session::class.java).setAction("voice"))
         }
         devicesChanged()
+        if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         checkPicker()
     }
 
@@ -614,6 +619,7 @@ class Main : ComponentActivity() {
         deviceLabel?.setTextColor(if (connected) accent else muted)
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance  ·  On" else "Enable screen assistance"
+        nanoLabel?.text = sky.engine.nanoState
         voiceLabel?.text = if (session != null) "End session" else "Enable hands-free voice"
         val send = !editor?.text.isNullOrBlank()
         mic?.setImageResource(
@@ -632,10 +638,12 @@ class Main : ComponentActivity() {
         status = null
         deviceLabel = null
         permissionLabel = null
+        nanoLabel = null
         voiceLabel = null
         mic = null
         editor = null
         headline = null
+        if (next == "home" && prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         when (next) {
             "welcome" -> {
                 brand()
@@ -961,14 +969,138 @@ class Main : ComponentActivity() {
             if (chosen) group.check(button.id)
         }
         add(group)
-        tag("PERSONAL")
-        button("Wake name  ·  ${sky.wake}") { showPage("names") }
-        button("Local devices") { showPage("devices") }
-        button("Voice examples") { showPage("help") }
-        tag("VOICE & PRIVACY")
-        button("Permissions") { showPage("access") }
-        if (sky.screen == null) button("Listening wave over apps") { borderPermission() }
-        button("Default assistant") {
+        fun section(name: String): LinearLayout {
+            tag(name)
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glass(24)
+                clipToOutline = true
+                add(this, gap = 8)
+            }
+        }
+        fun LinearLayout.setting(
+            icon: Int,
+            title: String,
+            details: String = "",
+            key: String? = null,
+            action: () -> Unit = {},
+        ): TextView {
+            if (childCount > 0)
+                addView(
+                    View(this@Main).apply { setBackgroundColor((fg and 0xffffff) or 0x1c000000) },
+                    LinearLayout.LayoutParams(-1, 1).apply {
+                        marginStart = dp(64)
+                        marginEnd = dp(16)
+                    },
+                )
+            val row =
+                LinearLayout(this@Main).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(66)
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    background =
+                        RippleDrawable(
+                            android.content.res.ColorStateList.valueOf(
+                                (accent and 0xffffff) or 0x20000000
+                            ),
+                            null,
+                            ColorDrawable(Color.WHITE),
+                        )
+                }
+            val glyph =
+                ImageView(this@Main).apply {
+                    setImageResource(icon)
+                    setColorFilter(accent)
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = dp(13).toFloat()
+                            setColor(this@Main.colors.halo)
+                        }
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                }
+            row.addView(glyph, dp(38), dp(38))
+            val heading = label(title, 16, fg, true)
+            val detail = label(details, 13, muted)
+            val copy =
+                LinearLayout(this@Main).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), 0, dp(8), 0)
+                    addView(heading)
+                    if (details.isNotBlank())
+                        addView(
+                            detail,
+                            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) },
+                        )
+                }
+            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+            if (key != null) {
+                val toggle =
+                    com.google.android.material.materialswitch.MaterialSwitch(this@Main).apply {
+                        thumbTintList =
+                            android.content.res.ColorStateList(
+                                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                                intArrayOf(colors.onAccent, colors.muted),
+                            )
+                        trackTintList =
+                            android.content.res.ColorStateList(
+                                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                                intArrayOf(colors.accent, colors.halo),
+                            )
+                        isChecked = prefs.getBoolean(key, true)
+                        contentDescription = title
+                        setOnCheckedChangeListener { _, on ->
+                            prefs.edit().putBoolean(key, on).apply()
+                        }
+                    }
+                row.addView(toggle)
+                row.setOnClickListener { toggle.performClick() }
+            } else {
+                row.addView(
+                    label("›", 25, muted).apply {
+                        gravity = Gravity.CENTER
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    dp(24),
+                    -2,
+                )
+                row.setOnClickListener { action() }
+            }
+            addView(row, -1, -2)
+            return detail
+        }
+        val behavior = section("ASSISTANT")
+        behavior.setting(
+            R.drawable.shield,
+            "Review actions",
+            "Ask before routine actions and messages. Sensitive actions still need review.",
+            "review",
+        )
+        behavior.setting(
+            R.drawable.mic,
+            "Continue listening",
+            "Allow 45 seconds after a reply for your next request. Off uses 12 seconds.",
+            "followUp",
+        )
+        behavior.setting(R.drawable.wave, "Wake name", sky.wake) { showPage("names") }
+        nanoLabel =
+            behavior.setting(R.drawable.mark, "Gemini Nano", sky.engine.nanoState) {
+                sky.engine.prepareModel()
+            }
+        val voice = section("VOICE & DEVICES")
+        voice.setting(R.drawable.phones, "Local devices", sky.connections) { showPage("devices") }
+        voice.setting(R.drawable.wave, "Test spoken replies") {
+            if (sky.session?.ready == true)
+                sky.session?.talk("I’m here. What would you like to do next?")
+            else showPage("access")
+        }
+        voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+        val system = section("ANDROID")
+        system.setting(R.drawable.shield, "Permissions", "Microphone, camera and screen access") {
+            showPage("access")
+        }
+        if (sky.screen == null)
+            system.setting(R.drawable.wave, "Listening wave over apps") { borderPermission() }
+        system.setting(R.drawable.mark, "Default assistant") {
             val roles = getSystemService(android.app.role.RoleManager::class.java)
             val role = android.app.role.RoleManager.ROLE_ASSISTANT
             if (roles.isRoleAvailable(role) && !roles.isRoleHeld(role))
@@ -976,7 +1108,7 @@ class Main : ComponentActivity() {
             else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
         }
         if (Build.VERSION.SDK_INT >= 33)
-            button("Add Quick Settings tile") {
+            system.setting(R.drawable.tile, "Add Quick Settings tile") {
                 getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
                     ComponentName(this, VoiceTile::class.java),
                     "Skydive",
@@ -987,20 +1119,6 @@ class Main : ComponentActivity() {
                         Toast.makeText(this, "Tile added", Toast.LENGTH_SHORT).show()
                 }
             }
-        button("Test spoken replies") {
-            if (sky.session?.ready == true)
-                sky.session?.talk("Listening. I can hear your requests and speak the results.")
-            else showPage("access")
-        }
-        button("On-device AI") {
-            confirm(
-                "Set up Gemini Nano?",
-                "Compatible phones can download Gemini Nano from Google for questions and navigation suggestions. Screen labels stay on this phone. Review suggestions before tapping.",
-            ) {
-                showPage("home")
-                sky.engine.prepareModel()
-            }
-        }
         voiceLabel =
             button("End session") {
                 if (sky.session != null) {
@@ -1081,10 +1199,12 @@ class Main : ComponentActivity() {
         nav("Settings") { showPage("settings") }
         title("Try saying")
         text(
-            "Start with “Hey ${sky.wake}”. You have 12 seconds for follow-ups. Say “stop” to interrupt or “end session” to turn off voice and links."
+            "Start with “Hey ${sky.wake}”. You have ${if(prefs.getBoolean("followUp",true))45 else 12} seconds for follow-ups. Say “stop” to interrupt or “end session” to turn off voice and links."
         )
         for ((name, example) in
             listOf(
+                "IN ANY APP" to
+                    "Say the names of visible controls. Try “Select Library then open Albums” or “Fill Title with Weekend plans”.",
                 "CHATS" to
                     "Open Telegram and find the Physics channel • Open WhatsApp and send a message to Family saying I’m on my way",
                 "MEDIA" to

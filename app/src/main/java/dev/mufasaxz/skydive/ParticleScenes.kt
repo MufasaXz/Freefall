@@ -6,7 +6,6 @@ import kotlin.math.*
 class ParticleScenes {
     enum class Scene {
         GLOBE,
-        BLOOM,
         SQUARE,
         CIRCLE,
         WAVE,
@@ -17,7 +16,7 @@ class ParticleScenes {
     companion object {
         const val COUNT = 1152
         private const val TAU = 6.2831853f
-        private const val PERIOD = 5.6f
+        const val PERIOD = 5.6f
     }
 
     private val scenes = Scene.entries
@@ -33,8 +32,12 @@ class ParticleScenes {
     private var out = current
     private var index = 0
 
-    fun frame(time: Float, active: Float, volume: Float): FloatArray {
-        val position = time / PERIOD
+    fun frame(
+        time: Float,
+        active: Float,
+        volume: Float,
+        position: Float = time / PERIOD,
+    ): FloatArray {
         val id = position.toInt() % scenes.size
         val fade = ((position % 1 - .73f) / .27f).coerceIn(0f, 1f)
         render(scenes[id], time, current)
@@ -99,22 +102,6 @@ class ParticleScenes {
                             .49f + .5f * depth,
                         )
                     }
-                }
-            }
-            Scene.BLOOM -> {
-                for (i in 0 until COUNT) {
-                    val row = i / 144
-                    val u = TAU * (i % 144) / 144
-                    val a = u + .16f * sin(t * .85f)
-                    val petals = .5f - .5f * cos(4 * u)
-                    val r =
-                        (.29f + .7f * sqrt(petals)) * (.45f + .079f * row) +
-                            .018f * sin(u * 8 + t * 3 + row * .38f)
-                    point(
-                        r * cos(a),
-                        r * sin(a),
-                        .5f + .32f * cos(4 * u - t * 2 + row * .56f) + row * .022f,
-                    )
                 }
             }
             Scene.SQUARE,

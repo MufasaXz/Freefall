@@ -16,6 +16,11 @@ object Commands {
             )
                 stripped
             else stripped.removeSuffix("?")
+        if (
+            Regex("""(?i)^click (?:a |the )?(?:picture|pic|photo|image)(?: |$)""")
+                .containsMatchIn(text)
+        )
+            return "take " + text.substringAfter(" ")
         val rules =
             listOf(
                 "^(?:show me where to (?:tap|click)|show me where|where is|point out|highlight) (?:the )?" to
@@ -135,9 +140,21 @@ object Commands {
     // A second pass may improve dictation or recover a missed label. Never
     // let an uncertain transcription silently change the requested action.
     fun refined(first: String, transcript: String?, wake: String, named: Boolean): String {
+        val single =
+            transcript?.trim()?.let { raw ->
+                val half = raw.length / 2
+                if (
+                    half > 12 &&
+                        raw.length % 2 == 1 &&
+                        raw[half] == ' ' &&
+                        raw[half - 1] in ".?!" &&
+                        raw.take(half).equals(raw.takeLast(half), true)
+                )
+                    raw.take(half)
+                else raw
+            }
         val clean =
-            transcript?.trim()?.trimEnd('.', '!', '?')?.replace(Regex("""[,.:!]\s+"""), " ")
-                ?: return first
+            single?.trimEnd('.', '!', '?')?.replace(Regex("""[,.:!]\s+"""), " ") ?: return first
         if (clean.isEmpty() || clean.startsWith("[") || clean.startsWith("(")) return first
         val spoken =
             heard(
@@ -151,6 +168,44 @@ object Commands {
         if (spoken.isBlank()) return first
         val a = request(first)
         val b = request(spoken)
+        val draft = Dictation.parse(a)
+        // If the two passes disagree on a near-homophone, keep the review mandatory.
+        val correction = Dictation.parse(b)
+        if (
+            correction?.send == true &&
+                draft?.send != true &&
+                (Regex("""(?i) (?:then|and) (?:sen|sent)(?: it| the message)?$""")
+                    .containsMatchIn(a) ||
+                    (draft == null &&
+                        correction.body.split(' ').size >= 4 &&
+                        a.replace(Dictation.dispatch, "").endsWith(" " + correction.body, true) &&
+                        Dictation.dispatch.containsMatchIn(a)))
+        )
+            return b
+        if (draft != null) {
+            val preserved =
+                single
+                    ?.replaceFirst(Regex("""(?i)^(?:hey )?${Regex.escape(wake)}[,.:! ]+"""), "")
+                    ?.trimEnd('.')
+                    ?.let { Dictation.parse(it) }
+            val better = Dictation.parse(b) ?: return a
+            if (
+                preserved != null &&
+                    a.substringBefore(' ') in setOf("reply", "write", "draft", "text", "type") &&
+                    draft.send == preserved.send &&
+                    better.send == draft.send &&
+                    Apps.key(preserved.body) == Apps.key(better.body)
+            )
+                return a.substringBefore(' ') +
+                    " " +
+                    preserved.body +
+                    if (draft.send) " and send" else ""
+            return if (
+                better.send == draft.send && b.substringBefore(' ') == a.substringBefore(' ')
+            )
+                b
+            else a
+        }
         if (first.isBlank()) {
             if (b.startsWith("ask online ") || b.startsWith("ask google ") || b.startsWith("tap "))
                 return first

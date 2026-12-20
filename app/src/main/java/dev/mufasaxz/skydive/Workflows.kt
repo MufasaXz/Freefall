@@ -62,11 +62,19 @@ data class Capture(
         private const val join = "(?:and then|and|then)"
         private val start =
             Regex(
-                """(?i)^(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the )?(?:picture|photo|pic)(?: (?:in|with) (?:the )?camera)?(?:,? $join (.+))?$"""
+                """(?i)^(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the )?(?:picture|photo|pic|image)(?: (?:in|with) (?:the )?camera)?(?:,? $join (.+))?$"""
             )
 
         fun parse(raw: String): Capture? {
-            val parts = start.matchEntire(raw.trim()) ?: return null
+            val clean =
+                raw.trim()
+                    .replace(
+                        Regex(
+                            "(?i)^(?:take|snap|click|capture) (?:a |the )?(?:photograph|snapshot|photo|picture|pic)(?: now| please)$"
+                        ),
+                        "take a photo",
+                    )
+            val parts = start.matchEntire(clean) ?: return null
             val rest = parts.groupValues[1]
             if (rest.isBlank()) return Capture()
             val normalized =
@@ -142,7 +150,9 @@ data class Destination(val app: String, val goal: String) {
                 it.clickable &&
                     !it.editable &&
                     it.name.length in 2..54 &&
-                    !Commands.sensitive(it.name) &&
+                    !Goal.blocked(it.name) &&
+                    !Goal.blocked(it.id.replace('_', ' ')) &&
+                    it.name != "[scroll down]" &&
                     !it.name.contains(
                         Regex(
                             """\b(pin|otp|security|passcode|checkout|card|grant|account access|turn off|turn on)\b"""
@@ -161,7 +171,7 @@ data class Destination(val app: String, val goal: String) {
             return choices.singleOrNull { it == words }
         }
 
-        fun suggestion(output: String, choices: List<String>): String? {
+        fun <T> suggestion(output: String, choices: List<T>): T? {
             val number = output.trim().toIntOrNull() ?: return null
             return if (number in 1..choices.size) choices[number - 1] else null
         }

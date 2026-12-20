@@ -14,6 +14,9 @@ class Engine(private val sky: Sky) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var generation = 0
+    val working
+        get() = navigating || job?.isActive == true || sky.ui?.takingPhoto == true
+
     private val screen
         get() = sky.screen
 
@@ -66,7 +69,7 @@ class Engine(private val sky: Sky) {
         }
     }
 
-    fun run(input: String, source: String? = null) {
+    fun run(input: String, source: String? = null, voiceFirst: String? = null) {
         val fromPeer = source != null
         if (!sky.unlocked || input.isBlank()) return
         cancel()
@@ -129,7 +132,7 @@ class Engine(private val sky: Sky) {
                             )
                     }
                 sky.picker = Sky.Picker(peer, if (file.photo) "image/*" else "*/*", app)
-                sky.bringUp()
+                sky.ui?.checkPicker() ?: sky.bringUp()
                 return
             }
         if (!fromPeer) {
@@ -189,7 +192,7 @@ class Engine(private val sky: Sky) {
                     link,
                     capture.hint,
                 )
-            sky.bringUp()
+            sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
         DeviceControls.parse(text)?.let { action ->
@@ -203,44 +206,99 @@ class Engine(private val sky: Sky) {
                     ?: return status("The requesting device disconnected.")
             if (sky.ui == null && screen == null) return status("Open Skydive to use the camera.")
             sky.picker = Sky.Picker(null, "image/*", null, true, true, link)
-            sky.bringUp()
+            sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
         if (!fromPeer) {
-            Requests.parse(text)?.let {
-                return execute(it)
+            val namedRequest = Requests.parse(text)
+            if (namedRequest is Request.Chat) return message(namedRequest, voiceFirst)
+            if (namedRequest != null) return execute(namedRequest)
+            Dictation.parse(text)?.let { dictated ->
+                val pkg = root?.packageName?.toString()
+                val service = screen
+                if (
+                    pkg != null &&
+                        service != null &&
+                        !Commands.protectedPackage(pkg) &&
+                        pkg != sky.packageName
+                ) {
+                    val requested =
+                        Regex("""(?i)^(?:on|in) (what['’]?s ?app|telegram) """)
+                            .find(text)
+                            ?.groupValues
+                            ?.get(1)
+                    if (
+                        requested != null &&
+                            appIntent(requested, false)?.component?.packageName != pkg
+                    )
+                        return status("Open the intended conversation in $requested first.")
+                    val current = Navigation(service, pkg).currentChat(dictated)
+                    if (current != null) return message(current, voiceFirst, true)
+                }
+                if (dictated.send)
+                    return status(
+                        "I need an open conversation with a visible title and an empty message box."
+                    )
             }
+            // Prefer the original user wording for in-app directions normalized to "open".
+            val goal = Goal.parse(text) ?: Goal.parse(input.trim())
             Destination.parse(text)?.let { destination ->
                 val app = appIntent(destination.app, false)?.component?.packageName
                 if (app != null && !Commands.protectedPackage(app) && app != sky.packageName)
-                    return navigate(app, destination.app) { status(reach(destination)) }
+                    return navigate(app, destination.app) {
+                        status(
+                            pursue(
+                                goal ?: Goal(destination.app, listOf(Goal.Seek(destination.goal)))
+                            )
+                        )
+                    }
             }
-            Workflow.parse(text)?.let { plan ->
-                if (plan.actions.size > 1 || plan.actions.first() !is Workflow.Search) {
-                    val pkg =
-                        if (plan.app != null) appIntent(plan.app, false)?.component?.packageName
-                        else root?.packageName?.toString()
-                    if (pkg == null || Commands.protectedPackage(pkg) || pkg == sky.packageName)
-                        return status("I need an available app with visible controls.")
-                    return navigate(pkg, plan.app ?: pkg) { status(perform(plan)) }
+            Workflow.parse(text)
+                ?.takeUnless {
+                    goal?.steps?.any {
+                        it is Goal.Fill && it.field != null || it is Goal.Seek && it.desired != null
+                    } == true
                 }
-            }
-            Commands.appSearch(text)?.let { (app, query) ->
-                val pkg = appIntent(app, false)?.component?.packageName
-                if (pkg != null) {
-                    val intent =
-                        Intent(Intent.ACTION_SEARCH)
-                            .setPackage(pkg)
-                            .putExtra(SearchManager.QUERY, query)
-                    if (intent.resolveActivity(sky.packageManager) == null)
-                        return navigate(pkg, app) {
-                            search(query)
-                            status("I entered your search in $app.")
-                        }
-                    return guard("Search in $app?", query) { launch(intent) }
+                ?.let { plan ->
+                    if (plan.actions.size > 1 || plan.actions.first() !is Workflow.Search) {
+                        val pkg =
+                            if (plan.app != null) appIntent(plan.app, false)?.component?.packageName
+                            else root?.packageName?.toString()
+                        if (pkg == null || Commands.protectedPackage(pkg) || pkg == sky.packageName)
+                            return status("I need an available app with visible controls.")
+                        return navigate(pkg, plan.app ?: pkg) { status(perform(plan)) }
+                    }
                 }
-                if (s.startsWith("open "))
-                    return status("I couldn’t identify a unique installed app for that request.")
+            Commands.appSearch(text)
+                ?.takeUnless { (goal?.steps?.size ?: 0) > 1 }
+                ?.let { (app, query) ->
+                    val pkg = appIntent(app, false)?.component?.packageName
+                    if (pkg != null) {
+                        val intent =
+                            Intent(Intent.ACTION_SEARCH)
+                                .setPackage(pkg)
+                                .putExtra(SearchManager.QUERY, query)
+                        if (intent.resolveActivity(sky.packageManager) == null)
+                            return navigate(pkg, app) {
+                                search(query)
+                                status("I entered your search in $app.")
+                            }
+                        if (!Dictation.requiresReview(query, sky.reviews, null))
+                            return launch(intent)
+                        return guard("Search in $app?", query) { launch(intent) }
+                    }
+                    if (s.startsWith("open "))
+                        return status(
+                            "I couldn’t identify a unique installed app for that request."
+                        )
+                }
+            goal?.let { goal ->
+                val pkg =
+                    if (goal.app == null) root?.packageName?.toString()
+                    else appIntent(goal.app, false)?.component?.packageName
+                if (pkg == null || Commands.protectedPackage(pkg) || pkg == sky.packageName)
+                    return status("I need an unlocked app with visible controls.")
+                return navigate(pkg, goal.app ?: pkg) { status(pursue(goal)) }
             }
             val pair = Commands.twoSteps(text)
             if (pair != null) {
@@ -397,12 +455,15 @@ class Engine(private val sky: Sky) {
                     ?: return status("Select an editable field first.")
             val id = field.windowId
             val value = arg()
-            return guard(
-                if (s == "paste") "Paste into this field?" else "Replace field text?",
-                if (s == "paste") "Use this phone’s clipboard." else value,
-            ) {
+            val empty = field.isShowingHintText || field.text.isNullOrEmpty()
+            val applyText: () -> Unit = {
                 if (
-                    root?.windowId != id || !field.refresh() || !field.isFocused || field.isPassword
+                    root?.windowId != id ||
+                        !field.refresh() ||
+                        !field.isFocused ||
+                        field.isPassword ||
+                        !field.isVisibleToUser ||
+                        (empty && !field.isShowingHintText && !field.text.isNullOrEmpty())
                 )
                     status("Field changed. Try again.")
                 else {
@@ -422,8 +483,42 @@ class Engine(private val sky: Sky) {
                     status(if (ok) "Draft ready." else "This field can’t be edited.")
                 }
             }
+            if (
+                s != "paste" &&
+                    empty &&
+                    !fromPeer &&
+                    !Dictation.requiresReview(value, sky.reviews, null) &&
+                    !Goal.blocked(
+                        field.hintText.toString() +
+                            " " +
+                            field.viewIdResourceName.orEmpty().replace('_', ' ')
+                    )
+            )
+                return applyText()
+            return guard(
+                if (s == "paste") "Paste into this field?" else "Replace field text?",
+                if (s == "paste") "Use this phone’s clipboard." else value,
+                applyText,
+            )
         }
-        if (s == "send" || s == "send reply") return target("send", true)
+        if (!fromPeer && s in setOf("send", "send it", "send reply", "send the message")) {
+            val saved = lastDraft
+            lastDraft = null
+            val active = root?.packageName?.toString()
+            if (
+                saved == null ||
+                    active != saved.chat.pkg ||
+                    android.os.SystemClock.elapsedRealtime() - saved.at > 90000L
+            )
+                return status("I need a recent verified draft in this conversation.")
+            val chat = saved.chat.copy(send = true)
+            return navigate(chat.pkg, saved.app) {
+                val review =
+                    Dictation.requiresReview(chat.body, sky.reviews, null) ||
+                        voiceFirst?.let { Commands.clean(it) != s } == true
+                status(finishMessage(chat, saved.window, review, saved.app))
+            }
+        }
         if (s in listOf("volume up", "volume down", "turn up the volume", "turn down the volume")) {
             val audio = sky.getSystemService(android.media.AudioManager::class.java)
             audio.adjustStreamVolume(
@@ -550,10 +645,12 @@ class Engine(private val sky: Sky) {
                 ?: return status(
                     "Enable screen assistance in Skydive settings to navigate inside apps."
                 )
-        val intent =
-            sky.packageManager.getLaunchIntentForPackage(pkg)
-                ?: return status("$app isn’t installed.")
-        if (root?.packageName?.toString() != pkg) launch(intent, "Opening $app.")
+        if (root?.packageName?.toString() != pkg) {
+            val intent =
+                sky.packageManager.getLaunchIntentForPackage(pkg)
+                    ?: return status("$app isn’t installed.")
+            launch(intent, "Opening $app.")
+        }
         sequence = scope.launch {
             try {
                 Navigation(service, pkg).task()
@@ -569,33 +666,48 @@ class Engine(private val sky: Sky) {
     private var recentSearch: String? = null
     private var searchedAt = 0L
 
+    private data class Draft(val chat: Request.Chat, val app: String, val window: Int, val at: Long)
+
+    private var lastDraft: Draft? = null
+
+    private fun message(command: Request.Chat, first: String?, current: Boolean = false) {
+        val app =
+            when (command.pkg) {
+                Apps.TG -> "Telegram"
+                Apps.WA -> "WhatsApp"
+                Apps.BUSINESS -> "WhatsApp Business"
+                else ->
+                    runCatching {
+                            sky.packageManager
+                                .getApplicationLabel(
+                                    sky.packageManager.getApplicationInfo(command.pkg, 0)
+                                )
+                                .toString()
+                        }
+                        .getOrDefault(command.pkg)
+            }
+        val request =
+            if (first == null) command else command.copy(body = Dictation.polish(command.body))
+        navigate(request.pkg, app) {
+            lastDraft = null
+            val window = chat(request, current)
+            if (!request.send && request.body.isNotBlank())
+                lastDraft = Draft(request, app, window, android.os.SystemClock.elapsedRealtime())
+            if (request.send) {
+                val check =
+                    Dictation.requiresReview(request.body, sky.reviews, first, request.recipient)
+                status(finishMessage(request, window, check, app))
+            } else
+                status(
+                    if (request.body.isEmpty()) "Opened ${request.recipient}."
+                    else "Draft ready in ${request.recipient}."
+                )
+        }
+    }
+
     private fun execute(request: Request) {
         when (request) {
-            is Request.Chat -> {
-                val app =
-                    when (request.pkg) {
-                        Apps.TG -> "Telegram"
-                        Apps.BUSINESS -> "WhatsApp Business"
-                        else -> "WhatsApp"
-                    }
-                navigate(request.pkg, app) {
-                    val window = chat(request)
-                    if (request.send)
-                        guard("Send in $app to ${request.recipient}?", request.body) {
-                            try {
-                                send(request, window)
-                                status("I tapped Send in $app.")
-                            } catch (e: Navigation.Changed) {
-                                status(e.message.orEmpty())
-                            }
-                        }
-                    else
-                        status(
-                            if (request.body.isEmpty()) "Opened ${request.recipient}."
-                            else "Draft ready in ${request.recipient}."
-                        )
-                }
-            }
+            is Request.Chat -> message(request, null)
             is Request.Youtube -> {
                 val channel = request.channel
                 recentSearch = request.query
@@ -654,7 +766,7 @@ class Engine(private val sky: Sky) {
                         request is Request.Photo,
                         request == Request.QuickFile || (request as? Request.Photo)?.share == true,
                     )
-                sky.bringUp()
+                sky.ui?.checkPicker() ?: sky.bringUp()
             }
         }
     }
@@ -711,7 +823,15 @@ class Engine(private val sky: Sky) {
                 else status("Tap it yourself.")
             }
         }
-        if (Commands.canAutoTap(label) && clickable == node && !Commands.sensitive(label)) press()
+        if (
+            (Commands.canAutoTap(label) || (!sky.reviews && exact.size == 1)) &&
+                clickable == node &&
+                !Goal.blocked(label) &&
+                !Goal.blocked(
+                    node.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')
+                )
+        )
+            press()
         else
             guard(
                 "Tap “$label”?",
@@ -721,35 +841,45 @@ class Engine(private val sky: Sky) {
             }
     }
 
-    fun prepareModel() {
-        cancel()
-        job = scope.launch {
+    private var nanoJob: Job? = null
+    private var lastNanoCheck = 0L
+    var nanoState = "Checking compatibility"
+        private set
+
+    fun prepareModel(automatic: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (
+            nanoJob?.isActive == true ||
+                (automatic && lastNanoCheck > 0 && now - lastNanoCheck < 3600000L)
+        )
+            return
+        lastNanoCheck = now
+        fun update(message: String) {
+            nanoState = message
+            sky.update()
+        }
+        nanoJob = scope.launch {
             try {
                 val ai = Generation.getClient()
                 try {
                     when (ai.checkStatus()) {
-                        FeatureStatus.AVAILABLE -> status("Gemini Nano is ready.")
+                        FeatureStatus.AVAILABLE -> update("Ready on device")
                         FeatureStatus.DOWNLOADABLE -> {
-                            status("Downloading Gemini Nano on this device…")
+                            update("Downloading from Google")
                             ai.download().collect {}
-                            status(
-                                if (ai.checkStatus() == FeatureStatus.AVAILABLE)
-                                    "Gemini Nano is ready."
-                                else "Model download incomplete."
+                            update(
+                                if (ai.checkStatus() == FeatureStatus.AVAILABLE) "Ready on device"
+                                else "Waiting for Google"
                             )
                         }
-                        FeatureStatus.DOWNLOADING -> status("Gemini Nano is downloading.")
-                        else ->
-                            status(
-                                "This phone doesn’t offer Gemini Nano. Direct commands still work."
-                            )
+                        FeatureStatus.DOWNLOADING -> update("Downloading from Google")
+                        else -> update("Unavailable on this device")
                     }
                 } finally {
                     ai.close()
                 }
             } catch (_: Exception) {
-                if (isActive)
-                    status("On-device AI is unavailable. You can still use direct commands.")
+                if (isActive) update("Unavailable · tap to retry")
             }
         }
     }

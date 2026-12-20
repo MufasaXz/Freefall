@@ -47,28 +47,119 @@ class Particles(c: Context) : Motion(c) {
     private val count = IntArray(6)
     private val colors = c.palette().dots
 
+    private var phase = 0f
+    private var advance = 0f
+    private var impulse = -10f
+    private var touchX = 0f
+    private var touchY = 0f
+    private val grid = IntArray(100 * 100)
+    private val visible = FloatArray(ParticleScenes.COUNT) { 1f }
+    private val links = IntArray(ParticleScenes.COUNT)
+    private val points = FloatArray(2 * ParticleScenes.COUNT)
+
+    init {
+        contentDescription = "Change particle shape"
+        isClickable = true
+        isFocusable = true
+    }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+            isPressed = false
+            if (event.x in 0f..width.toFloat() && event.y in 0f..height.toFloat()) performClick()
+            return true
+        }
+        if (
+            event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                event.actionMasked == android.view.MotionEvent.ACTION_MOVE
+        ) {
+            touchX = event.x
+            touchY = event.y
+            impulse = elapsed
+            invalidate()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        if (elapsed - impulse > 1f) {
+            touchX = width / 2f
+            touchY = height / 2f
+        }
+        impulse = elapsed
+        advance = floor(phase) + 1f
+        if (!ValueAnimator.areAnimatorsEnabled()) phase = advance
+        invalidate()
+        return true
+    }
+
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
         if (w < 2 || h < 2) return
+        val animated = ValueAnimator.areAnimatorsEnabled()
         val step = (time - previous).coerceIn(0f, .05f)
         previous = time
-        val target = if (live || typing) 1f else 0f
-        mix = if (ValueAnimator.areAnimatorsEnabled()) mix + (target - mix) * step * 6 else target
         elapsed += step
-        level += ((if (live) sky.level else 0f) - level) * min(1f, step * 12)
-        val radius = min(w * .382f, h * .453f) * (1f + .023f * sin(elapsed * 1.65f))
-        val positions = scenes.frame(elapsed, mix, level)
+        if (animated) {
+            if (phase < advance) phase = min(advance, max(phase, advance - .27f) + step * .32f)
+            else phase += step / ParticleScenes.PERIOD
+        }
+        val age = elapsed - impulse
+        val target = if ((live || typing) && (!animated || age > 1.9f)) 1f else 0f
+        mix = if (animated) mix + (target - mix) * (1 - exp(-step * 6)) else target
+        level += ((if (live) sky.level else 0f) - level) * (1 - exp(-step * 12))
+        val radius = min(w * .374f, h * .44f) * (1f + .018f * sin(elapsed * 1.65f))
+        val positions = scenes.frame(elapsed, mix, level, phase)
+        val x0 = (touchX - w * .5f) / radius
+        val y0 = (touchY - h * .5f) / radius
+        val strength = if (animated && age < 1f) .16f * (1 - age) * (1 - age) else 0f
+        grid.fill(-1)
         count.fill(0)
+        val easing = if (animated && elapsed > .06f) 1 - exp(-step * 25) else 1f
         for (i in 0 until ParticleScenes.COUNT) {
-            val bucket = (positions[3 * i + 2] * 6).toInt().coerceIn(0, 5)
+            var x = positions[3 * i]
+            var y = positions[3 * i + 1]
+            if (strength > 0f) {
+                val dx = x - x0
+                val dy = y - y0
+                val d = sqrt(dx * dx + dy * dy) + .0001f
+                val force = strength * max(0f, 1f - abs(d - age * 1.7f) * 2.5f) / d
+                x += dx * force
+                y += dy * force
+            }
+            // Stable dot order and a soft exclusion radius keep crossings from flickering.
+            val cell =
+                (x * 30 + 50).toInt().coerceIn(1, 98) + 100 * (y * 30 + 50).toInt().coerceIn(1, 98)
+            var nearest = .0011f
+            for (row in -1..1) for (col in -1..1) {
+                var j = grid[cell + row * 100 + col]
+                while (j >= 0) {
+                    val dx = points[2 * j] - x
+                    val dy = points[2 * j + 1] - y
+                    nearest = min(nearest, dx * dx + dy * dy)
+                    j = links[j]
+                }
+            }
+            val alpha = ((nearest - .00041f) * 1900).coerceIn(0f, 1f)
+            if (alpha > .34f) {
+                points[2 * i] = x
+                points[2 * i + 1] = y
+                links[i] = grid[cell]
+                grid[cell] = i
+            }
+            visible[i] += (alpha - visible[i]) * easing
+            if (visible[i] < .16f) continue
+            val bucket =
+                ((.18f + positions[3 * i + 2] * .82f) * visible[i] * 6).toInt().coerceIn(0, 5)
             val at = count[bucket]
-            dots[bucket][at] = w / 2 + positions[3 * i] * radius
-            dots[bucket][at + 1] = h / 2 + positions[3 * i + 1] * radius
+            dots[bucket][at] = w / 2 + x * radius
+            dots[bucket][at + 1] = h / 2 + y * radius
             count[bucket] += 2
         }
         paint.strokeCap = Paint.Cap.ROUND
         for (i in count.indices) {
             paint.color = colors[i]
-            paint.strokeWidth = max(1.3f, radius * (.016f + i * .0037f))
+            paint.strokeWidth = max(1.1f, radius * (.011f + i * .0027f))
             canvas.drawPoints(dots[i], 0, count[i], paint)
         }
     }
@@ -105,126 +196,138 @@ class Edge(c: Context) : Motion(c) {
     var ink: String? = null
     var illustration: Path? = null
 
-    override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
-        val s = resources.displayMetrics.density
-        val p = paint
-        p.alpha = 255
-        p.shader =
-            SweepGradient(w / 2, h / 2, spectrum, null).apply {
-                setLocalMatrix(Matrix().apply { setRotate(time * 72, w / 2, h / 2) })
-            }
-        p.style = Paint.Style.STROKE
-        if (!(context.applicationContext as Sky).border.visible) border.draw(canvas, w, h, time, 0f)
-        p.alpha = 255
-        p.strokeWidth = s * 3
+    private var built = -1L
+    private var oldW = 0f
+    private var oldH = 0f
+    private val mask = Path()
+    private val points = FloatArray(8192)
+    private var size = 0
+    private val matrix = Matrix()
+    private var tint: Shader? = null
+    private var line = ""
+    private var half = 0f
+
+    private fun prepare(w: Float, h: Float, s: Float) {
+        oldW = w
+        oldH = h
+        built = started
+        size = 0
+        mask.rewind()
+        val path = Path()
         box?.let {
             val rect = RectF(it).apply { inset(-5 * s, -5 * s) }
-            val t =
-                if (ValueAnimator.areAnimatorsEnabled())
-                    ((android.os.SystemClock.uptimeMillis() - started) / 430f).coerceIn(0f, 1f)
-                else 1f
-            val reveal = 1f - (1f - t) * (1f - t) * (1f - t)
-            val path = Path()
-            if (tool == Tool.OVAL) path.addOval(rect, Path.Direction.CW)
-            else path.addRoundRect(rect, 14 * s, 14 * s, Path.Direction.CW)
-            if (tool == Tool.LIGHT) {
-                canvas.save()
-                canvas.clipOutPath(path)
-                canvas.drawColor(Color.argb((154 * reveal).toInt(), 6, 7, 16))
-                canvas.restore()
+            if (tool == Tool.OVAL) mask.addOval(rect, Path.Direction.CW)
+            else mask.addRoundRect(rect, 14 * s, 14 * s, Path.Direction.CW)
+            path.addPath(mask)
+            if (tool == Tool.ARROW) {
+                val dir = if (rect.top > 125 * s) -1 else 1
+                val y = if (dir < 0) rect.top - 10 * s else rect.bottom + 10 * s
+                val x = rect.centerX().coerceIn(w * .14f, w * .86f)
+                path.moveTo(x + 25 * s, y + dir * 55 * s)
+                path.lineTo(x, y)
+                path.lineTo(x + 20 * s, y + dir * 10 * s)
+                path.moveTo(x - 2 * s, y + dir * 6 * s)
+                path.lineTo(x - 6 * s, y + dir * 22 * s)
             }
-            val measure = PathMeasure(path, true)
-            val line = Path()
-            measure.getSegment(0f, measure.length * reveal, line, true)
-            p.strokeCap = Paint.Cap.ROUND
-            p.strokeWidth = 10 * s
-            p.alpha = 48
-            canvas.drawPath(line, p)
-            p.alpha = 255
-            p.strokeWidth = 3 * s
-            canvas.drawPath(line, p)
-            val ring = RectF(rect)
-            val extra = (4 + 3 * sin(time * 4)) * s
-            ring.inset(-extra, -extra)
-            p.alpha = 88
-            p.strokeWidth = 1.2f * s
-            if (tool == Tool.OVAL) canvas.drawOval(ring, p)
-            else canvas.drawRoundRect(ring, 17 * s, 17 * s, p)
-            p.alpha = 255
-            p.strokeWidth = 3 * s
-            if (tool != Tool.ARROW) return@let
-            val y = if (rect.top > 125 * s) rect.top - 10 * s else rect.bottom + 10 * s
-            val dir = if (rect.top > 125 * s) -1 else 1
-            val x = rect.centerX().coerceIn(50 * s, w - 50 * s)
-            canvas.drawLine(x, y, x + 23 * s, y + dir * (50 + sin(time * 4) * 4) * s, p)
-            canvas.drawLine(x, y, x + 18 * s, y + dir * 10 * s, p)
-            canvas.drawLine(x, y, x - 5 * s, y + dir * 19 * s, p)
         }
-        illustration?.let { shape ->
-            val fraction =
-                if (ValueAnimator.areAnimatorsEnabled())
-                    ((android.os.SystemClock.uptimeMillis() - started) / 1350f).coerceIn(0f, 1f)
-                else 1f
-            canvas.save()
+        illustration?.let {
             val scale = min(w, h) * .006f
-            canvas.translate(w / 2 - 50 * scale, h / 2 - 50 * scale)
-            canvas.scale(scale, scale)
-            val visible = Path()
-            val m = PathMeasure(shape, false)
-            var total = 0f
-            do {
-                total += m.length
-            } while (m.nextContour())
-            var left = total * fraction
-            m.setPath(shape, false)
-            do {
-                m.getSegment(0f, min(m.length, left), visible, true)
-                left -= m.length
-            } while (left > 0 && m.nextContour())
-            p.shader = null
-            p.strokeCap = Paint.Cap.ROUND
-            p.strokeJoin = Paint.Join.ROUND
-            p.color = 0x99445165.toInt()
-            p.strokeWidth = 4.8f
-            canvas.drawPath(visible, p)
-            p.shader =
-                LinearGradient(
-                    10f,
-                    5f,
-                    75f,
-                    98f,
-                    intArrayOf(0xff6fffd3.toInt(), Color.WHITE, 0xff92bcff.toInt()),
-                    null,
-                    Shader.TileMode.CLAMP,
+            path.addPath(
+                it,
+                Matrix().apply {
+                    setScale(scale, scale)
+                    postTranslate(w / 2 - 50 * scale, h / 2 - 50 * scale)
+                },
+            )
+        }
+        val measure = PathMeasure(path, false)
+        val pos = FloatArray(2)
+        do {
+            val n = (measure.length / (5.8f * s)).roundToInt().coerceIn(1, 4096)
+            val last = if (measure.isClosed) n - 1 else n
+            for (i in 0..last) {
+                if (size >= points.size) break
+                if (measure.getPosTan(measure.length * i / n, pos, null)) {
+                    points[size++] = pos[0]
+                    points[size++] = pos[1]
+                }
+            }
+        } while (measure.nextContour() && size < points.size)
+        tint = SweepGradient(w / 2, h / 2, spectrum, null)
+        val font = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * s }
+        line =
+            android.text.TextUtils.ellipsize(
+                    caption,
+                    font,
+                    max(1f, w - 70 * s),
+                    android.text.TextUtils.TruncateAt.END,
                 )
-            p.strokeWidth = 2.35f
-            canvas.drawPath(visible, p)
+                .toString()
+        half = font.measureText(line) / 2 + 18 * s
+    }
+
+    override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
+        val s = resources.displayMetrics.density
+        if (built != started || oldW != w || oldH != h) prepare(w, h, s)
+        if (!(context.applicationContext as Sky).border.visible) border.draw(canvas, w, h, time, 0f)
+        val p = paint
+        val duration = if (illustration == null) 490f else 1350f
+        val fraction =
+            if (ValueAnimator.areAnimatorsEnabled())
+                ((android.os.SystemClock.uptimeMillis() - started) / duration).coerceIn(0f, 1f)
+            else 1f
+        val reveal = fraction * (2 - fraction)
+        if (tool == Tool.LIGHT && box != null) {
+            canvas.save()
+            canvas.clipOutPath(mask)
+            canvas.drawColor(Color.argb((154 * reveal).toInt(), 6, 7, 16))
             canvas.restore()
         }
+        val length = (size * reveal / 2).toInt() * 2
+        matrix.setRotate(time * 58, w / 2, h / 2)
+        tint?.setLocalMatrix(matrix)
+        p.shader = null
+        p.strokeCap = Paint.Cap.ROUND
+        p.style = Paint.Style.STROKE
+        p.color = 0xb3162636.toInt()
+        p.strokeWidth = s * 4.7f
+        canvas.drawPoints(points, 0, length, p)
+        p.color = Color.WHITE
+        p.shader = tint
+        p.strokeWidth = s * 3.4f
+        canvas.drawPoints(points, 0, length, p)
+        if (length > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            p.shader = null
+            p.strokeWidth = 3 * s
+            val head =
+                if (fraction < 1) length - 2
+                else
+                    ((time - started % 600000L / 1000f - duration / 1000f).coerceAtLeast(0f) * 31)
+                        .toInt() % (length / 2) * 2
+            canvas.drawPoints(points, head, min(6, length - head), p)
+        }
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
         ink?.let {
-            p.style = Paint.Style.FILL
-            p.textAlign = Paint.Align.CENTER
             p.textSize = 28 * s
             p.textSize *= min(1f, (w - 52 * s) / p.measureText(it).coerceAtLeast(1f))
+            p.shader = tint
             canvas.drawText(it, w / 2, h * .45f, p)
         }
         p.shader = null
-        if (caption.isNotBlank()) {
-            p.style = Paint.Style.FILL
-            p.textAlign = Paint.Align.CENTER
+        if (line.isNotBlank()) {
             p.textSize = 14 * s
-            val line =
-                android.text.TextUtils.ellipsize(
-                        caption,
-                        android.text.TextPaint(p),
-                        max(1f, w - 70 * s),
-                        android.text.TextUtils.TruncateAt.END,
-                    )
-                    .toString()
-            val dx = p.measureText(line) / 2 + 18 * s
             p.color = 0xee101916.toInt()
             val y = if ((box?.centerY() ?: 0) > h * .7f) 90 * s else h - 70 * s
-            canvas.drawRoundRect(w / 2 - dx, y - 21 * s, w / 2 + dx, y + 21 * s, 22 * s, 22 * s, p)
+            canvas.drawRoundRect(
+                w / 2 - half,
+                y - 21 * s,
+                w / 2 + half,
+                y + 21 * s,
+                22 * s,
+                22 * s,
+                p,
+            )
             p.color = Color.WHITE
             canvas.drawText(line, w / 2, y + 5 * s, p)
         }

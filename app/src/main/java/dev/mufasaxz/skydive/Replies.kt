@@ -14,6 +14,7 @@ import java.util.concurrent.Executors
 class Replies(private val sky: Sky) {
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var natural = false
     private var closed = false
     private val worker = Executors.newSingleThreadExecutor()
     private var model: OfflineTts? = null
@@ -54,8 +55,12 @@ class Replies(private val sky: Sky) {
                                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                         .build()
                                 )
-                                voice.setSpeechRate(1.02f)
+                                voice.setSpeechRate(.97f)
                                 ready = voice.setVoice(choice) == TextToSpeech.SUCCESS
+                                natural =
+                                    ready &&
+                                        google &&
+                                        choice.quality >= android.speech.tts.Voice.QUALITY_NORMAL
                             }
                         }
                         if (!ready && google) {
@@ -72,6 +77,12 @@ class Replies(private val sky: Sky) {
         if (closed || !sky.unlocked) return
         stop()
         guardedUntil = SystemClock.elapsedRealtime() + 650
+        if (
+            natural &&
+                tts?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "skydive-$turn") ==
+                    TextToSpeech.SUCCESS
+        )
+            return
         val id = turn
         busy = true
         worker.execute {
@@ -80,11 +91,25 @@ class Replies(private val sky: Sky) {
                 val engine = model ?: prepare()
                 // Keep interruptions responsive and bound peak memory for long screen reads.
                 val chunks =
-                    text.take(1500).split(Regex("(?<=[.!?]) +")).flatMap { it.chunked(180) }
+                    text
+                        .take(1500)
+                        .replace("…", ".")
+                        .replace(" · ", ", ")
+                        .split(Regex("(?<=[.!?]) +"))
+                        .flatMap { phrase ->
+                            val pieces = mutableListOf<String>()
+                            var rest = phrase.trim()
+                            while (rest.length > 210) {
+                                val pos = rest.lastIndexOf(' ', 210).takeIf { it > 0 } ?: 210
+                                pieces += rest.take(pos)
+                                rest = rest.drop(pos).trimStart()
+                            }
+                            pieces + rest
+                        }
                 for (line in chunks) {
                     if (id != turn || !sky.unlocked) break
                     if (line.none { it.isLetterOrDigit() }) continue
-                    val audio = engine.generate(line, 0, 1.03f)
+                    val audio = engine.generate(line, 0, .97f)
                     if (id != turn || !sky.unlocked) break
                     check(audio.samples.isNotEmpty())
                     play(id, audio)
