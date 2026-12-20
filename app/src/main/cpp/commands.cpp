@@ -27,6 +27,7 @@ Java_dev_mufasaxz_skydive_CommandModel_decode(JNIEnv* env, jobject, jlong addres
     auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.n_threads = 3;
     p.language = "en";
+    p.initial_prompt = "Hey Skydive, open YouTube. Skydive, open WhatsApp. Telegram, Instagram, Termius, BitChord, FocusForge, PhonePe, Quick Share.";
     p.no_context = true;
     p.no_timestamps = true;
     p.single_segment = true;

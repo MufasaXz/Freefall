@@ -8,17 +8,6 @@ import kotlin.math.*
 
 fun Context.dp(v: Int) = (resources.displayMetrics.density * v).roundToInt()
 
-val spectrum =
-    intArrayOf(
-        0xff6edfff.toInt(),
-        0xff6887ff.toInt(),
-        0xffb879ff.toInt(),
-        0xffff8ad5.toInt(),
-        0xffffbb99.toInt(),
-        0xff8a83ff.toInt(),
-        0xff6edfff.toInt(),
-    )
-
 abstract class Motion(c: Context) : View(c) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var time = 0f
@@ -54,17 +43,9 @@ class Particles(c: Context) : Motion(c) {
     private var level = 0f
     private val sky = c.applicationContext as Sky
     private var previous = 0f
-    private val dots = Array(6) { FloatArray(2400) }
+    private val dots = Array(6) { FloatArray(ParticleScenes.COUNT * 2) }
     private val count = IntArray(6)
-    private val colors =
-        intArrayOf(
-            0x4068b7ad,
-            0x7585cabf,
-            0xa1a3ebe1.toInt(),
-            0xc5b8f7e6.toInt(),
-            0xe8cdffef.toInt(),
-            Color.WHITE,
-        )
+    private val colors = c.palette().dots
 
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
         if (w < 2 || h < 2) return
@@ -74,7 +55,7 @@ class Particles(c: Context) : Motion(c) {
         mix = if (ValueAnimator.areAnimatorsEnabled()) mix + (target - mix) * step * 6 else target
         elapsed += step
         level += ((if (live) sky.level else 0f) - level) * min(1f, step * 12)
-        val radius = min(w * .354f, h * .414f) * (1f + .023f * sin(elapsed * 1.65f))
+        val radius = min(w * .382f, h * .453f) * (1f + .023f * sin(elapsed * 1.65f))
         val positions = scenes.frame(elapsed, mix, level)
         count.fill(0)
         for (i in 0 until ParticleScenes.COUNT) {
@@ -87,63 +68,36 @@ class Particles(c: Context) : Motion(c) {
         paint.strokeCap = Paint.Cap.ROUND
         for (i in count.indices) {
             paint.color = colors[i]
-            paint.strokeWidth = max(1.3f, radius * (.012f + i * .0038f))
+            paint.strokeWidth = max(1.3f, radius * (.016f + i * .0037f))
             canvas.drawPoints(dots[i], 0, count[i], paint)
         }
     }
 }
 
-class Night(c: Context) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+class Backdrop(c: Context) : View(c) {
+    private val p = Paint()
+    private val colors = c.palette()
 
-    private var center: Shader? = null
-    private var lower: Shader? = null
-
-    override fun onSizeChanged(newWidth: Int, newHeight: Int, oldWidth: Int, oldHeight: Int) {
-        if (newWidth <= 0 || newHeight <= 0) return
-        val w = width.toFloat()
-        val h = height.toFloat()
-        center =
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        p.shader =
             RadialGradient(
-                w * .53f,
-                h * .39f,
-                minOf(w * .79f, h * .55f),
-                0xff123b38.toInt(),
-                0x000a1414,
-                Shader.TileMode.CLAMP,
-            )
-        lower =
-            RadialGradient(
-                w * .1f,
-                h * 1.03f,
-                w * .77f,
-                0x44224760,
-                0x0017374d,
+                w * .5f,
+                h * .34f,
+                max(1f, min(w * .76f, h * .52f)),
+                colors.halo,
+                colors.base,
                 Shader.TileMode.CLAMP,
             )
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xff070a0c.toInt())
-        p.alpha = 255
-        p.shader = center
         canvas.drawPaint(p)
-        p.shader = lower
-        canvas.drawPaint(p)
-        p.shader = null
-        p.color = 0x22afddd5
-        val step = context.dp(19)
-        for (i in 0..width step step) for (j in 0..height step step) canvas.drawCircle(
-            i.toFloat(),
-            j.toFloat(),
-            step * .032f,
-            p,
-        )
     }
 }
 
 class Edge(c: Context) : Motion(c) {
-    private val border = DotBorder(resources.displayMetrics.density)
+    private val border = DotBorder(c)
+    private val spectrum = c.palette().edge
     var tool = Tool.ARROW
     var started = 0L
     var box: Rect? = null
@@ -247,30 +201,6 @@ class Edge(c: Context) : Motion(c) {
             canvas.drawPath(visible, p)
             canvas.restore()
         }
-        if (illustration == null && box == null && ink == null) {
-            p.shader = null
-            p.style = Paint.Style.FILL
-            val y = h - 62 * s
-            p.color = 0xee071416.toInt()
-            canvas.drawRoundRect(
-                w / 2 - 52 * s,
-                y - 17 * s,
-                w / 2 + 52 * s,
-                y + 17 * s,
-                18 * s,
-                18 * s,
-                p,
-            )
-            for (i in -8..8) for (j in -1..1) {
-                p.color = if (j == 0) Color.WHITE else 0xff65eac8.toInt()
-                canvas.drawCircle(
-                    w / 2 + i * 4.3f * s,
-                    y + (j * 4 + sin(i * .63f + time * 6) * 5) * s,
-                    1.3f * s,
-                    p,
-                )
-            }
-        }
         ink?.let {
             p.style = Paint.Style.FILL
             p.textAlign = Paint.Align.CENTER
@@ -292,8 +222,8 @@ class Edge(c: Context) : Motion(c) {
                     )
                     .toString()
             val dx = p.measureText(line) / 2 + 18 * s
-            p.color = 0xee151423.toInt()
-            val y = if ((box?.centerY() ?: 0) > h * .7f) 90 * s else h - 115 * s
+            p.color = 0xee101916.toInt()
+            val y = if ((box?.centerY() ?: 0) > h * .7f) 90 * s else h - 70 * s
             canvas.drawRoundRect(w / 2 - dx, y - 21 * s, w / 2 + dx, y + 21 * s, 22 * s, 22 * s, p)
             p.color = Color.WHITE
             canvas.drawText(line, w / 2, y + 5 * s, p)

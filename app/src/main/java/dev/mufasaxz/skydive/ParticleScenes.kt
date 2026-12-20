@@ -6,6 +6,7 @@ import kotlin.math.*
 class ParticleScenes {
     enum class Scene {
         GLOBE,
+        BLOOM,
         SQUARE,
         CIRCLE,
         WAVE,
@@ -39,7 +40,16 @@ class ParticleScenes {
         render(scenes[id], time, current)
         if (fade > 0) {
             render(scenes[(id + 1) % scenes.size], time, next)
-            blend(next, fade)
+            // Stagger the departure of rows, then gather them on the new surface.
+            for (i in 0 until COUNT) {
+                val f = ((fade - light[i] * .19f) / .81f).coerceIn(0f, 1f)
+                val smooth = f * f * f * (10 + f * (6 * f - 15))
+                val arc = sin(f * 3.1415927f) * (.08f + .18f * light[i])
+                val j = 3 * i
+                for (k in j..j + 2) current[k] += (next[k] - current[k]) * smooth
+                current[j] = (current[j] + arc * unitX[i]).coerceIn(-1.31f, 1.31f)
+                current[j + 1] = (current[j + 1] + arc * unitY[i]).coerceIn(-1.17f, 1.17f)
+            }
         }
         if (active > 0) {
             out = sound
@@ -66,28 +76,78 @@ class ParticleScenes {
         out = dst
         when (scene) {
             Scene.GLOBE -> {
-                val a = t * .24f
-                val c = cos(a)
-                val s = sin(a)
+                val tilt = .46f * sin(t * .63f + .6f)
+                val roll = .58f * cos(t * .57f)
+                val ct = cos(tilt)
+                val st = sin(tilt)
+                val cr = cos(roll)
+                val sr = sin(roll)
+                for (row in 0 until 24) {
+                    val latitude = asin((row + .5f) / 12f - 1f)
+                    val y = sin(latitude)
+                    val radius = cos(latitude)
+                    for (column in 0 until 48) {
+                        val lon = TAU * column / 48f + t * .46f + latitude * .26f
+                        val x = radius * cos(lon)
+                        val z = radius * sin(lon)
+                        val depth = y * st + z * ct
+                        val v = y * ct - z * st
+                        val scale = .988f / (1 - .13f * depth)
+                        point(
+                            (x * cr - v * sr) * scale,
+                            (v * cr + x * sr) * scale,
+                            .49f + .5f * depth,
+                        )
+                    }
+                }
+            }
+            Scene.BLOOM -> {
                 for (i in 0 until COUNT) {
-                    val y = 1 - (i + .5f) / 576
-                    val r = sqrt(1 - y * y)
-                    val z = (unitY[i] * c + unitX[i] * s) * r
-                    val b = (1 + .036f * sin(y * 7 + t * 1.6f + z * 2)) * (.96f + .16f * z)
-                    point((unitX[i] * c - unitY[i] * s) * r * b, y * b, (z + 1) * .5f)
+                    val row = i / 144
+                    val u = TAU * (i % 144) / 144
+                    val a = u + .16f * sin(t * .85f)
+                    val petals = .5f - .5f * cos(4 * u)
+                    val r =
+                        (.29f + .7f * sqrt(petals)) * (.45f + .079f * row) +
+                            .018f * sin(u * 8 + t * 3 + row * .38f)
+                    point(
+                        r * cos(a),
+                        r * sin(a),
+                        .5f + .32f * cos(4 * u - t * 2 + row * .56f) + row * .022f,
+                    )
                 }
             }
             Scene.SQUARE,
             Scene.CIRCLE -> {
                 val square = scene == Scene.SQUARE
+                val turn = .14f * sin(t * .92f)
+                val c = cos(turn)
+                val s = sin(turn)
                 for (i in 0 until COUNT) {
                     val row = i / 144
-                    val a = (i % 144) * TAU / 144
-                    val phase = a * 4 + t * 2 - row * .5f
-                    val radius = (.46f + .077f * row + .033f * sin(phase))
-                    val r =
-                        if (square) radius * .89f / max(abs(ringX[i]), abs(ringY[i])) else radius
-                    point(r * ringX[i], r * ringY[i], .51f + .38f * cos(phase) + .1f * light[i])
+                    val phase = (i % 144) * TAU / 144 - t * 1.5f - row * .31f
+                    val r = .505f + .069f * row + .018f * sin(t * 2 + row * .28f)
+                    val shade = .54f + .32f * cos(phase * 2) + row * .018f
+                    if (square) {
+                        val v = (i % 36) / 18f - 1
+                        val side = (i % 144) / 36
+                        val x =
+                            when (side) {
+                                0 -> v
+                                1 -> 1f
+                                2 -> -v
+                                else -> -1f
+                            }
+                        val y =
+                            when (side) {
+                                0 -> -1f
+                                1 -> v
+                                2 -> 1f
+                                else -> -v
+                            }
+                        val scale = .82f * r * (1 - .045f * abs(v).pow(12))
+                        point((x * c - y * s) * scale, (x * s + y * c) * scale, shade)
+                    } else point(r * ringX[i], r * ringY[i], shade)
                 }
             }
             Scene.WAVE -> wave(t, 0f)

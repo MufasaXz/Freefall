@@ -24,6 +24,8 @@ class Engine(private val sky: Sky) {
         get() = root?.let { screen?.nodes(it) }.orEmpty()
 
     private var sequence: Job? = null
+    val navigating
+        get() = sequence?.isActive == true
 
     private fun status(s: String) {
         sky.speak(s)
@@ -31,16 +33,19 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        sky.ui?.stopCapture()
+        sky.picker = null
         job?.cancel()
         sequence?.cancel()
         screen?.dismiss()
     }
 
     private fun guard(title: String, message: String, next: () -> Unit) {
-        if (sky.active) sky.session?.talk("Please check your screen to confirm.")
+        if (sky.active) sky.session?.talk(title)
         val step = generation
         val safe = { if (step == generation && sky.unlocked) next() }
-        if (screen != null && sky.session != null) screen!!.confirm(title, message, safe)
+        if (screen != null && (sky.session != null || sky.ui == null))
+            screen!!.confirm(title, message, safe)
         else
             sky.ui?.confirm(title, message, accept = safe)
                 ?: status("Return to Skydive to confirm.")
@@ -103,6 +108,8 @@ class Engine(private val sky: Sky) {
                 java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL)
                     .format(java.util.Date())
             )
+        if (!fromPeer && Requests.parse(text) == Request.QuickFile)
+            return execute(Request.QuickFile)
         if (!fromPeer)
             Commands.fileRequest(text)?.let { file ->
                 val peer =
@@ -114,8 +121,10 @@ class Engine(private val sky: Sky) {
                     return status("Enable screen assistance to choose files outside Skydive.")
                 val app =
                     file.app?.let { name ->
-                        appIntent(name)?.component?.packageName
-                            ?: return status("Say the full app name.")
+                        appIntent(name, false)?.component?.packageName
+                            ?: return status(
+                                "I couldn’t identify a unique installed app for that request."
+                            )
                     }
                 sky.picker = Sky.Picker(peer, if (file.photo) "image/*" else "*/*", app)
                 sky.bringUp()
@@ -156,25 +165,34 @@ class Engine(private val sky: Sky) {
         val step = generation
         fun arg(n: Int = 1) = text.split(Regex("\\s+"), limit = n + 1).last()
         if (!fromPeer) {
+            Requests.parse(text)?.let {
+                return execute(it)
+            }
             Commands.appSearch(text)?.let { (app, query) ->
-                val pkg = appIntent(app)?.component?.packageName
+                val pkg = appIntent(app, false)?.component?.packageName
                 if (pkg != null) {
                     val intent =
                         Intent(Intent.ACTION_SEARCH)
                             .setPackage(pkg)
                             .putExtra(SearchManager.QUERY, query)
                     if (intent.resolveActivity(sky.packageManager) == null)
-                        return status(
-                            "$app doesn’t support direct search. Try open $app then tap search."
-                        )
+                        return navigate(pkg, app) {
+                            search(query)
+                            status("I entered your search in $app.")
+                        }
                     return guard("Search in $app?", query) { launch(intent) }
                 }
-                if (s.startsWith("open ")) return status("Say the full app name.")
+                if (s.startsWith("open "))
+                    return status("I couldn’t identify a unique installed app for that request.")
             }
             val pair = Commands.twoSteps(text)
             if (pair != null) {
                 val (app, follow) = pair
-                val intent = appIntent(app) ?: return status("Say the full app name.")
+                val intent =
+                    appIntent(app)
+                        ?: return status(
+                            "I couldn’t identify a unique installed app for that request."
+                        )
                 val expected = intent.component?.packageName ?: return
                 if (screen == null) return status("Enable screen assistance first.")
                 launch(intent, "Opening $app.")
@@ -206,6 +224,16 @@ class Engine(private val sky: Sky) {
         if (s == "devices") {
             sky.bringUp("devices")
             return
+        }
+        if (
+            !fromPeer &&
+                s.matches(Regex("(?:open|show)(?: the| this| that| their)? channel(?: videos)?")) &&
+                root?.packageName?.toString() == Apps.YOUTUBE &&
+                recentSearch != null &&
+                android.os.SystemClock.elapsedRealtime() - searchedAt < 45000
+        ) {
+            val query = requireNotNull(recentSearch)
+            return execute(Request.Youtube(query, query, s.endsWith("videos")))
         }
         if (s.startsWith("ask ")) return ask(arg())
         shapeCommand(s)?.let { (tool, label) ->
@@ -294,7 +322,8 @@ class Engine(private val sky: Sky) {
             val value = destination?.groupValues?.get(1) ?: arg()
             val app = destination?.groupValues?.get(2)
             val pkg = app?.let {
-                appIntent(it)?.component?.packageName ?: return status("Say the full app name.")
+                appIntent(it, false)?.component?.packageName
+                    ?: return status("I couldn’t identify a unique installed app for that request.")
             }
             return guard(if (app == null) "Share this text?" else "Share via $app?", value) {
                 val send =
@@ -393,7 +422,9 @@ class Engine(private val sky: Sky) {
     private fun launch(i: Intent, progress: String = "Opening it now.") {
         runCatching {
             if (screen == null && sky.ui == null)
-                return status("Enable screen assistance to open apps in the background.")
+                return status(
+                    "Enable screen assistance in Skydive permissions to open apps in the background."
+                )
             (screen ?: sky).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             status(progress)
         }
@@ -401,27 +432,174 @@ class Engine(private val sky: Sky) {
     }
 
     private fun open(name: String) {
-        val intent = appIntent(name) ?: return status("Say the full app name.")
-        launch(intent, "Opening $name.")
+        if (name.equals("camera", true))
+            return launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Opening Camera.")
+        val matches = Apps.matches(name, launchers())
+        val app =
+            matches.singleOrNull()
+                ?: return status(
+                    if (matches.isEmpty())
+                        "I heard “${name.take(55)}”. I couldn’t match that to an installed app."
+                    else "Did you mean ${matches.take(3).joinToString(" or "){it.label}}?"
+                )
+        launch(
+            Intent.makeMainActivity(ComponentName(app.pkg, app.activity)),
+            "Opening ${app.label}.",
+        )
     }
 
-    private fun appIntent(name: String): Intent? {
-        if (name.equals("camera", true)) return Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+    private fun launchers(): List<Launcher> {
         val pm = sky.packageManager
-        val apps =
-            pm.queryIntentActivities(
+        return pm.queryIntentActivities(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
                 0,
             )
-        fun normalized(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-        val matches = apps.filter { normalized(it.loadLabel(pm).toString()) == normalized(name) }
-        val app =
-            matches.singleOrNull()
-                ?: apps.singleOrNull { it.loadLabel(pm).toString().contains(name, true) }
-        if (app == null) return null
-        return Intent.makeMainActivity(
-            ComponentName(app.activityInfo.packageName, app.activityInfo.name)
-        )
+            .map {
+                Launcher(
+                    it.activityInfo.packageName,
+                    it.loadLabel(pm).toString(),
+                    it.activityInfo.name,
+                )
+            }
+    }
+
+    fun refine(first: String, second: String?, named: Boolean): String {
+        val choice = Commands.refined(first, second, sky.wake, named)
+        val a = Commands.request(first)
+        if (
+            a != choice &&
+                a.startsWith("open ") &&
+                choice.startsWith("open ") &&
+                Requests.parse(choice) == null
+        ) {
+            val apps = launchers()
+            val original = Apps.matches(a.drop(5), apps, false).singleOrNull()
+            if (
+                original != null && Apps.matches(choice.drop(5), apps, false).singleOrNull() == null
+            )
+                return a
+        }
+        return choice
+    }
+
+    private fun appIntent(name: String, approximate: Boolean = true): Intent? {
+        val app = Apps.matches(name, launchers(), approximate).singleOrNull() ?: return null
+        return Intent.makeMainActivity(ComponentName(app.pkg, app.activity))
+    }
+
+    private fun navigate(pkg: String, app: String, task: suspend Navigation.() -> Unit) {
+        val service =
+            screen
+                ?: return status(
+                    "Enable screen assistance in Skydive settings to navigate inside apps."
+                )
+        val intent =
+            sky.packageManager.getLaunchIntentForPackage(pkg)
+                ?: return status("$app isn’t installed.")
+        if (root?.packageName?.toString() != pkg) launch(intent, "Opening $app.")
+        sequence = scope.launch {
+            try {
+                Navigation(service, pkg).task()
+            } catch (e: Navigation.Changed) {
+                status(e.message.orEmpty())
+            } catch (e: Exception) {
+                ensureActive()
+                status("The app screen changed. I stopped.")
+            }
+        }
+    }
+
+    private var recentSearch: String? = null
+    private var searchedAt = 0L
+
+    private fun execute(request: Request) {
+        when (request) {
+            is Request.Chat -> {
+                val app =
+                    when (request.pkg) {
+                        Apps.TG -> "Telegram"
+                        Apps.BUSINESS -> "WhatsApp Business"
+                        else -> "WhatsApp"
+                    }
+                navigate(request.pkg, app) {
+                    val window = chat(request)
+                    if (request.send)
+                        guard("Send in $app to ${request.recipient}?", request.body) {
+                            try {
+                                send(request, window)
+                                status("I tapped Send in $app.")
+                            } catch (e: Navigation.Changed) {
+                                status(e.message.orEmpty())
+                            }
+                        }
+                    else
+                        status(
+                            if (request.body.isEmpty()) "Opened ${request.recipient}."
+                            else "Draft ready in ${request.recipient}."
+                        )
+                }
+            }
+            is Request.Youtube -> {
+                val channel = request.channel
+                recentSearch = request.query
+                searchedAt = android.os.SystemClock.elapsedRealtime()
+                val pw =
+                    channel != null &&
+                        Apps.key(channel) in
+                            setOf(
+                                "pw",
+                                "pwlecture",
+                                "pwlectures",
+                                "physicswallah",
+                                "physicswallahlectures",
+                            )
+                val url =
+                    when {
+                        pw ->
+                            "https://www.youtube.com/@PhysicsWallah" +
+                                if (request.videos) "/videos" else ""
+                        channel != null && channel.matches(Regex("@[A-Za-z0-9_.-]{3,30}")) ->
+                            "https://www.youtube.com/$channel" +
+                                if (request.videos) "/videos" else ""
+                        else ->
+                            "https://www.youtube.com/results?search_query=" +
+                                android.net.Uri.encode(request.query)
+                    }
+                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                val installed = sky.packageManager.getLaunchIntentForPackage(Apps.YOUTUBE) != null
+                if (installed) intent.setPackage(Apps.YOUTUBE)
+                launch(
+                    intent,
+                    if (pw) "Opening Physics Wallah on YouTube."
+                    else "Opening YouTube for ${request.query}.",
+                )
+                val service = screen
+                if (installed && service != null && channel != null && url.contains("/results?")) {
+                    sequence = scope.launch {
+                        try {
+                            Navigation(service, Apps.YOUTUBE).channel(channel, request.videos)
+                            status("Opened $channel.")
+                        } catch (e: Navigation.Changed) {
+                            status(e.message.orEmpty())
+                        }
+                    }
+                }
+            }
+            is Request.Photo,
+            Request.QuickFile -> {
+                if (sky.ui == null && screen == null)
+                    return status("Enable screen assistance to open this from another app.")
+                sky.picker =
+                    Sky.Picker(
+                        null,
+                        if (request is Request.Photo) "image/*" else "*/*",
+                        null,
+                        request is Request.Photo,
+                        request == Request.QuickFile || (request as? Request.Photo)?.share == true,
+                    )
+                sky.bringUp()
+            }
+        }
     }
 
     private fun target(name: String, act: Boolean, tool: Tool = Tool.ARROW) {

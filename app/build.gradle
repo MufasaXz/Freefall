@@ -6,7 +6,7 @@ android {
         applicationId 'dev.mufasaxz.skydive'
         minSdk 29
         targetSdk 36
-        versionCode 3
+        versionCode 4
         versionName '1.0'
         ndk { abiFilters 'arm64-v8a','armeabi-v7a','x86_64' }
     }
@@ -30,6 +30,11 @@ android {
     packaging { resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
 }
 dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'androidx.camera:camera-camera2:1.5.3'
+    implementation 'androidx.camera:camera-lifecycle:1.5.3'
+    implementation 'androidx.camera:camera-view:1.5.3'
+    implementation files('model/sherpa-1.12.30.aar')
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'androidx.activity:activity-ktx:1.11.0'
     implementation 'com.alphacephei:vosk-android:0.3.75'
@@ -44,7 +49,7 @@ dependencies {
 }
 tasks.register('checkVoice') {
     doLast {
-        if (!file('model/voice.zip').exists() || !file('model/commands.bin').exists() || !file('model/whisper.cpp-1.9.6/CMakeLists.txt').exists()) throw new GradleException('Run scripts/model.sh first')
+        if (!file('model/vits-piper-en_US-ljspeech-medium/tokens.txt').exists() || !file('model/voice.zip').exists() || !file('model/commands.bin').exists() || !file('model/whisper.cpp-1.9.6/CMakeLists.txt').exists()) throw new GradleException('Run scripts/model.sh first')
     }
 }
 preBuild.dependsOn 'checkVoice'
@@ -59,6 +64,7 @@ tasks.register('prepareVoice', Sync) {
         includeEmptyDirs = false
     }
     from('model/commands.bin') { into 'voice'; rename { 'commands.bin.voicebin' } }
+    from('model/vits-piper-en_US-ljspeech-medium') { into 'narrator'; eachFile { item -> item.name += '.voicebin' } }
     into modelDir
 }
 android.sourceSets.main.assets.srcDir(modelDir.get().asFile)

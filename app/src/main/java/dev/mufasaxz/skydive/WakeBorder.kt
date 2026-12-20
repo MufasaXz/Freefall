@@ -16,6 +16,14 @@ class WakeBorder(private val sky: Sky) {
     val visible
         get() = view != null
 
+    fun restyle() {
+        remove?.invoke()
+        host = null
+        view = null
+        remove = null
+        sync()
+    }
+
     fun sync() {
         val target: Context? =
             when {
@@ -64,7 +72,7 @@ class WakeBorder(private val sky: Sky) {
 }
 
 class ListeningWave(c: Context) : Motion(c) {
-    private val field = DotBorder(resources.displayMetrics.density)
+    private val field = DotBorder(c)
     private val sky = c.applicationContext as Sky
 
     init {
@@ -77,7 +85,9 @@ class ListeningWave(c: Context) : Motion(c) {
 }
 
 /** Cache points and inward normals along the curved perimeter when the screen size changes. */
-class DotBorder(private val d: Float) {
+class DotBorder(c: Context) {
+    private val d = c.resources.displayMetrics.density
+    private val spectrum = c.palette().edge
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var width = 0f
     private var height = 0f
@@ -99,19 +109,12 @@ class DotBorder(private val d: Float) {
             SweepGradient(
                 w / 2,
                 h / 2,
-                intArrayOf(
-                    0xff62ffdf.toInt(),
-                    0xff71d4ff.toInt(),
-                    0xffb59aff.toInt(),
-                    0xffffa7d4.toInt(),
-                    0xff88cfff.toInt(),
-                    0xff62ffdf.toInt(),
-                ),
+                spectrum,
                 null,
             )
         val path = Path().apply { addRoundRect(0f, 0f, w, h, 28 * d, 28 * d, Path.Direction.CW) }
         val m = PathMeasure(path, true)
-        val count = max(1, (m.length / (5 * d)).toInt())
+        val count = max(1, (m.length / (9 * d)).toInt())
         basis = FloatArray(count * 4)
         points = FloatArray(count * 2)
         val pos = FloatArray(2)
@@ -133,34 +136,24 @@ class DotBorder(private val d: Float) {
         rotation.setRotate(time * 52, w / 2, h / 2)
         gradient.setLocalMatrix(rotation)
         paint.style = Paint.Style.STROKE
-        for (layer in 12 downTo 1) {
-            paint.strokeWidth = d * (layer * (3.55f + level * .82f) + sin(time * 3f) * .9f)
-            paint.alpha = if (layer == 1) 238 else (9 + (12 - layer) * 2 + level * 7).toInt()
+        for (layer in 6 downTo 1) {
+            paint.strokeWidth = d * (layer * (2.5f + level * .5f) + sin(time * 3f) * .9f)
+            paint.alpha = if (layer == 1) 194 else (9 + (6 - layer) * 3 + level * 6).toInt()
             c.drawRoundRect(0f, 0f, w, h, 28 * d, 28 * d, paint)
         }
         paint.style = Paint.Style.FILL
         val count = points.size / 2
-        for (layer in 0..2) {
-            for (i in 0 until count) {
-                val u = i * 6.283185f / count
-                val carrier = sin(u * 8 - time * 4.1f + layer * .58f)
-                val pulse = .5f + .5f * cos(u * 3 + time * 2)
-                val wave = (.5f + .5f * carrier) * (.3f + .7f * pulse)
-                val offset =
-                    d * (5.4f + layer * 4.4f + wave * (6f + level * 18f) * (1 + layer * .3f))
-                points[2 * i] = basis[4 * i] + basis[4 * i + 2] * offset
-                points[2 * i + 1] = basis[4 * i + 1] + basis[4 * i + 3] * offset
-            }
-            if (layer == 0) {
-                shadow.strokeWidth = d * (4.6f + level * .7f)
-                c.drawPoints(points, shadow)
-                paint.strokeWidth = d * (12 + level * 6)
-                paint.alpha = 22
-                c.drawPoints(points, paint)
-            }
-            paint.strokeWidth = d * (3.1f - layer * .52f + level * .85f)
-            paint.alpha = 255 - layer * 91
-            c.drawPoints(points, paint)
+        for (i in 0 until count) {
+            val u = i * 6.283185f / count
+            val wave = (.5f + .5f * sin(u * 7 - time * 4f)) * (.67f + .33f * cos(u * 3 + time * 2))
+            val offset = d * (4.2f + wave * (3f + level * 8f))
+            points[2 * i] = basis[4 * i] + basis[4 * i + 2] * offset
+            points[2 * i + 1] = basis[4 * i + 1] + basis[4 * i + 3] * offset
         }
+        shadow.strokeWidth = d * (3.3f + level * .3f)
+        c.drawPoints(points, shadow)
+        paint.strokeWidth = d * (2.15f + level * .45f)
+        paint.alpha = 244
+        c.drawPoints(points, paint)
     }
 }

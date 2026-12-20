@@ -40,10 +40,19 @@ class Main : ComponentActivity() {
     private var voiceLabel: TextView? = null
     private var headline: TextView? = null
     private var editor: EditText? = null
-    private val fg = Color.rgb(246, 250, 249)
-    private val muted = Color.rgb(171, 191, 190)
-    private val accent = Color.rgb(135, 245, 210)
-    private val night = Color.rgb(7, 14, 16)
+    private val colors by lazy { palette() }
+    private val fg
+        get() = colors.fg
+
+    private val muted
+        get() = colors.muted
+
+    private val accent
+        get() = colors.accent
+
+    private val night
+        get() = colors.onAccent
+
     private val main = Handler(Looper.getMainLooper())
     private var afterPermission: (() -> Unit)? = null
     private val permissions =
@@ -61,20 +70,97 @@ class Main : ComponentActivity() {
     private var fileApp: String? = null
     private var picking = false
 
+    private var photo: Photo? = null
+    private var quick = false
+    private var capturePending = false
+    private var shareDialog: AlertDialog? = null
+
+    fun stopCapture() {
+        capturePending = false
+        photo?.close()
+        shareDialog?.dismiss()
+        shareDialog = null
+    }
+
     private fun checkPicker() {
-        val (target, type, app) = sky.picker ?: return
-        fileApp = app
+        val (target, type, app, capture, nearby) = sky.picker ?: return
         sky.picker = null
         if (picking || !sky.unlocked) return
+        quick = nearby
+        if (capture) {
+            capturePending = true
+            request(listOf(CAMERA)) {
+                if (!capturePending) return@request
+                capturePending = false
+                if (!granted(CAMERA) || !sky.unlocked)
+                    return@request sky.show("Camera access required.")
+                val task =
+                    Photo(this) { uri ->
+                        photo = null
+                        if (uri != null && sky.unlocked && sky.ui === this) {
+                            if (nearby) quickShare(uri) else sky.speak("Photo saved to Pictures.")
+                        } else sky.show("Capture stopped.")
+                    }
+                photo = task
+                task.start()
+            }
+            return
+        }
+        fileApp = app
         fileTarget = target
         picking = true
         files.launch(arrayOf(type))
+    }
+
+    private fun quickShare(uri: android.net.Uri) {
+        val send =
+            Intent(Intent.ACTION_SEND)
+                .setType(contentResolver.getType(uri) ?: "*/*")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val name =
+            runCatching {
+                val key = android.provider.OpenableColumns.DISPLAY_NAME
+                contentResolver.query(uri, arrayOf(key), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+            }
+                .getOrNull() ?: "Selected file"
+        val activity =
+            packageManager
+                .queryIntentActivities(send, 0)
+                .map { it.activityInfo }
+                .singleOrNull {
+                    it.packageName == "com.google.android.gms" &&
+                        it.exported &&
+                        it.name.contains("nearby.sharing") &&
+                        it.loadLabel(packageManager).toString().equals("Quick Share", true)
+                }
+        val destination =
+            if (activity == null) Intent.createChooser(send, "Choose Quick Share")
+            else send.setClassName(activity.packageName, activity.name)
+        val popup =
+            AlertDialog.Builder(this)
+                .setTitle("Share with Quick Share?")
+                .setMessage("$name\n\nChoose the receiving device on the next screen.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue") { _, _ ->
+                    if (sky.unlocked && sky.ui === this)
+                        runCatching { startActivity(destination) }
+                            .onFailure { sky.show("Sharing unavailable.") }
+                }
+                .create()
+        shareDialog = popup
+        popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        popup.show()
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
     }
 
     private val files =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             picking = false
             if (sky.unlocked && uri != null) {
+                if (quick) return@registerForActivityResult quickShare(uri)
                 val target = fileTarget
                 if (target == null) {
                     val share =
@@ -163,15 +249,18 @@ class Main : ComponentActivity() {
     }
 
     private fun glass(radius: Int = 26, bright: Boolean = false): Drawable {
-        val colors =
-            if (bright) intArrayOf(0xffd0ffed.toInt(), accent, 0xff66dfc7.toInt())
-            else intArrayOf(0x33c8ffef, 0x19dcf2ff, 0x22cedbed)
+        val fill = if (bright) accent else colors.card
         val surface =
-            GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+            GradientDrawable().apply {
                 cornerRadius = dp(radius).toFloat()
-                setStroke(dp(1), if (bright) 0x7fffffff else 0x36e5ffff)
+                setColor(fill)
+                if (!bright) setStroke(dp(1), (fg and 0xffffff) or 0x14000000)
             }
-        return RippleDrawable(android.content.res.ColorStateList.valueOf(0x33c9ffee), surface, null)
+        return RippleDrawable(
+            android.content.res.ColorStateList.valueOf((accent and 0xffffff) or 0x28000000),
+            surface,
+            null,
+        )
     }
 
     private fun add(v: View, height: Int = -2, gap: Int = 12) {
@@ -257,7 +346,21 @@ class Main : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(
+            when (colors) {
+                Palette.DARK -> R.style.SkyDark
+                Palette.GEMINI -> R.style.SkyBlue
+                Palette.LIGHT -> R.style.SkyTheme
+            }
+        )
         super.onCreate(savedInstanceState)
+        window.navigationBarColor = colors.base
+        window.statusBarColor = colors.base
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !colors.dark
+            isAppearanceLightNavigationBars = !colors.dark
+        }
+        quick = savedInstanceState?.getBoolean("quick") == true
         fileApp = savedInstanceState?.getString("app")
         fileTarget = savedInstanceState?.getString("target")
         picking = savedInstanceState?.getBoolean("picking") == true
@@ -288,7 +391,7 @@ class Main : ComponentActivity() {
         scroll.addView(content)
         setContentView(
             FrameLayout(this).apply {
-                addView(Night(this@Main))
+                addView(Backdrop(this@Main))
                 addView(scroll)
             }
         )
@@ -321,6 +424,7 @@ class Main : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("quick", quick)
         outState.putString("app", fileApp)
         outState.putString("target", fileTarget)
         outState.putBoolean("picking", picking)
@@ -330,7 +434,7 @@ class Main : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (prefs.getBoolean("setup", false)) showPage(intent.getStringExtra("page") ?: "home")
-        checkPicker()
+        if (sky.ui === this) checkPicker()
     }
 
     override fun onResume() {
@@ -351,6 +455,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onPause() {
+        photo?.close()
         if (sky.ui === this) sky.ui = null
         sky.border.sync()
         super.onPause()
@@ -546,7 +651,8 @@ class Main : ComponentActivity() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(
             ImageView(this).apply {
-                setBackgroundResource(R.drawable.tile)
+                background = glass(12, true)
+                setColorFilter(night)
                 setImageResource(R.drawable.mark)
                 setPadding(dp(6), dp(6), dp(6), dp(6))
             },
@@ -609,7 +715,10 @@ class Main : ComponentActivity() {
                 isFocusable = true
             }
         devices.addView(
-            ImageView(this).apply { setImageResource(R.drawable.phones) },
+            ImageView(this).apply {
+                setImageResource(R.drawable.phones)
+                setColorFilter(accent)
+            },
             dp(22),
             dp(22),
         )
@@ -688,6 +797,43 @@ class Main : ComponentActivity() {
     private fun settings() {
         nav("Home") { showPage("home") }
         title("Settings")
+        tag("APPEARANCE")
+        val options = listOf("System", "Light", "Dark", "Gemini")
+        val selection = prefs.getString("theme", "System")
+        val group =
+            com.google.android.material.button.MaterialButtonToggleGroup(this).apply {
+                isSingleSelection = true
+                isSelectionRequired = true
+            }
+        options.forEach { option ->
+            val chosen = selection == option
+            val button =
+                com.google.android.material.button.MaterialButton(this).apply {
+                    id = View.generateViewId()
+                    text = option
+                    textSize = 13f
+                    isAllCaps = false
+                    minWidth = 0
+                    minHeight = dp(54)
+                    setPadding(dp(2), 0, dp(2), 0)
+                    backgroundTintList =
+                        android.content.res.ColorStateList.valueOf(
+                            if (chosen) accent else colors.card
+                        )
+                    setTextColor(if (chosen) night else fg)
+                    strokeWidth = 0
+                    setOnClickListener {
+                        if (!chosen) {
+                            prefs.edit().putString("theme", option).apply()
+                            sky.border.restyle()
+                            recreate()
+                        }
+                    }
+                }
+            group.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+            if (chosen) group.check(button.id)
+        }
+        add(group)
         tag("PERSONAL")
         button("Wake name  ·  ${sky.wake}") { showPage("names") }
         button("Local devices") { showPage("devices") }
@@ -812,6 +958,10 @@ class Main : ComponentActivity() {
         )
         for ((name, example) in
             listOf(
+                "CHATS" to
+                    "Open Telegram and find the Physics channel • Open WhatsApp and send a message to Family saying I’m on my way",
+                "MEDIA" to
+                    "Open YouTube and search for PW lecture and open the channel videos • Take a photo and share it via Quick Share",
                 "NAVIGATION" to
                     "Open Maps then tap search • Go home • Scroll down • Show me where to tap compose",
                 "DRAWING" to

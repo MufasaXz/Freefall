@@ -1,0 +1,246 @@
+package dev.mufasaxz.skydive
+
+import java.text.Normalizer
+
+data class Launcher(val pkg: String, val label: String, val activity: String = "")
+
+object Apps {
+    const val YOUTUBE = "com.google.android.youtube"
+    const val TG = "org.telegram.messenger"
+    const val WA = "com.whatsapp"
+    const val BUSINESS = "com.whatsapp.w4b"
+
+    fun key(name: String) =
+        Normalizer.normalize(name, Normalizer.Form.NFKD).lowercase().filter { it.isLetterOrDigit() }
+
+    private val aliases =
+        mapOf(
+            "yt" to "youtube",
+            "youtub" to "youtube",
+            "whatsup" to "whatsapp",
+            "whatsap" to "whatsapp",
+            "wa" to "whatsapp",
+            "tg" to "telegram",
+            "insta" to "instagram",
+            "ig" to "instagram",
+            "phonepay" to "phonepe",
+            "phonep" to "phonepe",
+            "bitcord" to "bitchord",
+            "bitcore" to "bitchord",
+            "bitcourt" to "bitchord",
+            "bitcorp" to "bitchord",
+            "terminus" to "termius",
+            "termus" to "termius",
+            "termious" to "termius",
+            "googlemail" to "gmail",
+            "gpay" to "googlepay",
+            "filemanager" to "files",
+            "playstore" to "googleplaystore",
+            "paybackthree" to "payback3",
+            "twitter" to "x",
+        )
+    private val packages =
+        mapOf(
+            "youtube" to YOUTUBE,
+            "telegram" to TG,
+            "whatsapp" to WA,
+            "whatsappbusiness" to BUSINESS,
+            "gmail" to "com.google.android.gm",
+            "playstore" to "com.android.vending",
+            "googleplaystore" to "com.android.vending",
+            "maps" to "com.google.android.apps.maps",
+            "files" to "com.google.android.apps.nbu.files",
+            "photos" to "com.google.android.apps.photos",
+            "phonepe" to "com.phonepe.app",
+            "instagram" to "com.instagram.android",
+        )
+
+    fun canonical(raw: String): String {
+        val name = key(raw)
+        return aliases[name] ?: name
+    }
+
+    fun matches(
+        name: String,
+        choices: List<Launcher>,
+        approximate: Boolean = true,
+    ): List<Launcher> {
+        val spoken = name.trim().replace(Regex("(?i) (?:please|for me)$"), "")
+        val raw =
+            if (key(spoken) == "whatsapp") "whatsapp"
+            else key(spoken.replace(Regex("(?i) (?:app|application)$"), ""))
+        if (raw.isEmpty()) return emptyList()
+        val q = canonical(raw)
+        val scored = choices.mapNotNull {
+            val label = key(it.label)
+            val score =
+                when {
+                    packages[q] == it.pkg -> 110
+                    raw == label -> 105
+                    q == label -> 100
+                    !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
+                    label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } -> 90
+                    q.length >= 5 &&
+                        kotlin.math.abs(q.length - label.length) <= 2 &&
+                        q.first() == label.first() -> {
+                        val d = distance(q, label)
+                        if (d > if (q.length >= 8) 2 else 1) return@mapNotNull null
+                        80 - d
+                    }
+                    else -> return@mapNotNull null
+                }
+            it to score
+        }
+        val best = scored.maxOfOrNull { it.second } ?: return emptyList()
+        return scored.filter { it.second == best }.map { it.first }.distinctBy { it.pkg }
+    }
+
+    private fun distance(a: String, b: String): Int {
+        var prev = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            val row = IntArray(prev.size)
+            row[0] = i + 1
+            for (j in b.indices) row[j + 1] =
+                minOf(row[j] + 1, prev[j + 1] + 1, prev[j] + if (a[i] == b[j]) 0 else 1)
+            prev = row
+        }
+        return prev.last()
+    }
+}
+
+sealed interface Request {
+    data class Chat(
+        val pkg: String,
+        val recipient: String,
+        val body: String = "",
+        val send: Boolean = false,
+    ) : Request
+
+    data class Youtube(
+        val query: String,
+        val channel: String? = null,
+        val videos: Boolean = false,
+    ) : Request
+
+    data class Photo(val share: Boolean) : Request
+
+    data object QuickFile : Request
+}
+
+object Requests {
+    private const val chatApp = """(?:what['’]?s ?(?:app|up)(?: business)?|wa|tele ?gram|tg)"""
+    private const val join = """(?:and then|and|then)"""
+    private const val yt = """(?:you ?tube|y ?t)"""
+    private const val quick = """(?:via|using|through|with|by|on) quick ?share"""
+
+    private fun match(pattern: String, text: String) =
+        Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues
+
+    fun parse(raw: String): Request? {
+        val s =
+            raw.trim()
+                .replace(Regex("""\s+"""), " ")
+                .replace(Regex("""(?i), (?=and |then )"""), " ")
+        if (s.length > 740) return null
+        val photo =
+            match(
+                """(?:open (?:the )?camera $join )?(?:take|click|capture|snap) (?:a |the )?(?:picture|photo|pic)(?: (?:in|with) (?:the )?camera)?( $join (?:go to files? $join )?share (?:it|this|this file|the photo|this photo)(?: $quick)?)?""",
+                s,
+            )
+        if (photo != null) return Request.Photo(photo[1].isNotEmpty())
+        if (
+            match(
+                """(?:(?:go to|open) (?:the )?files?(?: app)? $join )?(?:send|share) (?:this |the |a )?(?:file|document) $quick""",
+                s,
+            ) != null
+        )
+            return Request.QuickFile
+        val video =
+            match(
+                    """(?:open )?$yt(?: $join)? (?:search(?: for)?|find|look up|open) (.{1,200})""",
+                    s,
+                )
+                ?.get(1)
+                ?: match("""(?:search(?: for)?|find|open) (.{1,200}?) (?:on|in) $yt(.*)""", s)
+                    ?.let { it[1] + it[2] }
+        if (video != null) {
+            val follow =
+                match(
+                    """(.+?) $join (?:open|show|play|go to) (?:me )?(?:(?:the|a|that|this|its|their) )?(?:(.{1,65}?) )?channel(?:['’]s)?( videos?| $join (?:open|show|go to) (?:the )?videos?)?""",
+                    video,
+                )
+            val direct = match("""(.{1,65}?) channel(?:['’]s)?( videos?)?""", video)
+            if (follow != null)
+                return Request.Youtube(
+                    follow[1],
+                    follow[2].ifBlank { follow[1] },
+                    follow[3].isNotEmpty(),
+                )
+            if (direct != null) return Request.Youtube(direct[1], direct[1], direct[2].isNotEmpty())
+            return Request.Youtube(video)
+        }
+        val prefix = match("""(?:open |in |on )?($chatApp)(?: $join)? (.+)""", s)
+        val suffix = match("""(.+?) (?:on|in|via) ($chatApp)( .*)?""", s)
+        val (app, action) =
+            when {
+                prefix != null -> prefix[1] to prefix[2]
+                suffix != null -> suffix[2] to (suffix[1] + suffix[3])
+                else -> return null
+            }
+        val pkg =
+            when (Apps.canonical(app)) {
+                "telegram" -> Apps.TG
+                "whatsappbusiness" -> Apps.BUSINESS
+                else -> Apps.WA
+            }
+        val destination = match("""(?:send|text) (.{1,350}?) to (.{1,80})""", action)
+        if (
+            destination != null &&
+                !destination[1].matches(Regex("(?i)(?:a |the )?(?:text|message)")) &&
+                !action.contains(" saying ", true)
+        )
+            return Request.Chat(pkg, destination[2], destination[1], true)
+        val normalized =
+            action.replaceFirst(
+                Regex(
+                    "(?i) (?:and then|and|then) open (?:it|the group|the chat|the channel)(?= (?:and|then) |$)"
+                ),
+                "",
+            )
+        val request =
+            match(
+                """(?:send (?:a |the )?(?:message|text) to|message|text|chat with|open|find|search(?: for)?|go to) (.+)""",
+                normalized,
+            ) ?: return null
+        val parts =
+            match(
+                """(.{1,80}?) (?:$join (send|type|draft|write|say|message)(?: (?:a |the )?(?:message|text))?(?: saying)?|(?:saying|that says)) (.{1,600})""",
+                request[1],
+            )
+        val recipient =
+            (parts?.get(1) ?: request[1])
+                .trim()
+                .replace(Regex("""(?i)^(?:the )?(?:group|chat|channel)(?: named| called)? """), "")
+                .replace(Regex("(?i)^the "), "")
+                .replace(Regex("(?i) (group|channel|chat)$"), "")
+                .trim()
+        if (
+            recipient.isBlank() ||
+                recipient.length > 80 ||
+                Regex("""(?i) (?:and|then) (?:send|type|open|share|delete|tap|write|draft) """)
+                    .containsMatchIn(recipient)
+        )
+            return null
+        val rawBody = parts?.get(3).orEmpty()
+        val sendAfter = Regex("(?i) (?:and then|and|then) (?:send it|send the message|hit send)$")
+        val after = parts?.get(2).equals("type", true) && sendAfter.containsMatchIn(rawBody)
+        val body = if (after) rawBody.replace(sendAfter, "") else rawBody
+        val send =
+            after ||
+                parts?.get(2).equals("send", true) ||
+                action.startsWith("send ", true) ||
+                action.startsWith("message ", true) ||
+                action.startsWith("text ", true)
+        return Request.Chat(pkg, recipient, body, send && body.isNotEmpty())
+    }
+}

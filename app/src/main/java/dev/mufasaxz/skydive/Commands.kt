@@ -21,7 +21,8 @@ object Commands {
                 "^(?:show me where to (?:tap|click)|show me where|where is|point out|highlight) (?:the )?" to
                     "highlight ",
                 "^(?:open app switcher)$" to "recent apps",
-                "^(?:launch|bring up|open) (?:the )?" to "open ",
+                "^(?:launch|bring up|start|go to(?! (?:the )?home)|take me to|open up|open) (?:(?:the|my) )?" to
+                    "open ",
                 "^(?:press|tap on|click on|tap|click) (?:the )?" to "tap ",
                 "^(?:look up|google|search the web for) " to "search for ",
                 "^(?:read my messages|read the messages)$" to "read messages",
@@ -84,6 +85,18 @@ object Commands {
     fun isDefaultWake(name: String) =
         clean(name) in listOf("skydive", "sky dive", "skidive", "sky devie")
 
+    // Only ask the second decoder to verify a wake + command. This never supplies an action.
+    fun verifyWake(phrase: String, name: String, key: String): Boolean {
+        if (!isDefaultWake(name)) return false
+        val keyword = clean(key).removePrefix("hey ")
+        return Regex("""^(?:sky dive|sky div|ski div|ski dive) \[unk]""")
+            .containsMatchIn(keyword) &&
+            Regex(
+                    """^(?:hey )?(?!sky diving )\S+(?: \S+)? (?:open|opened|launch|take|click|search|find|send|type|share|show|draw|what|read) .+"""
+                )
+                .matches(clean(phrase))
+    }
+
     fun heard(phrase: String, name: String, awake: Boolean, keyword: String = ""): String? {
         val words = clean(phrase).removePrefix("hey ")
         val standard = isDefaultWake(name)
@@ -126,11 +139,52 @@ object Commands {
             transcript?.trim()?.trimEnd('.', '!', '?')?.replace(Regex("""[,.:!]\s+"""), " ")
                 ?: return first
         if (clean.isEmpty() || clean.startsWith("[") || clean.startsWith("(")) return first
-        val spoken = heard(clean, wake, !named) ?: return first
-        if (spoken.isBlank() || spoken in stop) return first
+        val spoken =
+            heard(
+                if (named && isDefaultWake(wake))
+                    clean.replace(Regex("(?i)^(?:hey )?skydiv "), "skydive ")
+                else clean,
+                wake,
+                !named,
+            ) ?: return first
+        if (spoken in stop) return spoken
+        if (spoken.isBlank()) return first
         val a = request(first)
         val b = request(spoken)
-        if (first.isBlank()) return b
+        if (first.isBlank()) {
+            if (b.startsWith("ask online ") || b.startsWith("ask google ") || b.startsWith("tap "))
+                return first
+            return b
+        }
+        val plan = Requests.parse(b)
+        val original = Requests.parse(a)
+        if (
+            plan is Request.Chat &&
+                a.substringBefore(' ') == b.substringBefore(' ') &&
+                (original !is Request.Chat ||
+                    (original.pkg == plan.pkg && original.send == plan.send)) &&
+                (!plan.send ||
+                    a.contains("send ") ||
+                    a.startsWith("message ") ||
+                    a.startsWith("text "))
+        )
+            return b
+        if (
+            plan is Request.Youtube &&
+                (original is Request.Youtube ||
+                    a.startsWith("open you tube ") ||
+                    a.startsWith("open youtube "))
+        )
+            return b
+        if (
+            plan is Request.Photo &&
+                (original is Request.Photo ||
+                    a.startsWith("take a photo ") ||
+                    a.startsWith("take a picture ")) &&
+                (!plan.share || a.contains("share"))
+        )
+            return b
+        if (original != null) return a
         if (
             b.startsWith("ask online ") && !a.startsWith("ask online ") ||
                 b.startsWith("ask google ") && !a.startsWith("ask google ")
@@ -153,6 +207,7 @@ object Commands {
                 return b
             return first
         }
+        if (verb == "open" && b.count { it == ' ' } <= 4 && !sensitive(b)) return b
         if (sensitive(a) || sensitive(b)) return first
         return if (
             verb.lowercase() in
