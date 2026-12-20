@@ -23,7 +23,16 @@ class Sky : Application() {
     val wake
         get() = prefs.getString("wake", "Skydive")!!
 
-    var mode = Mode.Guide
+    data class Picker(val target: String?, val type: String, val app: String?)
+
+    var picker: Picker? = null
+    val connections
+        get() =
+            Commands.connections(
+                session?.mesh?.peers?.keys.orEmpty(),
+                prefs.getStringSet("known", emptySet()).orEmpty(),
+            )
+
     var session: Session? = null
     var screen: Screen? = null
     var ui: Main? = null
@@ -33,7 +42,7 @@ class Sky : Application() {
                 getSystemService(PowerManager::class.java).isInteractive
 
     val engine by lazy { Engine(this) }
-    var status = "Start a session or type a command."
+    var status = ""
     var active = false
 
     fun update() {
@@ -48,9 +57,11 @@ class Sky : Application() {
     fun speak(text: String) {
         show(text)
         session?.talk(text)
+        if (ui == null && unlocked) screen?.feedback(text)
     }
 
     fun finishSession() {
+        picker = null
         session?.stopSelf()
         session?.pause()
         screen?.clear()
@@ -82,11 +93,24 @@ class Session : Service(), RecognitionListener {
     private var expire: Job? = null
     private var speechReady = false
     private var speakingUntil = 0L
+    private var suppressEcho = false
     private var lastPartial = ""
+    private var locked = false
+    private var invokeWhenReady = false
     private val lock =
         object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                sky.finishSession()
+                if (i.action == Intent.ACTION_SCREEN_OFF || !sky.unlocked) {
+                    locked = true
+                    pause()
+                    sky.picker = null
+                    releaseMic()
+                } else if (locked) {
+                    locked = false
+                    if (listening && recognizer != null)
+                        runCatching { openMic() }.onFailure { onError(IllegalStateException()) }
+                }
+                notification()
             }
         }
 
@@ -96,7 +120,13 @@ class Session : Service(), RecognitionListener {
         val channel =
             NotificationChannel("live", "Active session", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        registerReceiver(lock, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(
+            lock,
+            IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_ON)
+            },
+        )
         voice =
             TextToSpeech(this) { result ->
                 if (result == TextToSpeech.SUCCESS) {
@@ -112,6 +142,8 @@ class Session : Service(), RecognitionListener {
             }
     }
 
+    private var currentType = -1
+
     fun notification() {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, 0, Intent(this, Main::class.java), flags)
@@ -126,12 +158,11 @@ class Session : Service(), RecognitionListener {
             Notification.Builder(this, "live")
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle(
-                    if (listening) "Skydive · listening for ${sky.wake}"
-                    else "Skydive · local session"
+                    if (locked) "Skydive · paused while locked"
+                    else if (ready) "Skydive · listening for ${sky.wake}"
+                    else if (listening) "Skydive · preparing voice" else "Skydive · local session"
                 )
-                .setContentText(
-                    mesh.peers.keys.joinToString().ifEmpty { "Tap to return or stop below" }
-                )
+                .setContentText(if (locked) "Unlock to resume" else sky.connections)
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "End session", stop).build())
@@ -141,7 +172,10 @@ class Session : Service(), RecognitionListener {
                 (if (listening && Build.VERSION.SDK_INT >= 30)
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 else 0)
-        startForeground(56, n, type)
+        if (type != currentType) {
+            startForeground(56, n, type)
+            currentType = type
+        } else getSystemService(NotificationManager::class.java).notify(56, n)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -150,12 +184,15 @@ class Session : Service(), RecognitionListener {
             return START_NOT_STICKY
         }
         val mic =
-            intent?.action == "voice" &&
+            intent?.action in listOf("voice", "invoke") &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
         val start = mic && !listening
         if (mic) listening = true
         notification()
+        if (mic && intent?.action == "invoke") {
+            if (ready) invokeVoice() else invokeWhenReady = true
+        }
         if (start) startVoice()
         sky.update()
         return START_NOT_STICKY
@@ -196,14 +233,41 @@ class Session : Service(), RecognitionListener {
                     if (!scope.isActive) loaded.close() else model = loaded
                 }
                 recognizer = Recognizer(requireNotNull(model), 16000f)
-                service = SpeechService(recognizer, 16000f)
-                check(service!!.startListening(this@Session))
-                ready = true
-                sky.show("Say “${sky.wake}” to begin.")
+                if (sky.unlocked && !locked) openMic() else locked = true
             } catch (_: Exception) {
                 if (isActive) onError(IllegalStateException())
             }
         }
+    }
+
+    private fun releaseMic() {
+        ready = false
+        service?.cancel()
+        service?.shutdown()
+        service = null
+        recognizer?.reset()
+        lastPartial = ""
+        suppressEcho = false
+        invokeWhenReady = false
+    }
+
+    private fun openMic() {
+        if (service != null) return
+        service = SpeechService(requireNotNull(recognizer), 16000f)
+        check(service!!.startListening(this))
+        ready = true
+        notification()
+        sky.show("")
+        if (invokeWhenReady) invokeVoice()
+    }
+
+    fun invokeVoice() {
+        if (!ready || !sky.unlocked) return
+        invokeWhenReady = false
+        voice?.stop()
+        speakingUntil = 0
+        arm()
+        sky.show("Listening…")
     }
 
     private fun arm() {
@@ -216,6 +280,7 @@ class Session : Service(), RecognitionListener {
             delay(12000)
             sky.active = false
             sky.screen?.finishGlow()
+            if (sky.status == "Listening…") sky.show("")
             sky.update()
         }
     }
@@ -232,19 +297,28 @@ class Session : Service(), RecognitionListener {
         expire?.cancel()
         voice?.stop()
         sky.active = false
+        if (sky.status == "Listening…") sky.status = ""
         sky.engine.cancel()
         sky.screen?.clear()
         sky.update()
     }
 
     private fun hear(json: String, partial: Boolean) {
-        if (!sky.unlocked || sky.session !== this) return
+        if (locked || !ready || !sky.unlocked || sky.session !== this) return
         val phrase = JSONObject(json).optString(if (partial) "partial" else "text")
+        if (!partial && phrase.isBlank()) suppressEcho = false
         if (phrase.isBlank()) return
         val named = Commands.heard(phrase, sky.wake, false)
         if (voice?.isSpeaking == true || SystemClock.elapsedRealtime() < speakingUntil) {
             // Never allow a reply or text read aloud to become a new action.
-            if (named !in Commands.stop) return
+            if (named !in Commands.stop) {
+                suppressEcho = partial
+                return
+            }
+        }
+        if (suppressEcho && named !in Commands.stop) {
+            if (!partial) suppressEcho = false
+            return
         }
         val text =
             Commands.heard(phrase, sky.wake, SystemClock.elapsedRealtime() < awakeUntil) ?: return
@@ -291,14 +365,14 @@ class Session : Service(), RecognitionListener {
         pause()
         unregisterReceiver(lock)
         scope.cancel()
-        service?.cancel()
-        service?.shutdown()
+        releaseMic()
         recognizer?.close()
         model?.close()
         voice?.shutdown()
         sky.session = null
         mesh.close()
-        sky.show("Session ended. Microphone and links are off.")
+        if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
+        sky.ui?.devicesChanged()
         super.onDestroy()
     }
 }

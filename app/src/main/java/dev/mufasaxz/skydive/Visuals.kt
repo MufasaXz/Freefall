@@ -34,77 +34,120 @@ abstract class Motion(c: Context) : View(c) {
     abstract fun drawFrame(canvas: Canvas, w: Float, h: Float)
 }
 
-class Aurora(c: Context) : Motion(c) {
+// Equal-area latitude bands rotate in 3D and unfold into rows of sound waves.
+class Particles(c: Context) : Motion(c) {
     var live = false
-    private var speed = .62f
-    private var phase = 0f
-    private var lastTime = 0f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var typing = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private var mix = 0f
+    private var rotation = 0f
+    private var previous = 0f
+    private val dots = Array(6) { FloatArray(2400) }
+    private val count = IntArray(6)
+    private val colors =
+        intArrayOf(
+            0x4068b7ad,
+            0x7585cabf,
+            0xa1a3ebe1.toInt(),
+            0xc5b8f7e6.toInt(),
+            0xe8cdffef.toInt(),
+            Color.WHITE,
+        )
 
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
-        val x = w / 2
-        val y = h / 2
-        val r = min(x, y) * .68f
-        if (r < 1) return
-        paint.style = Paint.Style.FILL
-        paint.shader =
+        if (w < 2 || h < 2) return
+        val step = (time - previous).coerceIn(0f, .05f)
+        previous = time
+        val target = if (live || typing) 1f else 0f
+        mix = if (ValueAnimator.areAnimatorsEnabled()) mix + (target - mix) * step * 6 else target
+        rotation += step * (.21f + .25f * mix)
+        val radius = min(w * .354f, h * .414f) * (1f + .024f * sin(time * 1.65f))
+        val wave = mix * mix * (3 - 2 * mix)
+        count.fill(0)
+        for (i in 0 until 1152) {
+            val y = 1f - (i + .5f) / 576
+            val a = i * 2.39996323f + rotation
+            val r = sqrt(1 - y * y)
+            val z = sin(a) * r
+            val ripple = 1 + .049f * sin(y * 7 + rotation * 8 + z * 2)
+            val scale = radius * ripple * (.96f + .16f * z)
+            val x = cos(a) * r * scale
+            val u = (i % 72) / 71f
+            val phase = u * 8 + time * 3 + i / 72 * .19f
+            val wy =
+                radius *
+                    (sin(phase) * .33f + cos(phase * 1.8f) * .11f + (i / 72 - 7.5f) * .042f) *
+                    sin(u * PI.toFloat())
+            val level = ((z + 1) * 2.999f).toInt().coerceIn(0, 5)
+            val at = count[level]
+            dots[level][at] = w / 2 + x * (1 - wave) + (u - .5f) * w * .97f * wave
+            dots[level][at + 1] = h / 2 + y * scale * (1 - wave) + wy * wave
+            count[level] += 2
+        }
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in count.indices) {
+            paint.color = colors[i]
+            paint.strokeWidth = max(1.3f, radius * (.012f + i * .0038f))
+            canvas.drawPoints(dots[i], 0, count[i], paint)
+        }
+    }
+}
+
+class Night(c: Context) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private var center: Shader? = null
+    private var lower: Shader? = null
+
+    override fun onSizeChanged(newWidth: Int, newHeight: Int, oldWidth: Int, oldHeight: Int) {
+        if (newWidth <= 0 || newHeight <= 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        center =
             RadialGradient(
-                x,
-                y,
-                r * 1.62f,
-                intArrayOf(0x99373377.toInt(), 0x55282465, 0x0012165c),
-                null,
+                w * .53f,
+                h * .39f,
+                minOf(w * .79f, h * .55f),
+                0xff123b38.toInt(),
+                0x000a1414,
                 Shader.TileMode.CLAMP,
             )
-        canvas.drawCircle(x, y, r * 1.62f, paint)
-        val delta = (time - lastTime).coerceIn(0f, .06f)
-        lastTime = time
-        speed += (if (live) 1.8f - speed else .62f - speed) * delta * 6
-        phase += delta * speed
-        val t = phase
-        paint.shader =
-            SweepGradient(x, y, spectrum, null).apply {
-                setLocalMatrix(Matrix().apply { setRotate(t * 39, x, y) })
-            }
-        paint.style = Paint.Style.STROKE
-        val path = Path()
-        for (i in 0..25) {
-            path.rewind()
-            val u = i / 25f
-            for (j in 0..140) {
-                val a = j * .044879895f
-                val d =
-                    r *
-                        (.85f +
-                            u * .22f +
-                            .14f * sin(3 * a + t + u * 3) +
-                            .065f * cos(a * 5 - t * 1.38f + u))
-                val px = x + cos(a) * d
-                val py = y + sin(a) * d
-                if (j == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            path.close()
-            paint.alpha = if (i % 8 == 0) 220 else 78
-            paint.strokeWidth = r * .009f
-            canvas.drawPath(path, paint)
-        }
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-        for (i in 0 until 30) {
-            val a = i * 2.4f + t * (.13f + .035f * (i % 4))
-            val d = r * (1.21f + .16f * sin(2f * i + t))
-            paint.color = spectrum[i % 6]
-            paint.alpha = (65 + 55 * sin(i + t * 2)).toInt()
-            canvas.drawCircle(x + cos(a) * d, y + sin(a) * d, r * (.007f + (i % 3) * .005f), paint)
-        }
-        paint.style = Paint.Style.STROKE
-        paint.color = Color.WHITE
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = r * .055f
-        for (i in -3..3) {
-            val length = r * (.07f + (.24f - .065f * abs(i)) * (.6f + .4f * sin(t * 5 + i * 1.5f)))
-            canvas.drawLine(x + i * r * .105f, y - length, x + i * r * .105f, y + length, paint)
-        }
-        paint.strokeCap = Paint.Cap.BUTT
+        lower =
+            RadialGradient(
+                w * .1f,
+                h * 1.03f,
+                w * .77f,
+                0x44224760,
+                0x0017374d,
+                Shader.TileMode.CLAMP,
+            )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(0xff070a0c.toInt())
+        p.alpha = 255
+        p.shader = center
+        canvas.drawPaint(p)
+        p.shader = lower
+        canvas.drawPaint(p)
+        p.shader = null
+        p.color = 0x22afddd5
+        val step = context.dp(19)
+        for (i in 0..width step step) for (j in 0..height step step) canvas.drawCircle(
+            i.toFloat(),
+            j.toFloat(),
+            step * .032f,
+            p,
+        )
     }
 }
 
@@ -114,10 +157,12 @@ class Edge(c: Context) : Motion(c) {
     var box: Rect? = null
     var caption = ""
     var ink: String? = null
+    var illustration: Path? = null
 
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
         val s = resources.displayMetrics.density
         val p = paint
+        p.alpha = 255
         p.shader =
             SweepGradient(w / 2, h / 2, spectrum, null).apply {
                 setLocalMatrix(Matrix().apply { setRotate(time * 72, w / 2, h / 2) })
@@ -173,6 +218,71 @@ class Edge(c: Context) : Motion(c) {
             canvas.drawLine(x, y, x + 18 * s, y + dir * 10 * s, p)
             canvas.drawLine(x, y, x - 5 * s, y + dir * 19 * s, p)
         }
+        illustration?.let { shape ->
+            val fraction =
+                if (ValueAnimator.areAnimatorsEnabled())
+                    ((android.os.SystemClock.uptimeMillis() - started) / 1350f).coerceIn(0f, 1f)
+                else 1f
+            canvas.save()
+            val scale = min(w, h) * .006f
+            canvas.translate(w / 2 - 50 * scale, h / 2 - 50 * scale)
+            canvas.scale(scale, scale)
+            val visible = Path()
+            val m = PathMeasure(shape, false)
+            var total = 0f
+            do {
+                total += m.length
+            } while (m.nextContour())
+            var left = total * fraction
+            m.setPath(shape, false)
+            do {
+                m.getSegment(0f, min(m.length, left), visible, true)
+                left -= m.length
+            } while (left > 0 && m.nextContour())
+            p.shader = null
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+            p.color = 0x99445165.toInt()
+            p.strokeWidth = 4.8f
+            canvas.drawPath(visible, p)
+            p.shader =
+                LinearGradient(
+                    10f,
+                    5f,
+                    75f,
+                    98f,
+                    intArrayOf(0xff6fffd3.toInt(), Color.WHITE, 0xff92bcff.toInt()),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            p.strokeWidth = 2.35f
+            canvas.drawPath(visible, p)
+            canvas.restore()
+        }
+        if (illustration == null && box == null && ink == null) {
+            p.shader = null
+            p.style = Paint.Style.FILL
+            val y = h - 62 * s
+            p.color = 0xee071416.toInt()
+            canvas.drawRoundRect(
+                w / 2 - 52 * s,
+                y - 17 * s,
+                w / 2 + 52 * s,
+                y + 17 * s,
+                18 * s,
+                18 * s,
+                p,
+            )
+            for (i in -8..8) for (j in -1..1) {
+                p.color = if (j == 0) Color.WHITE else 0xff65eac8.toInt()
+                canvas.drawCircle(
+                    w / 2 + i * 4.3f * s,
+                    y + (j * 4 + sin(i * .63f + time * 6) * 5) * s,
+                    1.3f * s,
+                    p,
+                )
+            }
+        }
         ink?.let {
             p.style = Paint.Style.FILL
             p.textAlign = Paint.Align.CENTER
@@ -185,49 +295,20 @@ class Edge(c: Context) : Motion(c) {
             p.style = Paint.Style.FILL
             p.textAlign = Paint.Align.CENTER
             p.textSize = 14 * s
-            val line = caption.take(40)
+            val line =
+                android.text.TextUtils.ellipsize(
+                        caption,
+                        android.text.TextPaint(p),
+                        max(1f, w - 70 * s),
+                        android.text.TextUtils.TruncateAt.END,
+                    )
+                    .toString()
             val dx = p.measureText(line) / 2 + 18 * s
             p.color = 0xee151423.toInt()
-            val y = if ((box?.centerY() ?: 0) > h * .7f) 90 * s else h - 96 * s
+            val y = if ((box?.centerY() ?: 0) > h * .7f) 90 * s else h - 115 * s
             canvas.drawRoundRect(w / 2 - dx, y - 21 * s, w / 2 + dx, y + 21 * s, 22 * s, 22 * s, p)
             p.color = Color.WHITE
             canvas.drawText(line, w / 2, y + 5 * s, p)
         }
-    }
-}
-
-class TileArt(c: Context, private val devices: Boolean) : Motion(c) {
-    override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
-        canvas.save()
-        canvas.translate(w * .5f, h * .5f)
-        val unit = min(h / 54f, w / 80f)
-        canvas.scale(unit, unit)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2.1f
-        paint.strokeCap = Paint.Cap.ROUND
-        if (devices) {
-            for (i in listOf(-1, 1)) {
-                canvas.save()
-                canvas.translate(i * 14f, 3f * i * sin(time * 1.6f))
-                canvas.rotate(i * 9f)
-                paint.color = if (i < 0) 0xff86e8ff.toInt() else 0xffa79eff.toInt()
-                canvas.drawRoundRect(-10f, -18f, 10f, 18f, 5f, 5f, paint)
-                canvas.drawLine(-3f, 13f, 3f, 13f, paint)
-                canvas.restore()
-            }
-            paint.color = Color.WHITE
-            canvas.drawCircle(13 * sin(time * 2), 0f, 1f, paint)
-        } else {
-            canvas.rotate(sin(time * 1.3f) * 6)
-            paint.color = 0xff81e7ed.toInt()
-            canvas.drawCircle(6f, 5f, 14f, paint)
-            paint.color = 0xffb399ff.toInt()
-            canvas.drawRoundRect(-21f, -16f, 6f, 11f, 5f, 5f, paint)
-            paint.color = 0xffff9daa.toInt()
-            canvas.drawLine(-9f, 9f, 20f, -17f, paint)
-            canvas.drawLine(10f, -17f, 20f, -17f, paint)
-            canvas.drawLine(20f, -7f, 20f, -17f, paint)
-        }
-        canvas.restore()
     }
 }

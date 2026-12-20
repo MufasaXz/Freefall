@@ -29,21 +29,28 @@ class FlowTest {
             views(ui.window.decorView).filterIsInstance<TextView>().first {
                 it.text.startsWith(label)
             }
-        find("Try Guide").performClick()
-        find("Show me").performClick()
-        assertTrue(find("↓").text.contains("Search"))
         find("Get started").performClick()
         (find("Skydive") as EditText).setText("Nova")
         (find("Main Phone") as EditText).setText("Studio")
         find("Continue").performClick()
-        find("Continue to").performClick()
+        find("Continue without").performClick()
         assertEquals("Nova", sky.wake)
         assertEquals("Studio", sky.name)
-        find("Act").performClick()
-        assertEquals(Mode.Act, sky.mode)
-        find("Pause").performClick()
-        assertTrue(sky.status.contains("Paused"))
-        (find("Devices").parent as View).performClick()
+        assertTrue(views(ui.window.decorView).any { it is Particles })
+        val labels =
+            views(ui.window.decorView)
+                .filterIsInstance<TextView>()
+                .map { it.text.toString() }
+                .toList()
+        assertFalse(
+            labels.any { it in setOf("Guide", "Act", "Ask", "Sketch studio", "Start listening") }
+        )
+        sky.engine.run("Who is connected?")
+        assertEquals("No phones connected", sky.status)
+        views(ui.window.decorView)
+            .filterIsInstance<TextView>()
+            .last { it.text.startsWith("No phones") }
+            .let { (it.parent as View).performClick() }
         assertNotNull(find("Scan a code"))
         assertNull(sky.session)
         controller.pause().stop().destroy()
