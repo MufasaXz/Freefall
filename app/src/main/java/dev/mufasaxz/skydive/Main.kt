@@ -160,15 +160,15 @@ class Main: ComponentActivity() {
         popup.show()
         popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured=true
     }
-    override fun onCreate(state:Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
         scroll=ScrollView(this).apply {
             isFillViewport=true
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xff12132a.toInt(),0xff090910.toInt(),0xff080910.toInt()))
             isVerticalScrollBarEnabled=false
         }
         if(Build.VERSION.SDK_INT>=30) {
-            window.setDecorFitsSystemWindows(false)
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
             scroll.setOnApplyWindowInsetsListener { v,ins ->
                 val p=ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
                 v.setPadding(p.left,p.top,p.right,p.bottom)
@@ -186,7 +186,7 @@ class Main: ComponentActivity() {
             override fun handleOnBackPressed() {
                 when(page) {
                     "home","welcome" -> moveTaskToBack(true)
-                    "setup" -> showPage("welcome")
+                    "setup","demo" -> showPage("welcome")
                     "access" -> showPage(if(prefs.getBoolean("setup",false)) "home" else "setup")
                     else -> showPage("home")
                 }
@@ -198,7 +198,7 @@ class Main: ComponentActivity() {
         super.onNewIntent(intent)
         if(prefs.getBoolean("setup",false)) showPage(intent.getStringExtra("page") ?: "home")
     }
-    override fun onResume() { super.onResume(); sky.ui=this; refresh() }
+    override fun onResume() { super.onResume(); sky.ui=this; devicesChanged() }
     override fun onPause() { sky.ui=null; super.onPause() }
     override fun onDestroy() { main.removeCallbacksAndMessages(null); super.onDestroy() }
     fun devicesChanged() {
@@ -355,6 +355,12 @@ class Main: ComponentActivity() {
         deviceLabel=button("Devices") { showPage("devices") }
         stop=button("End session") { sky.finishSession() }
         button("Voice commands") { showPage("help") }
+        button("Set up on-device AI") {
+            confirm("Check for Gemini Nano?", "On compatible Android phones, Google may download model files using your internet connection. Your prompts run on the device.") {
+                scroll.smoothScrollTo(0,0)
+                sky.engine.prepareModel()
+            }
+        }
         button("Wake name & device") { showPage("names") }
         button("Permissions") { showPage("access") }
     }
@@ -409,11 +415,11 @@ class Main: ComponentActivity() {
         title("Voice commands")
         for((name,tips) in listOf(
             "LISTEN" to "Start listening and say “${sky.wake}, guide search”. Follow up within 12 seconds. Say “stop” to pause or “end session” to disconnect.",
-            "GUIDE" to "“Highlight compose” · “Find settings” · “Draw arrow to search” · “Draw Hello” · “Clear”. The arrow follows a visible label. You do the tapping.",
-            "ACT" to "Say “Act mode”, then “Open camera”, “Open Maps”, “Search for coffee shops”, “Scroll down”, “Tap inbox”, “Back” or “Home”.",
+            "GUIDE" to "“Highlight compose” · “Find settings” · “Draw arrow to search” · “Draw Hello” · “Clear”. Say “Drawing mode” for a two-minute sketch layer. The arrow follows a visible label. You do the tapping.",
+            "ACT" to "Say “Act mode”, then “Open camera”, “Open Maps”, “Search for coffee shops”, “Scroll down”, “Tap inbox”, “Back” or “Home”. You can also say “Open Maps then tap search”.",
             "READ & REPLY" to "Open a conversation. Try “Read screen” or “Scan screen”. Focus a field and say “Type hello”, then “Tap send”. Review prompts before confirming.",
             "ASK" to "Say “Ask what can I do here?” Uses Gemini Nano if installed and available. Direct controls work independently of the model.",
-            "TOGETHER" to "Pair phones in Devices. Try “Open camera on Second Phone” or “Type Hello on Second Phone”. Confirm on the other phone. Use Send text to move clipboard content.",
+            "TOGETHER" to "Pair phones in Devices. Try “Open camera on Second Phone” or “Type Hello on Second Phone”. Confirm on the other phone. Say “Copy meeting time to Second Phone” or “Send text hello to Second Phone”. Keep Devices open there.",
             "PRIVACY" to "Recognition runs in English on this device. Web searches open your search app. No background session starts on boot. Stop in the notification or lock the phone."
         )) { tag(name); text(tips,16) }
     }

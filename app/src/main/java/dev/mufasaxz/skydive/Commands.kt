@@ -25,6 +25,19 @@ object Commands {
         }
         return null to text
     }
+    fun twoSteps(text:String):Pair<String,String>? {
+        val match=Regex("""open (.{1,48}?) then ((?:guide|find|highlight|tap|click) .{1,90}|scroll (?:up|down)|read screen)""", RegexOption.IGNORE_CASE)
+            .matchEntire(text.trim()) ?: return null
+        if(match.groupValues.drop(1).any { it.contains(" then ",true) }) return null
+        return match.groupValues[1] to match.groupValues[2]
+    }
+    fun transfer(text:String,names:Collection<String>):Triple<String,String,Boolean>? {
+        val copy=text.startsWith("copy ",true)
+        if(!copy && !text.startsWith("send text ",true)) return null
+        val peer=names.firstOrNull { text.endsWith(" to $it",true) } ?: return null
+        val value=text.drop(if(copy) 5 else 10).dropLast(peer.length+4).trim()
+        return if(value.isEmpty()) null else Triple(peer,value,copy)
+    }
     fun protectedPackage(id: String) = listOf("permissioncontroller", "packageinstaller",
         "systemui", "authenticator", "banking", "password", "keyguard", "wallet", "bitwarden",
         "settings", "keychain", "onepassword", "paytm", "money").any { id.contains(it,true) }

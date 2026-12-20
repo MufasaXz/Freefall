@@ -9,4 +9,4 @@
 local.properties
 *.env
 *.log
-app/src/main/assets/voice.zip
+app/model/voice.zip

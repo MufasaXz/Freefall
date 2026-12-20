@@ -25,7 +25,7 @@ android {
         }
         buildTypes.release.signingConfig = signingConfigs.upload
     }
-    androidResources { noCompress += ['zip'] }
+    androidResources { noCompress += ['voicebin'] }
     testOptions { unitTests.includeAndroidResources = true }
     packaging { resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
 }
@@ -43,7 +43,21 @@ dependencies {
 }
 tasks.register('checkVoice') {
     doLast {
-        if (!file('src/main/assets/voice.zip').exists()) throw new GradleException('Run scripts/model.sh first')
+        if (!file('model/voice.zip').exists()) throw new GradleException('Run scripts/model.sh first')
     }
 }
 preBuild.dependsOn 'checkVoice'
+
+def modelDir = layout.buildDirectory.dir('generated/voice')
+tasks.register('prepareVoice', Sync) {
+    dependsOn 'checkVoice'
+    from(zipTree(file('model/voice.zip'))) {
+        eachFile { item ->
+            item.path = item.path.replace('vosk-model-small-en-us-0.15/', 'voice/') + '.voicebin'
+        }
+        includeEmptyDirs = false
+    }
+    into modelDir
+}
+android.sourceSets.main.assets.srcDir(modelDir.get().asFile)
+preBuild.dependsOn 'prepareVoice'

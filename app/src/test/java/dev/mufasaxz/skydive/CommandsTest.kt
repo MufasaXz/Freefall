@@ -16,6 +16,20 @@ class CommandsTest {
         assertEquals("Phone" to "type Mixed Case", Commands.route("on phone type Mixed Case",names))
         assertEquals(null to "stop",Commands.route("stop",names))
     }
+    @Test fun stepsAreBounded() {
+        assertEquals("Maps" to "tap Search", Commands.twoSteps("Open Maps then tap Search"))
+        assertNull(Commands.twoSteps("Open Photos then delete everything"))
+        assertNull(Commands.twoSteps("Open Maps then tap search then tap send"))
+        assertNull(Commands.twoSteps("Open mail then type yes"))
+    }
+    @Test fun transfersNeedExplicitPeerAndText() {
+        val peers=listOf("Studio")
+        assertEquals(Triple("Studio","Trip",true), Commands.transfer("copy Trip to studio",peers))
+        assertEquals(Triple("Studio","Hello",false), Commands.transfer("send text Hello to Studio",peers))
+        assertNull(Commands.transfer("send text hello to unknown",peers))
+        assertNull(Commands.transfer("read screen to studio",peers))
+        assertNull(Commands.transfer("copy to studio",peers))
+    }
     @Test fun boundaries() {
         listOf("Pay now","Send reply","Delete account","Grant access").forEach {
             assertTrue(Commands.sensitive(it))
