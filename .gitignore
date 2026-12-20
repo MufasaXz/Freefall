@@ -10,3 +10,6 @@ local.properties
 *.env
 *.log
 app/model/voice.zip
+app/model/commands.bin
+app/model/whisper-source.tar.gz
+app/model/whisper.cpp-*/

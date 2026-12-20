@@ -119,4 +119,67 @@ class CommandsTest {
         assertNull(Commands.appSearch("open Photos then search for family then tap send"))
         assertEquals("type Are you free?", Commands.request("Please type Are you free?"))
     }
+
+    @Test
+    fun defaultWakeVariants() {
+        for (phrase in
+            listOf("hey sky devie", "sky dive", "hey skidive", "skydive", "hey sky die")) {
+            assertEquals("", Commands.heard(phrase, "Skydive", false))
+            assertEquals("open camera", Commands.heard("$phrase open camera", "Skydive", false))
+        }
+        assertEquals("", Commands.heard("di di", "Skydive", false, "sky dive"))
+        assertEquals("", Commands.heard("hey skidded", "Skydive", false, "hey ski div"))
+        assertEquals("", Commands.heard("sky divide", "Skydive", false, "sky div eye"))
+        assertEquals(
+            "",
+            Commands.heard("hey sky that open camera", "Skydive", false, "hey sky dive [unk]"),
+        )
+        assertEquals("", Commands.heard("hey skidded", "Skydive", false, "hey sky dive"))
+        assertEquals("", Commands.heard("wrong command", "Skydive", false, "sky dive"))
+        assertNull(Commands.heard("sky diving", "Skydive", false, "sky dive"))
+        assertNull(Commands.heard("hey sky", "Skydive", false, "hey sky"))
+        assertNull(Commands.heard("skydive", "Nova", false, "sky dive"))
+        assertNull(Commands.heard("hey google", "Skydive", false, "hey [unk]"))
+        assertNull(Commands.heard("open camera", "Skydive", false, "[unk]"))
+        assertEquals("open camera", Commands.heard("open camera", "Skydive", true))
+    }
+
+    @Test
+    fun commandRefinement() {
+        assertEquals(
+            "open camera",
+            Commands.refined("", "Hey Skydive, open camera.", "Skydive", true),
+        )
+        assertEquals(
+            "open camera",
+            Commands.refined("open camera", "Hey sky dove open camera.", "Skydive", true),
+        )
+        assertEquals(
+            "type hello world",
+            Commands.refined("type hello word", "Type hello world.", "Skydive", false),
+        )
+        assertEquals("tap inbox", Commands.refined("tap inbox", "Tap send.", "Skydive", false))
+        assertEquals(
+            "ask a question",
+            Commands.refined("ask a question", "Ask online about cats.", "Skydive", false),
+        )
+        assertEquals("", Commands.refined("", "Open a file.", "Skydive", true))
+        assertEquals("red dwarf", WebAnswer.topic("What is a red dwarf?"))
+        assertEquals("Maps" to "tap search", Commands.twoSteps("open Maps and tap search"))
+    }
+
+    @Test
+    fun audioBufferIsBoundedAndCleared() {
+        val buffer = UtteranceBuffer()
+        val chunk = ShortArray(1280)
+        for (i in 0 until 203) {
+            chunk.fill(i.toShort())
+            buffer.add(chunk, chunk.size)
+        }
+        assertEquals(256000, buffer.copy().size)
+        assertEquals(3, buffer.copy().first().toInt())
+        assertEquals(202, buffer.copy().last().toInt())
+        buffer.clear()
+        assertTrue(buffer.copy().isEmpty())
+    }
 }

@@ -37,6 +37,7 @@ class Engine(private val sky: Sky) {
     }
 
     private fun guard(title: String, message: String, next: () -> Unit) {
+        if (sky.active) sky.session?.talk("Please check your screen to confirm.")
         val step = generation
         val safe = { if (step == generation && sky.unlocked) next() }
         if (screen != null && sky.session != null) screen!!.confirm(title, message, safe)
@@ -71,6 +72,27 @@ class Engine(private val sky: Sky) {
             sky.show("Paused.")
             return
         }
+        if (!fromPeer && s.startsWith("ask online "))
+            return online(text.substringAfter(" ").substringAfter(" "))
+        if (!fromPeer && s.startsWith("ask google ")) {
+            val question = text.substringAfter(" ").substringAfter(" ")
+            val url =
+                android.net.Uri.parse("https://www.google.com/search")
+                    .buildUpon()
+                    .appendQueryParameter("udm", "50")
+                    .appendQueryParameter("q", question)
+                    .build()
+            return launch(Intent(Intent.ACTION_VIEW, url), "Opening Google AI Mode.")
+        }
+        if (
+            s in
+                setOf("hello", "hi", "are you there", "are you listening", "can you hear me", "hey")
+        )
+            return status("Yes, I’m listening. What can I do?")
+        if (s == "what can you do")
+            return status(
+                "I can open apps, guide you on screen, draw, and link phones. Say ask online for a quick fact or ask Google for an AI search."
+            )
         if (s == "connections") return status(sky.connections)
         if (s in listOf("what time is it", "time", "tell me the time"))
             return status(
@@ -155,7 +177,7 @@ class Engine(private val sky: Sky) {
                 val intent = appIntent(app) ?: return status("Say the full app name.")
                 val expected = intent.component?.packageName ?: return
                 if (screen == null) return status("Enable screen assistance first.")
-                launch(intent)
+                launch(intent, "Opening $app.")
                 sequence = scope.launch {
                     repeat(16) {
                         delay(300)
@@ -174,7 +196,7 @@ class Engine(private val sky: Sky) {
             }
         }
         if (s == "end session") {
-            sky.finishSession()
+            sky.stopListening()
             return
         }
         if (s == "help") {
@@ -194,7 +216,7 @@ class Engine(private val sky: Sky) {
             val idea = arg().take(100)
             val path = Markings.illustration(idea) ?: return illustrate(idea)
             overlay.glow(sketch = path)
-            sky.show("Drawing · say clear to dismiss")
+            status("Done. Say clear to dismiss.")
             return
         }
         if (
@@ -323,7 +345,7 @@ class Engine(private val sky: Sky) {
                 if (s.contains("up")) 1 else -1,
                 android.media.AudioManager.FLAG_SHOW_UI,
             )
-            return sky.show("Media volume adjusted")
+            return status("Done. Media volume adjusted.")
         }
         if (
             s in
@@ -336,7 +358,7 @@ class Engine(private val sky: Sky) {
                     if (s == "show notifications") AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
                     else AccessibilityService.GLOBAL_ACTION_RECENTS
                 )
-            return sky.show(if (ok) "Done" else "Action unavailable")
+            return status(if (ok) "Done" else "Action unavailable")
         }
         if (s in listOf("scroll up", "scroll down", "back", "go back", "home", "go home")) {
             val a = screen ?: return status("Enable screen assistance first.")
@@ -354,7 +376,7 @@ class Engine(private val sky: Sky) {
                         if (s.endsWith("back")) AccessibilityService.GLOBAL_ACTION_BACK
                         else AccessibilityService.GLOBAL_ACTION_HOME
                     )
-            sky.show(if (ok) "Done" else "No matching control.")
+            status(if (ok) "Done" else "No matching control.")
             return
         }
         if (Commands.sensitive(s))
@@ -368,19 +390,19 @@ class Engine(private val sky: Sky) {
         status("Copied.")
     }
 
-    private fun launch(i: Intent) {
+    private fun launch(i: Intent, progress: String = "Opening it now.") {
         runCatching {
             if (screen == null && sky.ui == null)
                 return status("Enable screen assistance to open apps in the background.")
             (screen ?: sky).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            sky.show("Opened")
+            status(progress)
         }
             .onFailure { status("No app is available for this action.") }
     }
 
     private fun open(name: String) {
         val intent = appIntent(name) ?: return status("Say the full app name.")
-        launch(intent)
+        launch(intent, "Opening $name.")
     }
 
     private fun appIntent(name: String): Intent? {
@@ -449,7 +471,8 @@ class Engine(private val sky: Sky) {
                 status("Screen changed. Try again.")
             else {
                 a.acted()
-                if (clickable.performAction(Node.ACTION_CLICK)) sky.show("Tapped $label")
+                if (clickable.performAction(Node.ACTION_CLICK))
+                    status("Done. Tapped ${label.take(48)}.")
                 else status("Tap it yourself.")
             }
         }
@@ -514,7 +537,7 @@ class Engine(private val sky: Sky) {
                     val drawing = Markings.strokes(raw)
                     if (drawing != null && sky.unlocked) {
                         screen?.glow(sketch = drawing)
-                        sky.show("Drawing · say clear to dismiss")
+                        status("Done. Say clear to dismiss.")
                     } else if (sky.unlocked) status("I couldn’t draw that. Try a simpler shape.")
                 } finally {
                     ai.close()
@@ -525,7 +548,21 @@ class Engine(private val sky: Sky) {
         }
     }
 
-    private fun ask(question: String) {
+    private fun online(question: String) {
+        if (question.isBlank()) return status("What would you like to look up?")
+        sky.show("Looking up a public answer…")
+        job = scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    runCatching { WebAnswer.fetch(question) }.getOrNull()
+                }
+            ensureActive()
+            if (!sky.unlocked) return@launch
+            if (result == null) ask(question, true) else status(result)
+        }
+    }
+
+    private fun ask(question: String, offlineFallback: Boolean = false) {
         val context =
             items.map { it.label().take(120) }.filter { it.isNotEmpty() }.distinct().take(25)
         sky.show("Thinking on this phone…")
@@ -535,7 +572,10 @@ class Engine(private val sky: Sky) {
                 try {
                     if (ai.checkStatus() != FeatureStatus.AVAILABLE) {
                         status(
-                            "Gemini Nano isn’t ready on this phone. Try “open camera” or “highlight search”."
+                            if (offlineFallback)
+                                "I couldn’t find an answer online or on this phone. Try again later."
+                            else
+                                "I didn’t catch that. Try saying the command again, or say ask online followed by your question."
                         )
                         return@launch
                     }
@@ -562,7 +602,7 @@ class Engine(private val sky: Sky) {
                 }
             } catch (_: Exception) {
                 if (isActive)
-                    status("On-device AI is unavailable here. Try a direct voice command.")
+                    status("Try the command again, or say ask online followed by your question.")
             }
         }
     }
