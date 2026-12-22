@@ -347,6 +347,48 @@ class Engine(private val sky: Sky) {
                 return
             }
         if (!fromPeer && !sky.guide) {
+            ProfileAction.parse(text)?.let { action ->
+                if (action.username == null && root?.packageName?.toString() != Apps.INSTAGRAM)
+                    return status("Open an Instagram profile first.")
+                cancel()
+                return navigate(Apps.INSTAGRAM, "Instagram") {
+                    val username = profile(action)
+                    if (action.follow)
+                        status(
+                            follow(
+                                Instagram.parse("follow @$username on instagram") ?: return@navigate
+                            )
+                        )
+                    if (action.copy)
+                        publishLink("https://www.instagram.com/$username/", action.destination)
+                }
+            }
+            AppLinks.parse(text)?.let { item ->
+                cancel()
+                val pkg =
+                    Apps.packageFor(item.query)
+                        ?: Apps.matches(item.query, launchers(), false).singleOrNull()?.pkg
+                if (item.copy) {
+                    if (pkg == null) sky.show("Sharing the Play Store search for ${item.query}.")
+                    return publishLink(item.url(pkg), item.destination)
+                }
+                val intent = item.launch(pkg)
+                if (intent.resolveActivity(sky.packageManager) == null)
+                    return launch(Intent(Intent.ACTION_VIEW, intent.data), "Opening Google Play.")
+                launch(intent, "Opening Google Play…")
+                val service = screen
+                if (item.install && service != null)
+                    sequence =
+                        scope.launch {
+                            try {
+                                status(Navigation(service, AppLinks.STORE).installApp(item))
+                            } catch (e: Exception) {
+                                ensureActive()
+                                status(e.message ?: "Check Google Play.")
+                            }
+                        }
+                return
+            }
             if (mesh != null && sky.ui?.selectedImage == null) {
                 if (mesh.history.follow(text)) return
                 mesh.history.continueTask(text)?.let {
@@ -1364,6 +1406,21 @@ class Engine(private val sky: Sky) {
         }
     }
 
+    private fun publishLink(link: String, destination: FollowUp?) {
+        if (!sky.unlocked) return
+        sky.recent.text(link)
+        if (destination == null) copy(link)
+        else if (destination.app == null) {
+            val mesh = sky.session?.mesh
+            val peer = mesh?.identify(destination.to) ?: return status("Choose a connected phone.")
+            val target = mesh.peers[peer] ?: return
+            val send = {
+                if (mesh.peers[peer] === target && sky.unlocked) mesh.sendText(peer, link)
+            }
+            if (sky.reviews) guard("Send link to $peer?", link, send) else send()
+        } else handoff(destination)
+    }
+
     private fun copy(text: String) {
         task?.copiedText = text
         sky.getSystemService(ClipboardManager::class.java)
@@ -1610,22 +1667,21 @@ class Engine(private val sky: Sky) {
     private fun whatsappCall(request: WhatsAppCall, spoken: String?) {
         if (request.end) {
             val pkg = root?.packageName?.toString()
-            if (pkg !in setOf(Apps.WA, Apps.BUSINESS))
-                return status("Open the WhatsApp call, then say “Hang up”.")
+            if (pkg !in WhatsAppCall.supported) return status("Open the call, then say “Hang up”.")
             return navigate(requireNotNull(pkg), "WhatsApp") { status(call(request)) }
         }
         val prior =
             lastConversation?.takeIf {
-                it.pkg in setOf(Apps.WA, Apps.BUSINESS) &&
+                it.pkg in WhatsAppCall.supported &&
                     root?.packageName?.toString() == it.pkg &&
                     root?.windowId == it.window &&
                     android.os.SystemClock.elapsedRealtime() - it.at in 0..90000
             }
-        if (request.name.isBlank() && prior == null) return status("Who should I call on WhatsApp?")
+        if (request.name.isBlank() && prior == null) return status("Who should I call?")
         val target = if (request.name.isBlank()) request.copy(name = prior!!.title) else request
-        val pkg = if (request.name.isBlank()) prior!!.pkg else Apps.WA
+        val pkg = if (request.name.isBlank()) prior!!.pkg else request.pkg
         val uncertain = spoken != null && WhatsAppCall.parse(ChatIntent.words(spoken)) != request
-        navigate(pkg, "WhatsApp") {
+        navigate(pkg, "the calling app") {
             val (window, title) =
                 chat(Request.Chat(pkg, target.name), current = request.name.isBlank())
             if (!title.equals(target.name, true))
@@ -1715,7 +1771,16 @@ class Engine(private val sky: Sky) {
             return launch(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA), "Opening video camera.")
         if (name.equals("camera", true))
             return launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Opening Camera.")
-        val matches = Apps.matches(name, launchers())
+        var matches = Apps.matches(name, launchers())
+        if (matches.isEmpty()) {
+            Apps.launchCandidates(name)
+                .firstNotNullOfOrNull { sky.packageManager.getLaunchIntentForPackage(it) }
+                ?.let {
+                    return launch(it, "Opening $name.")
+                }
+            catalogue = null
+            matches = Apps.matches(name, launchers())
+        }
         if (matches.isEmpty()) {
             // Some vendors expose only an INFO entry point. Check launch intents
             // only for a unique additional application label.
@@ -1808,7 +1873,14 @@ class Engine(private val sky: Sky) {
     }
 
     private fun appIntent(name: String, approximate: Boolean = true): Intent? {
-        val app = Apps.matches(name, launchers(), approximate).singleOrNull() ?: return null
+        val matches = Apps.matches(name, launchers(), approximate)
+        val app =
+            matches.singleOrNull()
+                ?: return if (matches.isEmpty())
+                    Apps.launchCandidates(name).firstNotNullOfOrNull {
+                        sky.packageManager.getLaunchIntentForPackage(it)
+                    }
+                else null
         return Intent.makeMainActivity(ComponentName(app.pkg, app.activity))
     }
 
