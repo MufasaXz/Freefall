@@ -243,12 +243,14 @@ internal fun plannerStep(
 internal class PlannerClient(
     private val config: PlannerConfig,
     private val session: ModelTransport? = null,
-    private val fallbackModel: String? = null
+    private val fallbackModel: String? = null,
+    private val onQuota: (() -> Unit)? = null
 ) {
     private val transport = session ?: ModelTransport()
     private val started = AtomicBoolean()
     private val stopped = AtomicReference<PlannerError?>()
     private val active = AtomicReference<Call?>()
+    private var exhausted = false
     private val phoneJob = if (config.phone) Job() else null
 
     fun cancel() {
@@ -324,6 +326,8 @@ internal class PlannerClient(
             transport.end(this)
             if (session == null) transport.close()
         }
+        // A planner may have completed earlier steps. Switch only for subsequent requests.
+        if (exhausted && stopped.get() == null) onQuota?.invoke()
         return stopped.get()?.let(failed) ?: result
     }
 
@@ -363,12 +367,13 @@ internal class PlannerClient(
             .apply { if (credential.isNotEmpty()) header("Authorization", "Bearer $credential") }
     }
 
-    private fun <T> fetch(request: Request, consume: (Response) -> T): T {
+    private fun <T> fetch(request: Request, planning: Boolean = false, consume: (Response) -> T): T {
         val call = transport.call(request, config.provider)
         active.set(call)
         stopped.get()?.let { throw ProviderFailure(it) }
         return call.execute().use { response ->
             if (response.code != 200) {
+                exhausted = planning && Quota.exhausted(response)
                 val reason = providerError(response.code, response.body.byteStream(), config.account != null)
                 throw ProviderFailure(reason, response.code)
             }
@@ -392,7 +397,7 @@ internal class PlannerClient(
         val responses = config.provider == ModelProvider.CHATGPT
         val request = requestBuilder(endpoint, streaming = responses || turn != null)
             .post(body.toRequestBody("application/json".toMediaType())).build()
-        val result = fetch(request) { response ->
+        val result = fetch(request, planning = true) { response ->
             when {
                 responses -> chatGptReply(response.body.byteStream(), goal, labels, turn != null, delta)
                 turn != null && response.body.contentType()?.subtype == "event-stream" ->
