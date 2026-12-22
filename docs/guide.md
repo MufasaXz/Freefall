@@ -8,7 +8,7 @@ Freefall 1.0 (build 12) is a voice and screen assistant for one to three Android
 
 Tap **Continue** after meeting Blu. Setup has three steps.
 
-1. Pick **English (India)** for Indian English and Hinglish or **English (US)**. Select your shopping country for local stores and currency. You can change these in **Settings**.
+1. Pick **English (India)** for Indian English and Hinglish or **English (US)**. Choose your country for local stores and currency during setup. The country picker appears only here. You can change speech recognition in **Settings → Voice & listening**.
 2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
 3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or finish setup without either permission.
 
@@ -16,9 +16,15 @@ Tap **Continue** after meeting Blu. Setup has three steps.
 
 **Home** has a **Phones** shortcut above the input. Type a request or tap the microphone. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Drive** to switch to **Guide** for instructions and highlights. Switch back to Drive to act. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
-Tap Blu to cycle through eight gestures. Blu also listens, thinks and follows a touch. First launch uses a longer entrance than the chat screen. Existing installations keep their setup and launcher icon. Choose **Day** or **Night** under **Settings → Appearance**. Change names under **Settings → Wake name & phone name**. The default responds to “Hey Freefall” and “Hey Blu”.
+Drag floating Blu down to the × to hide it. Tap Blu for eight gestures or tickle with repeated taps for a giggle, a protest, a pout and another laugh. Blu also listens, thinks and follows a touch. First launch uses a longer entrance than the chat screen. Existing installations keep their setup and launcher icon. Choose **Day** or **Night** under **Settings → Appearance**. Change names under **Settings → Voice & listening → Wake name & phone name**. The default responds to “Hey Freefall” and “Hey Blu”.
 
 <img src="blu-icons.png" width="315" alt="Adaptive launcher icons in round, rounded square and monochrome masks">
+
+## Chat with Blu
+
+Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conversation. The connected Gemini or OpenAI chat can use the last four turns. A request to act, such as “Open Camera”, leaves chat. Ask Blu to draft an email or post, then say “Send this to Maya on WhatsApp” or “Send this letter to maya@example.org using Gmail”. Gmail opens an addressed draft for review. The last shareable result stays in memory for up to five minutes and clears on lock. Try “Share this sketch with my other phone” or “Do the same on Second Phone” after an eligible task.
+
+<p align="center"><img src="chat.png" width="225" alt="A conversation with Blu"> <img src="settings.png" width="225" alt="Day and Night with five settings groups"> <img src="models.png" width="225" alt="AI and model connections"></p>
 
 ## Speech and AI
 
@@ -26,11 +32,11 @@ Tap Blu to cycle through eight gestures. Blu also listens, thinks and follows a 
 
 **Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB of dependencies, including Vosk, Whisper Base English and, when needed, Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper checks activated requests. Wake detection and the rolling audio buffer stay on the phone. Offline spoken replies prefer an installed offline Google voice with the selected accent, then another local Android voice or Piper.
 
-Wait for the wake prompt. Say “Hey Freefall, open camera” or say the name, wait for the wave and give your request. Follow-up listening lasts 45 seconds, or 12 seconds with **Continue listening** off. Locking suspends listening and cancels active commands. Use **End session** to stop voice and disconnect phones. Open Freefall again after reboot or a force stop. The Android assistant gesture and Quick Settings tile are optional.
+Wait for the wake prompt. Say “Hey Freefall, open camera” or say the name, wait for the wave and give your request. Follow-up listening lasts 45 seconds, or 12 seconds with **Continue listening** off. Locking suspends listening and cancels active commands. When you return, Freefall checks the recorder and recovers after interruptions if hands-free voice is enabled. Use **End session** to stop voice and disconnect phones. Open Freefall again after reboot or a force stop. The Android assistant gesture and Quick Settings tile are optional.
 
-**Connect AI** on Home accepts an API key from [Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI API platform](https://platform.openai.com/api-keys). Gemini offers a limited free tier. OpenAI API usage is billed separately from ChatGPT. Model availability and quotas depend on the account. Freefall checks the provider’s model catalogue, preferring Gemini 4 Hydrogen when available or a compatible OpenAI model. If Google reports that a model is unavailable, Blu can retry with another supported model from the same key. A rejected key, quota limit or network failure does not trigger a provider switch. The key stays in memory until disconnect or process exit.
+**Connect AI** on Home accepts an API key from [Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI API platform](https://platform.openai.com/api-keys). Gemini offers a limited free tier. OpenAI API usage is billed separately from ChatGPT. Model availability and quotas depend on the account. Freefall checks the provider’s model catalogue, preferring Gemini 4 Hydrogen when available or a compatible OpenAI model. If Google reports that a model is unavailable, Blu can retry with another supported model from the same key. For a second connection, go to **Settings → AI & models → AI & voice → Add backup key**. Connect another Gemini or OpenAI key. If the provider reports exhausted quota, Blu announces the change once. A rejected request can be retried with the backup, including a selected photo or voice clip if voice is enabled on both connections. Previous chat history and screen access do not carry over. A phone action already in progress is never replayed. Temporary rate limits, bad credentials and network failures leave your connection unchanged. Both keys stay in memory for the current session.
 
-The connected model handles AI requests, image questions, sketches and searches for this session. Fast phone shortcuts can still run locally. **Use Gemini for voice** or **Use OpenAI for voice** is selected when connecting. You can turn it off before connecting or switch to offline voice later. The provider can receive up to 16 seconds of command audio after a microphone tap or a verified wake phrase. When you say the name separately, one command can follow within 12 seconds. Wake detection, uncertain audio and extended follow-ups stay local. If cloud recognition fails, Blu can try an installed Whisper pack. Guidance and replies can use cloud speech, with local speech as a fallback.
+The connected model handles AI requests, image questions, sketches and searches for this session. When available, a compatible Gemini Flash model handles speech recognition. Fast phone shortcuts can still run locally. **Use Gemini for voice** or **Use OpenAI for voice** is selected when connecting. You can turn it off before connecting or switch to offline voice later. The provider can receive up to 16 seconds of command audio after a microphone tap or a verified wake phrase. When you say the name separately, one command can follow within 12 seconds. Wake detection, uncertain audio and extended follow-ups stay local. If cloud recognition fails, Blu can try an installed Whisper pack. Guidance and replies can use cloud speech, with local speech as a fallback.
 
 Select **+** and ask “What plant is this?” or “Remove the background”. A photo stays on the phone until you send a request. Tap the cross to remove it. Try “Generate an image of a lakeside cabin” without an attachment. Image creation and editing use the provider’s image model and may require paid access. Tap **Save to Pictures** to keep the result.
 
@@ -38,9 +44,9 @@ Select **+** and ask “What plant is this?” or “Remove the background”. A
 
 <p align="center"><img src="gemini.png" width="225" alt="Google AI Studio key and microphone preference"> <img src="openai.png" width="225" alt="OpenAI session key and optional voice"> <img src="listening.png" width="225" alt="Listening wave on Home"></p>
 
-Home integrates [Freedive](../freedive/README.md). Open **Settings → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **Settings → Models & access** offers other providers, compatible servers and optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
+Home integrates [Freedive](../freedive/README.md). Open **Settings → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **Settings → AI & models → More providers** includes OpenRouter, Anthropic, DeepSeek, ChatGPT sign-in and compatible servers. These models can handle individual chat questions and drawing prompts. Speech, photo and web features depend on the provider. **Models & access** includes optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
 
-Freefall requests Gemini Nano when Android reports a download is available. Google determines device eligibility. Check **Settings → Gemini Nano** to retry. For public questions, “Ask online” sends a text query to English Wikipedia and “Ask Google” opens Google AI Mode in a browser, subject to availability.
+Freefall requests Gemini Nano when Android reports a download is available. Google determines device eligibility. Check **Settings → AI & models → Gemini Nano** to retry. For public questions, “Ask online” sends a text query to English Wikipedia and “Ask Google” opens Google AI Mode in a browser, subject to availability.
 
 ## Try a task
 
@@ -48,8 +54,12 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | --- | --- |
 | “Telegram pe Study Club group kholo aur latest post padho” | Matches a unique result, checks the chat header and asks before reading the newest identifiable post on screen. |
 | “Open Telegram then open the Study Club group then type Meet at six and send it” | Checks the title, draft and Send button. Existing drafts stay untouched. |
+| “Follow @rahul on Instagram” | Checks the profile name and Follow button. Following or Requested means Blu can stop. |
+| “Play Kesariya on Spotify” | Requests playback directly or checks the first matching song. Try Apple Music, YouTube Music, Amazon Music, JioSaavn or SoundCloud. Account access and player controls vary. |
+| “Find unread emails from Maya about tickets in Gmail” | Searches the signed-in mailbox. Add “on the Gmail website” to use a browser. |
+| “Open WhatsApp, find Mira then video call her” | Checks the chat title and the video call control. Say “Hang up” while the call controls are visible. Android may give the call exclusive mic access. |
 | “Open Instagram, find @rahul and send them a message saying Hi” | Uses the visible username and the profile’s Message action. Check the conversation before sending. |
-| “Open Google and search for Lonavala then open the first result” | Review the matching link. Browser choice or the page layout can require a manual tap. |
+| “Open Google and search for Lonavala then open the first result” | Checks the matching link. Browser choice or the page layout can require a manual tap. |
 | “Camera se ek photo lo aur WhatsApp pe Rahul ko bhejo” | Frame the shot, review the photo and check the intended recipient. |
 | “Send a photo from my gallery to Rahul on WhatsApp” | Choose an image in Android’s picker. Review the target app and recipient. |
 | “Open Files then tap Downloads then switch to Photos then tap Albums” | Explicit switch requests can span up to four apps. Use the labels on your phone. |
@@ -58,7 +68,7 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Highlight Search” | Shows a target in the current app. Try “Guide mode” for instructions. |
 | “Open YouTube and search for piano lessons” | Opens YouTube or the browser. An explicit channel handle can open a channel directly. |
 
-**Review actions** defaults to off for routine requests. Existing preferences carry over. Sensitive steps still get a review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
+**Settings → Phone tools → Review routine actions** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn Review on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
 
 CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x” or “Open the picture” after capture. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
 
@@ -77,9 +87,13 @@ Try “Flipkart pe shirt search karo aur sabse sasta dikhao” or “Open Amazon
 
 ### Drawing
 
-Type or say “Draw a kitten” or “Draw a blank canvas”. **Replay** retraces the drawing, **Undo** removes a stroke and **Save PNG** exports a 1536 × 1536 image. “Draw a whale”, “Sketch Blu” and “Draw a sun and a tree” work offline. Connected sketches use Freedive’s pen strokes and play back with their original colors and widths. The sleeping kitten is also available offline.
+Type or say “Draw a kitten” or “Draw a blank canvas”. **Replay** retraces the drawing, **Undo** removes a stroke and **Save PNG** exports a 1536 × 1536 image. “Draw a whale”, “Sketch Blu” and “Draw a sun and a tree” work offline. Connected sketches use Freedive’s pen strokes and play back with their original colors and widths. The sleeping kitten is also available offline. Pick **Color** or **Ink only** at any time. Attach a photo and ask “Sketch this face” to draw from a reference.
 
-“Draw a cat on my screen”, “Write hello on my screen” and “Draw a smiley on Telegram” create temporary drawings. They let touches pass through. Say “clear” or wait 14 seconds. For external drawings, enable **Settings → Drawings and wave over apps** or an accessibility service. The drawing permission alone does not grant control of other apps. “Circle inbox” and “Draw an arrow to search” need screen assistance.
+For a worked example, try “Solve 2x + 3 = 11” or “Draw a water molecule”. Both examples work offline. You can also attach a photo of a question and ask “Solve this”. A connected Gemini or OpenAI model can prepare a step-by-step answer. Check the result, especially for small symbols or handwritten input. Tap **Show all**, **Replay** or **Save PNG**.
+
+<p align="center"><img src="solution.png" width="230" alt="An equation with three steps"> <img src="molecule.png" width="230" alt="Water bonding and a balanced equation"></p>
+
+“Draw a cat on my screen”, “Write hello on my screen” and “Draw a smiley on Telegram” create temporary drawings. They let touches pass through. Say “clear” or wait 14 seconds. For external drawings, enable **Settings → Android controls → Drawings and wave over apps** or an accessibility service. The drawing permission alone does not grant control of other apps. “Circle inbox” and “Draw an arrow to search” need screen assistance.
 
 <p align="center"><img src="canvas.png" width="235" alt="Kitten sketch in the editor"> <img src="control.png" width="235" alt="Model and screen sharing settings"></p>
 
