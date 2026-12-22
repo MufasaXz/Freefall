@@ -778,6 +778,60 @@ class BluRenderTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = "w1024dp-h720dp-land-mdpi")
+    fun tabletWorkAndApprovalStayInsideTheWindow() {
+        val prefs = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+        prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .putString("theme", "Day")
+            .commit()
+        val activity = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = activity.get()
+        val root = ui.findViewById<ViewGroup>(android.R.id.content)
+        fun frame(file: String) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, 1024, 720)
+            all(root).forEach {
+                it.animate().cancel()
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+            render(file, 1024, 720, root::draw)
+        }
+        val sky = ui.application as Sky
+        sky.dependencyProgress = 77
+        ui.refresh()
+        frame("tablet-work")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1200))
+        frame("tablet-work")
+        sky.dependencyProgress = null
+        ui.refresh()
+        frame("tablet-main")
+        val composer = all(root).filterIsInstance<Composer>().single()
+        val location = IntArray(2)
+        composer.getLocationOnScreen(location)
+        assertTrue(location[1] + composer.height <= 720)
+        var refused = false
+        ui.confirmPhone(
+            null,
+            "Pair with Phone 3?",
+            "Check that both phones show 0427.",
+            { refused = true },
+            { fail() },
+        )
+        frame("tablet-approve")
+        ui.onBackPressedDispatcher.onBackPressed()
+        assertTrue(refused)
+        activity.pause().stop().destroy()
+    }
+
+    @Test
     fun homeAndTools() {
         val prefs = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
         prefs

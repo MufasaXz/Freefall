@@ -106,8 +106,13 @@ class FlowTest {
                 .map { it.text.toString() }
                 .toList()
         assertFalse(
-            labels.any { it in setOf("Guide", "Act", "Ask", "Sketch studio", "Start listening") }
+            labels.any { it in setOf("Drive", "Act", "Ask", "Sketch studio", "Start listening") }
         )
+        assertTrue("Guide" in labels)
+        find("Guide").performClick()
+        assertNotNull(find("Guide me"))
+        assertNotNull(find("Do it for me"))
+        ui.onBackPressedDispatcher.onBackPressed()
         assertFalse(sky.resources.getBoolean(dev.freedive.R.bool.blu_controls))
         assertFalse("Blu Control" in labels)
         assertFalse("Draw" in labels)
