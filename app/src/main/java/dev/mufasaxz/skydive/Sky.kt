@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.collectLatest
 import org.vosk.Model
 
 class Sky : Application() {
+    internal val activityLog = ActionLog()
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -23,6 +24,7 @@ class Sky : Application() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action == Intent.ACTION_SCREEN_OFF) {
                         ui?.endSpeech()
+                        activityLog.clear()
                         engine.forgetOnLock()
                     }
                 }

@@ -1131,6 +1131,7 @@ class Engine(private val sky: Sky) {
         sequence =
             scope.launch {
                 try {
+                    val began = android.os.SystemClock.elapsedRealtime()
                     for ((i, intent) in intents.withIndex()) {
                         ensureActive()
                         if (!sky.unlocked) return@launch
@@ -1147,6 +1148,7 @@ class Engine(private val sky: Sky) {
                             delay(if (service == null) 320 else 100)
                         }
                     }
+                    sky.activityLog.record(ActionLog.Kind.TABS, ActionLog.Outcome.REQUESTED, began)
                     status(
                         if (intents.size == 1) "Opening in Chrome."
                         else "Requested ${intents.size} Chrome tabs."
@@ -1315,15 +1317,50 @@ class Engine(private val sky: Sky) {
     }
 
     private fun launch(i: Intent, progress: String = "Opening it now.") {
+        val since = android.os.SystemClock.elapsedRealtime()
+        val step = generation
         runCatching {
                 if (screen == null && sky.ui == null)
                     return status(
                         "Enable screen assistance in Freefall permissions to open apps in the background."
                     )
                 (screen ?: sky).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val expected = i.component?.packageName ?: i.getPackage()
+                val service = screen
+                if (service != null && expected != null && i.action == Intent.ACTION_MAIN) {
+                    scope.launch {
+                        for (ms in
+                            longArrayOf(45, 90, 150, 300, 500, 750, 1000, 1300, 1700, 2100)) {
+                            service.awaitUpdate(ms)
+                            if (!sky.unlocked || step != generation || screen !== service)
+                                return@launch
+                            if (service.root()?.packageName?.toString() == expected) {
+                                sky.activityLog.record(
+                                    ActionLog.Kind.LAUNCH,
+                                    ActionLog.Outcome.VERIFIED,
+                                    since,
+                                )
+                                return@launch
+                            }
+                        }
+                        sky.activityLog.record(
+                            ActionLog.Kind.LAUNCH,
+                            ActionLog.Outcome.REQUESTED,
+                            since,
+                        )
+                    }
+                } else
+                    sky.activityLog.record(
+                        ActionLog.Kind.LAUNCH,
+                        ActionLog.Outcome.REQUESTED,
+                        since,
+                    )
                 status(progress)
             }
-            .onFailure { status("No app is available for this action.") }
+            .onFailure {
+                sky.activityLog.record(ActionLog.Kind.LAUNCH, ActionLog.Outcome.FAILED, since)
+                status("No app is available for this action.")
+            }
     }
 
     private fun open(name: String) {
@@ -1565,7 +1602,6 @@ class Engine(private val sky: Sky) {
             sequence =
                 scope.launch {
                     try {
-                        delay(750)
                         Navigation(service, pkg).openResult(route)
                         status("Opened the Google result.")
                     } catch (e: Exception) {
@@ -1604,7 +1640,7 @@ class Engine(private val sky: Sky) {
                         val nav = Navigation(service, pkg)
                         nav.awaitApp()
                         if (plan.actions.isNotEmpty()) nav.perform(plan)
-                        delay(500)
+                        service.awaitUpdate(120)
                         if (root?.packageName?.toString() != pkg)
                             throw Navigation.Changed("The app changed. I stopped.")
                     }

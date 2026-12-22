@@ -9,6 +9,10 @@ import android.view.accessibility.*
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 class Screen : AccessibilityService() {
     private val sky
@@ -200,7 +204,32 @@ class Screen : AccessibilityService() {
         sky.session?.pause()
     }
 
+    private val changes = MutableStateFlow(0L)
+
+    // Respond to a window transition promptly, while retaining the timeout for silent apps.
+    internal suspend fun awaitUpdate(ms: Long): Boolean {
+        if (ms <= 40L) {
+            delay(ms)
+            return false
+        }
+        val before = changes.value
+        val changed = withTimeoutOrNull(ms) { changes.first { it != before } } != null
+        if (changed) delay(25)
+        return changed
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        if (
+            e.packageName != packageName &&
+                e.eventType in
+                    setOf(
+                        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                        AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+                        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                    )
+        )
+            changes.value++
         if (prices != null && e.packageName != packageName) {
             if (
                 e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START &&
@@ -329,12 +358,23 @@ class Screen : AccessibilityService() {
         handler.postDelayed({ if (popup.isShowing) popup.dismiss() }, 25000)
     }
 
+    private fun privateWindow(id: String): Boolean {
+        var queried: List<AccessibilityWindowInfo> = emptyList()
+        return try {
+            dev.freedive.PrivateApps.hidden(this, id) { windows.also { queried = it } }
+        } finally {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT < 33) queried.forEach { it.recycle() }
+        }
+    }
+
     fun root(): AccessibilityNodeInfo? {
         if (!sky.unlocked) return null
         val root = rootInActiveWindow ?: return null
         val id = root.packageName?.toString() ?: return null
         if (
             Commands.protectedPackage(id) ||
+                privateWindow(id) ||
                 root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
         )
             return null
@@ -347,8 +387,10 @@ class Screen : AccessibilityService() {
     ): List<AccessibilityNodeInfo> {
         val list = mutableListOf<AccessibilityNodeInfo>()
         var count = 0
+        val excluded = dev.freedive.PrivateApps.get(this)
         fun add(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || ++count > 420 || depth > 32) return
+            if (n == null || ++count > 420 || depth > 32 || n.packageName?.toString() in excluded)
+                return
             if (n.isPassword) {
                 if (includePasswordMarker && n.isVisibleToUser) list.add(n)
                 return

@@ -26,4 +26,5 @@
     <string name="live_joyride_open">Open Joyride</string>
     <string name="live_joyride_github">View Joyride on GitHub</string>
     <string name="live_joyride_error">Couldn’t open Joyride or its website.</string>
+    <string name="live_private_apps">Full-screen sharing is off while you have excluded apps. You can still use voice and individual screen actions.</string>
 </resources>
