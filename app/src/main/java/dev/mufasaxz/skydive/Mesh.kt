@@ -4,7 +4,6 @@ import android.content.*
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.*
 import java.io.*
@@ -451,6 +450,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         peers[name]?.let {
             sky.engine.dropPhone(it)
             sky.ui?.dismissPhone(it)
+            files.drop(it)
             quick.remove(it)
             outstanding.remove(it)
             received.remove(it)
@@ -687,6 +687,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
     internal fun clearApprovals() {
         grantVersion++
         peers.values.forEach { sky.ui?.dismissPhone(it) }
+        files.clear()
         quick.clear()
         outstanding.clear()
         reviewing = null
@@ -802,40 +803,11 @@ class Mesh(private val session: Session, private val sky: Sky) {
             .onFailure { sky.show("Link busy.") }
     }
 
+    internal val files = PairedFiles(sky, this, scope)
+
     fun sendFile(peer: String, uri: Uri) {
-        val link = peers[peer] ?: return
-        scope.launch {
-            runCatching {
-                    val (name, content) =
-                        withContext(Dispatchers.IO) {
-                            val resolver = sky.contentResolver
-                            val name =
-                                resolver
-                                    .query(
-                                        uri,
-                                        arrayOf(OpenableColumns.DISPLAY_NAME),
-                                        null,
-                                        null,
-                                        null,
-                                    )
-                                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                                    ?: "Shared file"
-                            val data = ByteArrayOutputStream()
-                            resolver.openInputStream(uri)!!.use {
-                                val buf = ByteArray(16384)
-                                while (true) {
-                                    val n = it.read(buf)
-                                    if (n < 0) break
-                                    require(data.size() + n <= MAX_FILE)
-                                    data.write(buf, 0, n)
-                                }
-                            }
-                            name to data.toByteArray()
-                        }
-                    sendContents(peer, link, name, content)
-                }
-                .onFailure { sky.show("Use Quick Share for files over 8 MB, or reconnect.") }
-        }
+        val link = peers[peer] ?: return sky.show("That phone disconnected.")
+        files.send(uri, mapOf(peer to link))
     }
 
     internal fun sendNote(peer: String, body: String) {
@@ -871,10 +843,11 @@ class Mesh(private val session: Session, private val sky: Sky) {
         runCatching {
             val obj = JSONObject(msg)
             val data = obj.optString("value")
-            android.util.Log.d(
-                "FreefallMesh",
-                "event=receive peers=${peers.size} bytes=${msg.length}",
-            )
+            if (obj.optString("type") != "stream")
+                android.util.Log.d(
+                    "FreefallMesh",
+                    "event=receive peers=${peers.size} bytes=${msg.length}",
+                )
             when (obj.optString("type")) {
                 "askText" -> {
                     if (data.length != 36) return
@@ -912,6 +885,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     pendingText = null
                     request.received(data)
                 }
+                "stream" -> files.receive(peer, peers[peer] ?: return, obj)
                 "action" -> incoming(peer, obj.optString("id"), data)
                 "receipt" -> receipt(peer, obj.optString("id"), data)
                 "text" ->

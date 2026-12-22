@@ -389,6 +389,24 @@ class PhoneTaskTest {
                 .performClick()
             await { sender.status == "Main Phone declined the request." }
             assertNull(shadowOf(receiver).nextStartedActivity)
+            val file = android.net.Uri.parse("content://test.photos/one")
+            val bytes = kotlin.random.Random(543).nextBytes(8 * 1024 * 1024 + 513)
+            val saved = java.io.ByteArrayOutputStream()
+            val downloads = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val resolver = shadowOf(receiver.contentResolver)
+            resolver.registerInputStreamSupplier(file) { bytes.inputStream() }
+            for (i in 0..3) resolver.registerOutputStream(
+                android.net.Uri.withAppendedPath(downloads, i.toString()),
+                saved,
+            )
+            host.files.allow(other, true)
+            assertTrue(host.files.auto(other))
+            client.sendFile("Main Phone", file)
+            await { sender.status.contains("Saved on") || sender.status.contains("verify") }
+            assertEquals("Saved on Main Phone", sender.status)
+            assertArrayEquals(bytes, saved.toByteArray())
+            host.clearApprovals()
+            assertFalse(host.files.auto(other))
             sender.engine.run("Disconnect from the main phone")
             await { host.peers.isEmpty() }
         } finally {
