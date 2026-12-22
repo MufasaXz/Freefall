@@ -26,6 +26,7 @@ import dev.freedive.CloudVoice
 import gg.neighbor.musedive.pairing.BlePairingPeripheral
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -1234,12 +1235,7 @@ class Main : ComponentActivity() {
                         super.dispatchDraw(canvas)
                     }
                 }
-                .apply {
-                    orientation = LinearLayout.VERTICAL
-                    val span = resources.configuration.screenWidthDp
-                    val margin = maxOf(dp(18), (dp(span) - dp(if (span >= 700) 690 else 558)) / 2)
-                    setPadding(margin, dp(12), margin, dp(18))
-                }
+                .apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(content)
         setContentView(
             FrameLayout(this).apply {
@@ -1545,7 +1541,8 @@ class Main : ComponentActivity() {
             customInk = null
             customPath = null
             streamingInk = false
-            sketchNote = null
+            tracedPicture = null
+            sketchModes = null
         }
         closeChat()
         if (page == "muse") stopPairing()
@@ -1572,16 +1569,24 @@ class Main : ComponentActivity() {
         content.clipChildren = !intro
         backdrop.intro = intro
         backdrop.home = next == "home"
-        val surface = if (intro) Color.BLACK else colors.base
+        val drawingPage = next == "sketch"
+        val surface = if (intro || drawingPage) Color.BLACK else colors.base
+        scroll.setBackgroundColor(if (drawingPage) Color.BLACK else Color.TRANSPARENT)
+        val span = resources.configuration.screenWidthDp
+        val margin =
+            if (drawingPage) dp(8)
+            else maxOf(dp(18), (dp(span) - dp(if (span >= 700) 690 else 558)) / 2)
+        content.setPadding(margin, dp(12), margin, dp(18))
         window.statusBarColor = surface
         window.navigationBarColor = surface
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !intro && !colors.dark
-            isAppearanceLightNavigationBars = !intro && !colors.dark
+            isAppearanceLightStatusBars = !intro && !drawingPage && !colors.dark
+            isAppearanceLightNavigationBars = !intro && !drawingPage && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (
             requestPage != null ||
+                (drawingPage && tracedPicture != null) ||
                 next in setOf("devices", "ai", "backup", "lesson", "muse", "router")
         )
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -2226,6 +2231,37 @@ class Main : ComponentActivity() {
             return
         }
         DrawingRequest.plainInk(question)?.let { prefs.edit().putBoolean("plainInk", it).apply() }
+        if (drawing && photo != null && PhotoSketch.direct(question)) {
+            sky.recent.forget()
+            lesson = null
+            waitingForDrawing = true
+            showPage("lesson")
+            studyJob =
+                lifecycleScope.launch {
+                    val layers =
+                        runCatching {
+                                withContext(Dispatchers.Default) {
+                                    PhotoSketch.create(
+                                        photo,
+                                        Regex("""(?i)original colou?rs?""")
+                                            .containsMatchIn(question),
+                                    )
+                                }
+                            }
+                            .getOrNull()
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (sky.ui !== this@Main || !sky.unlocked || page != "lesson") return@launch
+                    studyJob = null
+                    if (layers == null) {
+                        studyBloom?.visibility = View.GONE
+                        studyStatus?.text = "I couldn’t trace this photo."
+                        return@launch
+                    }
+                    sky.show("")
+                    openSketch("Photo sketch", null, null, false, layers)
+                }
+            return
+        }
         val local = if (photo == null) Study.local(question) else null
         fun display(result: Lesson) {
             lesson = result
@@ -2359,6 +2395,15 @@ class Main : ComponentActivity() {
         }
         val pad = sheet ?: return false
         when (action) {
+            "ink",
+            "ink only",
+            "show ink",
+            "without colors" -> sketchModes?.select(true)
+            "color",
+            "colour",
+            "show color",
+            "show colors",
+            "reveal colors" -> sketchModes?.select(false)
             "undo",
             "undo drawing",
             "undo last stroke" -> pad.undo()
@@ -2381,7 +2426,8 @@ class Main : ComponentActivity() {
 
     private var customInk: List<BluInk.Stroke>? = null
     private var streamingInk = false
-    private var sketchNote: TextView? = null
+    private var tracedPicture: SketchLayers? = null
+    private var sketchModes: SketchModes? = null
 
     fun sketch(
         name: String,
@@ -2389,6 +2435,17 @@ class Main : ComponentActivity() {
         strokes: List<BluInk.Stroke>? = null,
         streaming: Boolean = false,
     ) {
+        openSketch(name, path, strokes, streaming, null)
+    }
+
+    private fun openSketch(
+        name: String,
+        path: Path?,
+        strokes: List<BluInk.Stroke>?,
+        streaming: Boolean,
+        picture: SketchLayers?,
+    ) {
+        tracedPicture = picture
         sketchName = name
         customPath = path
         customInk = strokes
@@ -2398,12 +2455,14 @@ class Main : ComponentActivity() {
 
     internal fun updateSketch(strokes: List<BluInk.Stroke>, finished: Boolean) {
         if (!streamingInk || page != "sketch") return
-        sheet?.updateInk(strokes)
+        sheet?.updateInk(strokes, finished)
         if (finished) {
             customInk = strokes
             streamingInk = false
-            sketchNote?.text = "Draw with your finger to add a stroke."
-            saveDrawing?.isEnabled = true
+            saveDrawing?.apply {
+                isEnabled = true
+                alpha = 1f
+            }
         }
     }
 
@@ -2412,8 +2471,10 @@ class Main : ComponentActivity() {
         customInk = null
         streamingInk = false
         sheet?.load(null)
-        sketchNote?.text = "Drawing stopped. Choose a sketch or try again."
-        saveDrawing?.isEnabled = true
+        saveDrawing?.apply {
+            isEnabled = true
+            alpha = 1f
+        }
     }
 
     private fun inkChoice(startPlain: Boolean, onChange: (Boolean) -> Unit) {
@@ -2453,119 +2514,65 @@ class Main : ComponentActivity() {
     }
 
     private fun sketchPage() {
-        nav("Home") { showPage("home") }
-        title("Sketchbook")
-        sketchNote =
-            text(if (streamingInk) "Drawing…" else "Choose a sketch or draw with your finger.")
-        val sheet =
+        val plain = prefs.getBoolean("plainInk", false)
+        val pad =
             DotSketch(this).apply {
-                background = glass(26)
-                clipToOutline = true
+                monochrome = plain
                 val strokes = customInk
-                if (strokes != null) loadInk(strokes)
-                else load(customPath ?: Markings.illustration(sketchName))
-                this@Main.sheet = this
-            }
-        inkChoice(prefs.getBoolean("plainInk", false)) { sheet.monochrome = it }
-        fun chips(block: LinearLayout.() -> Unit) {
-            val rail = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-            rail.addView(LinearLayout(this).apply(block))
-            add(rail)
-        }
-        var selected: TextView? = null
-        fun LinearLayout.option(title: String, current: Boolean = false, click: () -> Unit) {
-            addView(
-                label(title, 14, if (current) night else accent, true).apply {
-                    background = glass(24, current)
-                    isSelected = current
-                    if (current) selected = this
-                    minHeight = dp(48)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(15), 0, dp(15), 0)
-                    isFocusable = true
-                    setOnClickListener {
-                        if (streamingInk) sky.engine.cancelInk()
-                        selected?.apply {
-                            isSelected = false
-                            background = glass()
-                            setTextColor(accent)
-                        }
-                        isSelected = true
-                        background = glass(24, true)
-                        setTextColor(night)
-                        selected = this
-                        click()
-                    }
-                },
-                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) },
-            )
-        }
-        chips {
-            option("Blank") { sheet.load(null) }
-            option(
-                "Kitten",
-                customInk != null && !streamingInk && DrawingRequest.kitten(sketchName),
-            ) {
-                sheet.loadInk(SketchExamples.kitten())
-            }
-            for (name in Markings.gallery) option(
-                name.replaceFirstChar { it.uppercase() },
-                customInk == null && name.equals(sketchName, true),
-            ) {
-                sheet.load(Markings.illustration(name))
-            }
-        }
-        add(sheet, minOf(425, resources.configuration.screenWidthDp - 46).coerceAtLeast(210))
-        val tools = LinearLayout(this).apply { isBaselineAligned = false }
-        for (name in listOf("Replay", "Undo", "Clear")) {
-            tools.addView(
-                label(name, 15, fg, true).apply {
-                    background = glass(18)
-                    gravity = Gravity.CENTER
-                    minHeight = dp(48)
-                    isFocusable = true
-                    setOnClickListener {
-                        when (name) {
-                            "Replay" -> sheet.replay()
-                            "Undo" -> sheet.undo()
-                            else -> {
-                                if (streamingInk) sky.engine.cancelInk()
-                                sheet.load(null)
-                                selected?.apply {
-                                    isSelected = false
-                                    background = glass()
-                                    setTextColor(accent)
-                                }
-                                selected = null
-                            }
-                        }
-                    }
-                },
-                LinearLayout.LayoutParams(0, -1, 1f).apply {
-                    if (tools.childCount > 0) marginStart = dp(8)
-                },
-            )
-        }
-        add(tools)
-        space()
-        val save = button("Save PNG", true) {}
-        saveDrawing = save
-        save.isEnabled = !streamingInk
-        save.setOnClickListener {
-            val write = sheet.export()
-            if (write == null) {
-                Toast.makeText(this, "Draw something first", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            save.isEnabled = false
-            kotlin.concurrent.thread(name = "Export Blu drawing") {
-                val message = if (write()) "Saved to Pictures/Freefall" else "Couldn’t save drawing"
-                runOnUiThread {
-                    save.isEnabled = true
-                    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                val picture = tracedPicture
+                when {
+                    picture != null -> loadPhoto(picture)
+                    strokes != null -> loadInk(strokes, streamingInk)
+                    else -> load(customPath ?: Markings.illustration(sketchName))
                 }
             }
-        }
+        sheet = pad
+        val header =
+            LinearLayout(this).apply {
+                setPadding(dp(8), 0, dp(8), 0)
+                gravity = Gravity.CENTER_VERTICAL
+                isBaselineAligned = false
+            }
+        header.addView(
+            sketchButton("", R.drawable.sketch_back, false) { showPage("home") },
+            dp(48),
+            dp(48),
+        )
+        header.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val save =
+            sketchButton("Save PNG", R.drawable.sketch_save, true) {
+                val write = pad.export()
+                val control = saveDrawing
+                if (write == null) {
+                    Toast.makeText(this, "Draw something first", Toast.LENGTH_SHORT).show()
+                } else if (control != null && control.isEnabled) {
+                    control.isEnabled = false
+                    kotlin.concurrent.thread(name = "Export Blu drawing") {
+                        val message =
+                            if (write()) "Saved to Pictures/Freefall" else "Couldn’t save drawing"
+                        runOnUiThread {
+                            control.isEnabled = true
+                            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        saveDrawing = save
+        save.isEnabled = !streamingInk
+        save.alpha = if (streamingInk) .5f else 1f
+        header.addView(save, -2, dp(48))
+        add(header, 48, 0)
+        content.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f))
+        val modes =
+            SketchModes(this, plain) {
+                prefs.edit().putBoolean("plainInk", it).apply()
+                if (pad.monochrome == it) pad.replay() else pad.monochrome = it
+            }
+        sketchModes = modes
+        content.addView(
+            modes,
+            LinearLayout.LayoutParams(dp(246), dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL },
+        )
     }
 
     private data class Attachment(val uri: android.net.Uri, val bitmap: Bitmap)

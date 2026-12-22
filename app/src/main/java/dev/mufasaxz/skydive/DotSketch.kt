@@ -54,103 +54,122 @@ internal fun sparkles(c: Canvas, p: Paint, dots: FloatArray, end: Int, size: Int
     c.drawCircle(dots[end - 2], dots[end - 1], radius * 1.33f, p)
 }
 
+/**
+ * Full-page drawing surface. Keep the two cached plates independent of finger strokes and controls.
+ */
 class DotSketch(c: Context) : View(c) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val paths = mutableListOf<Path>()
-    private val palette = c.palette()
-    private var pen: InkPlayback? = null
-    private var moves = 0
-    private val dots = FloatArray(8192)
-    private val grid =
-        FloatArray(21 * 21 * 2) { i -> (if (i % 2 == 0) i / 2 % 21 else i / 42) * 5f }
-    private var size = 0
+    private val hand = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shape: Path? = null
+    private val rows = mutableListOf<BluInk.Stroke>()
+    private val notes = mutableListOf<Path>()
+    private var photo: SketchLayers? = null
+    private var plates: SketchLayers? = null
+    private var reveal: SketchReveal? = null
+    private var streaming = false
     private var started = 0L
+    private var colorAt = 0L
+    private var toggleAt = -1L
+    private var from = 0f
+    private var lastFill = 0f
+    private var complete = false
     private var drawing = false
+    private var moves = 0
     private var x = 0f
     private var y = 0f
-    private var dirty = true
-    private val colors =
-        if (palette.dark) intArrayOf(0xffe6d2ff.toInt(), 0xffa79bff.toInt(), 0xffebaaff.toInt())
-        else intArrayOf(0xff4c3679.toInt(), 0xff7451c3.toInt(), 0xff863686.toInt())
-    private val tint = LinearGradient(4f, 4f, 96f, 96f, colors, null, Shader.TileMode.CLAMP)
-    private val paper = palette.base
-    private val plain =
-        LinearGradient(0f, 0f, 1f, 1f, palette.fg, palette.fg, Shader.TileMode.CLAMP)
+    private val gray = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+
     var monochrome = false
         set(value) {
+            if (field == value) return
             field = value
-            pen?.monochrome = value
+            from = lastFill
+            toggleAt = SystemClock.uptimeMillis()
             invalidate()
         }
 
     init {
-        contentDescription = "Draw with your finger to add dots"
+        contentDescription = "Drawing canvas. Draw with your finger to add strokes."
         isClickable = true
         isFocusable = true
+        setBackgroundColor(Color.BLACK)
+    }
+
+    private fun discard() {
+        plates = null
+        reveal = null
+        invalidate()
     }
 
     fun load(path: Path?) {
-        contentDescription = "Draw with your finger to add dots"
-        pen = null
+        shape = path?.let { Path(it) }
+        streaming = false
+        photo = null
+        rows.clear()
+        notes.clear()
         drawing = false
-        paths.clear()
-        size = 0
-        if (path != null) paths.add(Path(path))
-        dirty = true
+        discard()
         replay()
     }
 
-    fun loadInk(strokes: List<BluInk.Stroke>) {
+    internal fun loadPhoto(layers: SketchLayers) {
         load(null)
-        contentDescription = "Draw with your finger to add strokes"
-        pen =
-            InkPlayback(palette).apply {
-                monochrome = this@DotSketch.monochrome
-                load(strokes)
-            }
+        photo = layers
     }
 
-    fun appendInk(strokes: List<BluInk.Stroke>) {
-        val current = pen ?: return loadInk(strokes)
-        current.append(strokes)
-        invalidate()
+    fun loadInk(strokes: List<BluInk.Stroke>, pending: Boolean = false) {
+        load(null)
+        streaming = pending
+        rows.addAll(strokes.take(128))
     }
 
-    fun updateInk(strokes: List<BluInk.Stroke>) {
-        val current = pen ?: return loadInk(strokes)
-        current.update(strokes)
-        invalidate()
+    fun updateInk(strokes: List<BluInk.Stroke>, finished: Boolean) {
+        if (!streaming) return
+        rows.clear()
+        rows.addAll(strokes.take(128))
+        if (finished) {
+            streaming = false
+            colorAt = SystemClock.uptimeMillis()
+        }
+        discard()
     }
 
     fun undo() {
         drawing = false
-        if (paths.isNotEmpty()) paths.removeAt(paths.lastIndex) else pen?.undo()
-        dirty = true
-        invalidate()
+        when {
+            notes.isNotEmpty() -> notes.removeAt(notes.lastIndex)
+            streaming -> return
+            rows.isNotEmpty() -> rows.removeAt(rows.lastIndex)
+            else -> {
+                shape = null
+                photo = null
+            }
+        }
+        complete = true
+        discard()
     }
 
     fun replay() {
         started = SystemClock.uptimeMillis()
-        pen?.replay(started)
+        toggleAt = -1L
+        colorAt = 0L
+        lastFill = 0f
+        complete = false
         invalidate()
     }
 
-    private val scale
-        get() = min(width, height) / 116f
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (scale <= 0f) return false
-        val nx = (50f + (event.x - width / 2f) / scale).coerceIn(0f, 100f)
-        val ny = (50f + (event.y - height / 2f) / scale).coerceIn(0f, 100f)
+        if (width < 1 || height < 1) return false
+        val nx = (event.x * 100 / width).coerceIn(0f, 100f)
+        val ny = (event.y * 100 / height).coerceIn(0f, 100f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if ((pen?.count ?: paths.size) >= 128 || size >= dots.size) return false
-                pen?.finish()
+                if (rows.size + notes.size >= 128) return false
+                complete = true
+                toggleAt = -1L
                 moves = 0
                 parent?.requestDisallowInterceptTouchEvent(true)
-                started = 0L
                 drawing = true
-                paths.add(
+                notes.add(
                     Path().apply {
                         moveTo(nx, ny)
                         lineTo(nx + .001f, ny)
@@ -158,20 +177,18 @@ class DotSketch(c: Context) : View(c) {
                 )
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!drawing || hypot(x - nx, y - ny) < .38f || size >= dots.size || moves >= 4096)
-                    return true
+                if (!drawing || hypot(x - nx, y - ny) < .13f || moves >= 4096) return true
                 moves++
-                paths.last().quadTo(x, y, (x + nx) / 2, (y + ny) / 2)
+                notes.last().quadTo(x, y, (x + nx) / 2, (y + ny) / 2)
             }
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 if (drawing) {
                     if (event.actionMasked == MotionEvent.ACTION_CANCEL)
-                        paths.removeAt(paths.lastIndex)
+                        notes.removeAt(notes.lastIndex)
                     else {
-                        paths.last().lineTo(nx, ny)
-                        pen?.addPen(paths.removeAt(paths.lastIndex))
+                        notes.last().lineTo(nx, ny)
                         performClick()
                     }
                 }
@@ -180,7 +197,6 @@ class DotSketch(c: Context) : View(c) {
         }
         x = nx
         y = ny
-        dirty = true
         invalidate()
         return true
     }
@@ -190,100 +206,123 @@ class DotSketch(c: Context) : View(c) {
         return true
     }
 
-    private fun prepare() {
-        if (!dirty) return
-        if (pen != null) {
-            size = 0
-            dirty = false
-            return
+    private fun prepare(): SketchLayers? {
+        if (shape == null && photo == null && rows.isEmpty()) return null
+        plates?.let {
+            return it
         }
-        val path = Path()
-        paths.forEach { path.addPath(it) }
-        size = sampleDots(path, 2.05f, dots)
-        dirty = false
+        val layers = photo ?: SketchLayers.vector(shape, rows, if (streaming) 540 else 1024)
+        plates = layers
+        reveal = SketchReveal(layers)
+        return layers
     }
 
     override fun onDraw(canvas: Canvas) {
-        prepare()
-        val corner = context.dp(26).toFloat()
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-        paint.color = paper
-        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), corner, corner, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = resources.displayMetrics.density
-        paint.color = 0x6d9382d9
-        canvas.drawRoundRect(.8f, .8f, width - .8f, height - .8f, corner, corner, paint)
-        paint.style = Paint.Style.FILL
-        canvas.save()
-        canvas.translate(width / 2f - 50 * scale, height / 2f - 50 * scale)
-        canvas.scale(scale, scale)
-        paint.shader = null
-        paint.color = 0x429d8be7
-        paint.strokeWidth = .54f
-        canvas.drawPoints(grid, paint)
-        pen?.let { playback ->
+        val layers = prepare()
+        if (layers != null) {
+            val now = SystemClock.uptimeMillis()
+            val animate = ValueAnimator.areAnimatorsEnabled()
+            val age = (now - started).coerceAtLeast(0L)
+            val duration =
+                if (streaming) 6200f else (1150f + layers.complexity * 104f).coerceAtMost(6840f)
+            val outline = if (!animate || complete) 1f else min(1f, age / duration)
+            val seconds = age / 1000f
+            val delay = max(duration * .976f, (colorAt - started).toFloat() + 80f)
+            val wash =
+                if (streaming) 0f
+                else if (!animate || complete) 1f
+                else ((age - delay) / (duration * .48f + 385f)).coerceIn(0f, 1f)
+            val toggle = if (toggleAt < 0 || !animate) 1f else Arrival.ease((now - toggleAt) / 990f)
+            val fill =
+                when {
+                    !animate -> if (monochrome) 0f else 1f
+                    toggleAt < 0 -> if (monochrome) 0f else wash
+                    monochrome -> from * (1f - toggle)
+                    else -> from + (wash - from) * toggle
+                }
+            lastFill = fill
+            canvas.save()
+            place(canvas, width.toFloat(), height.toFloat(), layers)
+            reveal!!.draw(
+                canvas,
+                outline,
+                fill,
+                seconds,
+                streaming && animate,
+                if (monochrome) gray else null,
+            )
+            canvas.restore()
             if (
-                playback.draw(
-                    canvas,
-                    SystemClock.uptimeMillis(),
-                    ValueAnimator.areAnimatorsEnabled(),
-                ) && isShown
+                isShown &&
+                    animate &&
+                    (streaming || outline < 1f || !monochrome && wash < 1f || toggle < 1f)
             )
                 postInvalidateOnAnimation()
-            if (drawing) {
-                paint.color = if (monochrome) palette.fg else palette.accent
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = InkPlayback.PEN_WIDTH
-                paint.strokeJoin = Paint.Join.ROUND
-                canvas.drawPath(paths.last(), paint)
-            }
-            canvas.restore()
-            return
         }
-        val duration = (450 + size * 3).coerceAtMost(4200)
-        val f =
-            if (started > 0 && ValueAnimator.areAnimatorsEnabled())
-                ((SystemClock.uptimeMillis() - started) / duration.toFloat()).coerceIn(0f, 1f)
-            else 1f
-        val end = (size * (f * (2 - f)) / 2).toInt() * 2
-        drawInk(canvas, paint, dots, end, if (monochrome) plain else tint)
-        if (f < 1f && isShown) {
-            sparkles(canvas, paint, dots, end, size, .76f)
-            postInvalidateOnAnimation()
-        }
-        canvas.restore()
+        drawNotes(canvas, notes, width.toFloat(), height.toFloat(), hand, monochrome)
     }
 
-    // Copy geometry on the main thread. Encode on a worker without reading the view or screen.
     fun export(): (() -> Boolean)? = snapshot()?.let { exportPage(context, 1536, 1536, it) }
 
+    // Freeze geometry now. Only the final art is written, regardless of playback time.
     internal fun snapshot(): ((Canvas) -> Unit)? {
-        prepare()
-        val strokes = pen?.snapshot()
-        if (strokes.isNullOrEmpty() && size == 0) return null
-        val theme = palette
+        if (shape == null && rows.isEmpty() && notes.isEmpty() && photo == null) return null
+        val path = shape?.let { Path(it) }
+        val copy = rows.map { BluInk.Stroke(Path(it.path), it.color, it.width) }
+        val strokes = notes.map { Path(it) }
+        val image = photo
         val mono = monochrome
-        val gradientColors = if (mono) intArrayOf(theme.fg, theme.fg) else colors.copyOf()
-        val data = dots.copyOf(size)
+        val ratio = if (width > 0 && height > 0) width.toFloat() / height else 1f
         return { canvas ->
-            canvas.drawColor(theme.base)
-            canvas.scale(1536f / 116f, 1536f / 116f)
-            canvas.translate(8f, 8f)
-            if (strokes != null) {
-                InkPlayback(theme).apply {
-                    monochrome = mono
-                    load(strokes)
-                    draw(canvas, 0L, false)
-                }
-            } else
-                drawInk(
-                    canvas,
-                    Paint(Paint.ANTI_ALIAS_FLAG),
-                    data,
-                    data.size,
-                    LinearGradient(4f, 4f, 96f, 96f, gradientColors, null, Shader.TileMode.CLAMP),
-                )
+            canvas.drawColor(Color.BLACK)
+            val w = if (strokes.isEmpty()) 1536f else min(1536f, 1536f * ratio)
+            val h = if (strokes.isEmpty()) 1536f else min(1536f, 1536f / ratio)
+            canvas.save()
+            canvas.translate((1536f - w) / 2f, (1536f - h) / 2f)
+            val layers =
+                image
+                    ?: if (path != null || copy.isNotEmpty()) SketchLayers.vector(path, copy, 1536)
+                    else null
+            if (layers != null) {
+                canvas.save()
+                place(canvas, w, h, layers)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                if (mono)
+                    paint.colorFilter =
+                        ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                canvas.drawBitmap(if (mono) layers.ink else layers.color, 0f, 0f, paint)
+                canvas.restore()
+            }
+            drawNotes(canvas, strokes, w, h, Paint(Paint.ANTI_ALIAS_FLAG), mono)
+            canvas.restore()
+        }
+    }
+
+    companion object {
+        private fun place(canvas: Canvas, w: Float, h: Float, layers: SketchLayers) {
+            val scale = min(w / layers.width, h / layers.height) * .98f
+            canvas.translate((w - layers.width * scale) / 2, (h - layers.height * scale) / 2)
+            canvas.scale(scale, scale)
+        }
+
+        private fun drawNotes(
+            canvas: Canvas,
+            notes: List<Path>,
+            w: Float,
+            h: Float,
+            p: Paint,
+            mono: Boolean,
+        ) {
+            if (notes.isEmpty()) return
+            canvas.save()
+            canvas.scale(w / 100, h / 100)
+            p.color = if (mono) Color.WHITE else Palette.NIGHT.accent
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = .93f * min(w, h) / sqrt(w * h)
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+            for (line in notes) canvas.drawPath(line, p)
+            canvas.restore()
         }
     }
 }
@@ -331,13 +370,4 @@ internal fun exportPage(
             }
             .isSuccess
     }
-}
-
-private fun drawInk(c: Canvas, p: Paint, data: FloatArray, count: Int, gradient: Shader) {
-    p.color = Color.WHITE
-    p.shader = gradient
-    p.strokeCap = Paint.Cap.ROUND
-    p.strokeWidth = 1.41f
-    c.drawPoints(data, 0, count, p)
-    p.shader = null
 }
