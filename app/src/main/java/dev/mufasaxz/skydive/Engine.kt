@@ -10,6 +10,7 @@ import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import dev.freedive.BluControl
+import dev.freedive.BluInk
 import dev.freedive.CloudVoice
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -70,6 +71,7 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        cancelInk()
         screen?.closePrices()
         pendingDrawing = null
         task?.phase = TaskState.Phase.STOPPED
@@ -249,6 +251,11 @@ class Engine(private val sky: Sky) {
                     return status("Use Blu over the app with the results list.")
                 return navigate(pkg, "the list") { status(orderedResult(request)) }
             }
+            if (sky.ui?.sketchAction(s) == true) return
+            DrawingRequest.parse(text) { name -> appIntent(name, false) != null }
+                ?.let {
+                    return draw(it)
+                }
             val storeRequest = Shopping.parse(text)
             if (storeRequest == null) {
                 Research.visual(text)?.let {
@@ -310,10 +317,6 @@ class Engine(private val sky: Sky) {
                     }
                 }
                 return shop(shopping)
-            }
-            if (sky.ui?.sketchAction(s) == true) return
-            DrawingRequest.parse(text)?.let {
-                return draw(it)
             }
             dev.freedive.localAnswer(text)?.let {
                 return status(it)
@@ -1679,20 +1682,109 @@ class Engine(private val sky: Sky) {
             sky.ui?.sketch("") ?: status("Open Freefall and say “Draw a whale” to start a sketch.")
             return
         }
-        val path = Markings.illustration(idea) ?: return illustrate(request)
-        displayDrawing(request, path)
+        if (android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected)
+            return connectedDrawing(request)
+        offlineDrawing(request)
     }
 
-    private fun displayDrawing(request: DrawingRequest, path: android.graphics.Path?) {
+    private fun offlineDrawing(request: DrawingRequest, afterCloud: Boolean = false) {
+        if (DrawingRequest.kitten(request.idea))
+            return displayDrawing(request, null, SketchExamples.kitten())
+        val path = Markings.illustration(request.idea)
+        if (path != null) return displayDrawing(request, path)
+        if (afterCloud) {
+            sky.ui?.sketchFailed()
+            return status(
+                "I couldn’t finish the sketch. Try a simpler description or draw a kitten offline."
+            )
+        }
+        illustrate(request)
+    }
+
+    private var pen: BluInk? = null
+    internal val sketching
+        get() = pen != null
+
+    internal fun cancelInk() {
+        val active = pen ?: return
+        pen = null
+        active.cancel()
+        job?.cancel()
+        sky.drawing.clear()
+        sky.ui?.sketchFailed()
+        if (sky.status == "Drawing…") sky.show("")
+    }
+
+    private fun connectedDrawing(request: DrawingRequest) {
+        val active = BluInk()
+        pen = active
+        val current = sky.ui
+        val paper = current != null && !request.overlay
+        val previewHere = request.destination == null
+        var started = false
+        sky.show("Drawing…")
+        fun stillHere() = pen === active && sky.unlocked && (current == null || sky.ui === current)
+        fun preview(rows: List<BluInk.Stroke>) {
+            if (!stillHere() || rows.isEmpty() || !previewHere) return
+            if (!started) {
+                if (paper) current!!.sketch(request.idea, strokes = rows, streaming = true)
+                else if (!sky.drawing.show(strokes = rows)) return
+                started = true
+            } else if (paper) current!!.updateSketch(rows, false) else sky.drawing.updateInk(rows)
+        }
+        job =
+            scope.launch {
+                val rows =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                                active.draw(request.idea) { strokes ->
+                                    if (previewHere) sky.mainExecutor.execute { preview(strokes) }
+                                }
+                            }
+                            .getOrNull()
+                    }
+                ensureActive()
+                if (!stillHere()) {
+                    if (pen === active) cancelInk()
+                    return@launch
+                }
+                pen = null
+                if (rows.isNullOrEmpty() || !CloudVoice.connected) {
+                    if (started) {
+                        if (paper) current!!.sketchFailed() else sky.drawing.clear()
+                    }
+                    return@launch offlineDrawing(request, afterCloud = true)
+                }
+                if (!started) return@launch displayDrawing(request, null, rows)
+                if (paper) {
+                    current!!.updateSketch(rows, true)
+                    status("Drawing ready. Tap Save PNG to keep it.")
+                } else if (sky.drawing.updateInk(rows)) sky.show("Say clear to dismiss.")
+                else displayDrawing(request, null, rows)
+            }
+    }
+
+    private fun displayDrawing(
+        request: DrawingRequest,
+        path: android.graphics.Path?,
+        strokes: List<BluInk.Stroke>? = null,
+    ) {
         val ui = sky.ui
         val target = request.destination
         if (!request.overlay && ui != null) {
-            ui.sketch(request.idea, path)
+            ui.sketch(request.idea, path, strokes)
             status("Drawing ready. Tap Save PNG to keep it.")
             return
         }
         fun show() {
-            if (sky.drawing.show(path, request.idea.takeIf { request.writing }, target != null))
+            if (
+                sky.drawing.show(
+                    path,
+                    request.idea.takeIf { request.writing },
+                    target != null,
+                    strokes,
+                )
+            )
                 sky.show("Say clear to dismiss.")
             else status("Allow drawings over apps in Freefall or open Freefall to draw.")
         }
@@ -1733,8 +1825,6 @@ class Engine(private val sky: Sky) {
 
     private fun illustrate(request: DrawingRequest) {
         val idea = request.idea
-        if (android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected && sky.ui != null)
-            return offerModel("Draw $idea") { path -> displayDrawing(request, path) }
         sky.show("Drawing on this phone…")
         job =
             scope.launch {

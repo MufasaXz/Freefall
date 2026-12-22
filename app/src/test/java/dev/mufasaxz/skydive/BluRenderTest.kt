@@ -647,6 +647,9 @@ class BluRenderTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         frame("canvas")
         assertNotNull(find("Save PNG"))
+        find("Kitten").performClick()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(12))
+        frame("kitten-canvas")
         controller.pause().stop().destroy()
     }
 }

@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.freedive.BluControl
+import dev.freedive.BluInk
 import dev.freedive.CloudVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -814,6 +815,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (sky.ui === this) sky.engine.cancelInk()
         sky.drawing.leaveActivity()
         endSpeech()
         stopInput()
@@ -848,9 +850,10 @@ class Main : ComponentActivity() {
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
-        val active = sky.active || talking || modelRequest?.busy == true
+        val active = sky.active || talking || modelRequest?.busy == true || sky.engine.sketching
         val thinking =
-            modelRequest?.busy == true ||
+            sky.engine.sketching ||
+                modelRequest?.busy == true ||
                 voiceTap?.transcribing == true ||
                 sky.status == "Understanding…" ||
                 sky.status == "Thinking on this phone…" ||
@@ -908,6 +911,13 @@ class Main : ComponentActivity() {
     }
 
     private fun showPage(next: String) {
+        if (next != "sketch") {
+            sky.engine.cancelInk()
+            customInk = null
+            customPath = null
+            streamingInk = false
+            sketchNote = null
+        }
         val deviceUpdate = page == "devices" && next == "devices"
         if (page == "devices" && next != "devices") {
             sky.session?.mesh?.cancelPairing(notify = false)
@@ -1548,21 +1558,55 @@ class Main : ComponentActivity() {
 
     private var customPath: Path? = null
 
-    fun sketch(name: String, path: Path? = null) {
+    private var customInk: List<BluInk.Stroke>? = null
+    private var streamingInk = false
+    private var sketchNote: TextView? = null
+
+    fun sketch(
+        name: String,
+        path: Path? = null,
+        strokes: List<BluInk.Stroke>? = null,
+        streaming: Boolean = false,
+    ) {
         sketchName = name
         customPath = path
+        customInk = strokes
+        streamingInk = streaming
         showPage("sketch")
+    }
+
+    internal fun updateSketch(strokes: List<BluInk.Stroke>, finished: Boolean) {
+        if (!streamingInk || page != "sketch") return
+        sheet?.updateInk(strokes)
+        if (finished) {
+            customInk = strokes
+            streamingInk = false
+            sketchNote?.text = "Draw with your finger to add a stroke."
+            saveDrawing?.isEnabled = true
+        }
+    }
+
+    internal fun sketchFailed() {
+        if (!streamingInk) return
+        customInk = null
+        streamingInk = false
+        sheet?.load(null)
+        sketchNote?.text = "Drawing stopped. Choose a sketch or try again."
+        saveDrawing?.isEnabled = true
     }
 
     private fun sketchPage() {
         nav("Home") { showPage("home") }
-        title("Draw with dots")
-        text("Choose a sketch or draw with your finger.")
+        title("Sketchbook")
+        sketchNote =
+            text(if (streamingInk) "Drawing…" else "Choose a sketch or draw with your finger.")
         val sheet =
             DotSketch(this).apply {
                 background = glass(26)
                 clipToOutline = true
-                load(customPath ?: Markings.illustration(sketchName))
+                val strokes = customInk
+                if (strokes != null) loadInk(strokes)
+                else load(customPath ?: Markings.illustration(sketchName))
                 this@Main.sheet = this
             }
         fun chips(block: LinearLayout.() -> Unit) {
@@ -1582,6 +1626,7 @@ class Main : ComponentActivity() {
                     setPadding(dp(15), 0, dp(15), 0)
                     isFocusable = true
                     setOnClickListener {
+                        if (streamingInk) sky.engine.cancelInk()
                         selected?.apply {
                             isSelected = false
                             background = glass()
@@ -1599,9 +1644,15 @@ class Main : ComponentActivity() {
         }
         chips {
             option("Blank") { sheet.load(null) }
+            option(
+                "Kitten",
+                customInk != null && !streamingInk && DrawingRequest.kitten(sketchName),
+            ) {
+                sheet.loadInk(SketchExamples.kitten())
+            }
             for (name in Markings.gallery) option(
                 name.replaceFirstChar { it.uppercase() },
-                customPath == null && name.equals(sketchName, true),
+                customInk == null && name.equals(sketchName, true),
             ) {
                 sheet.load(Markings.illustration(name))
             }
@@ -1620,6 +1671,7 @@ class Main : ComponentActivity() {
                             "Replay" -> sheet.replay()
                             "Undo" -> sheet.undo()
                             else -> {
+                                if (streamingInk) sky.engine.cancelInk()
                                 sheet.load(null)
                                 selected?.apply {
                                     isSelected = false
@@ -1640,6 +1692,7 @@ class Main : ComponentActivity() {
         space()
         val save = button("Save PNG", true) {}
         saveDrawing = save
+        save.isEnabled = !streamingInk
         save.setOnClickListener {
             val write = sheet.export()
             if (write == null) {
@@ -2273,6 +2326,10 @@ class Main : ComponentActivity() {
             }
             val request = input.text.toString()
             if (request.isBlank()) {
+                if (sky.engine.sketching) {
+                    sky.engine.cancelInk()
+                    return
+                }
                 if (voiceTap != null || direct?.isListening == true || modelRequest?.busy == true) {
                     stopInput()
                     sky.show("")
