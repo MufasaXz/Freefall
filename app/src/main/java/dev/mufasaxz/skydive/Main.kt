@@ -841,6 +841,10 @@ class Main : ComponentActivity() {
                         "controls" -> showPage("access")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
+                        "models",
+                        "listening",
+                        "tools",
+                        "android",
                         "names",
                         "help" -> showPage("settings")
                         else -> showPage("home")
@@ -1104,6 +1108,10 @@ class Main : ComponentActivity() {
             "devices" -> devices()
             "help" -> help()
             "sketch" -> sketchPage()
+            "models",
+            "listening",
+            "tools",
+            "android",
             "settings" -> settings()
             else -> home()
         }
@@ -2251,7 +2259,7 @@ class Main : ComponentActivity() {
             return
         }
         title("Connect AI")
-        text("Choose a provider for complex requests.", 16)
+        text("Choose a provider for chat and tasks.", 16)
         val providers = LinearLayout(this).apply { isBaselineAligned = false }
         CloudVoice.Provider.entries.forEach { choice ->
             val chosen = choice == provider
@@ -2583,45 +2591,47 @@ class Main : ComponentActivity() {
     }
 
     private fun settings() {
-        nav("Home") { showPage("home") }
-        title("Settings")
-        tag("APPEARANCE")
-        val options = listOf("Day", "Night")
-        val selection = prefs.getString("theme", "Night")
-        val group =
-            com.google.android.material.button.MaterialButtonToggleGroup(this).apply {
-                isSingleSelection = true
-                isSelectionRequired = true
-            }
-        options.forEach { option ->
-            val chosen = selection == option
-            val button =
-                com.google.android.material.button.MaterialButton(this).apply {
-                    id = View.generateViewId()
-                    text = option
-                    textSize = 13f
-                    isAllCaps = false
-                    minWidth = 0
-                    minHeight = dp(54)
-                    setPadding(dp(2), 0, dp(2), 0)
-                    backgroundTintList =
-                        android.content.res.ColorStateList.valueOf(
-                            if (chosen) accent else colors.card
-                        )
-                    setTextColor(if (chosen) night else fg)
-                    strokeWidth = 0
-                    setOnClickListener {
-                        if (!chosen) {
-                            prefs.edit().putString("theme", option).apply()
-                            sky.border.restyle()
-                            recreate()
+        if (page == "settings") {
+            nav("Home") { showPage("home") }
+            title("Settings")
+            tag("APPEARANCE")
+            val options = listOf("Day", "Night")
+            val selection = prefs.getString("theme", "Night")
+            val group =
+                com.google.android.material.button.MaterialButtonToggleGroup(this).apply {
+                    isSingleSelection = true
+                    isSelectionRequired = true
+                }
+            options.forEach { option ->
+                val chosen = selection == option
+                val button =
+                    com.google.android.material.button.MaterialButton(this).apply {
+                        id = View.generateViewId()
+                        text = option
+                        textSize = 13f
+                        isAllCaps = false
+                        minWidth = 0
+                        minHeight = dp(54)
+                        setPadding(dp(2), 0, dp(2), 0)
+                        backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(
+                                if (chosen) accent else colors.card
+                            )
+                        setTextColor(if (chosen) night else fg)
+                        strokeWidth = 0
+                        setOnClickListener {
+                            if (!chosen) {
+                                prefs.edit().putString("theme", option).apply()
+                                sky.border.restyle()
+                                recreate()
+                            }
                         }
                     }
-                }
-            group.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
-            if (chosen) group.check(button.id)
-        }
-        add(group)
+                group.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+                if (chosen) group.check(button.id)
+            }
+            add(group)
+        } else nav("Settings") { showPage("settings") }
         fun section(name: String): LinearLayout {
             tag(name)
             return LinearLayout(this).apply {
@@ -2721,78 +2731,138 @@ class Main : ComponentActivity() {
             addView(row, -1, -2)
             return detail
         }
-        val behavior = section("ASSISTANT")
-        if (aiAvailable) {
-            val provider = CloudVoice.provider?.label
-            behavior.setting(
-                R.drawable.bubble,
-                if (provider == null) "Connect AI" else "AI & voice",
-                when {
-                    provider == null -> "Gemini or OpenAI"
-                    CloudVoice.enabled -> "$provider voice  ·  On"
-                    else -> "$provider  ·  Local voice"
-                },
-            ) {
-                showPage("ai")
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 31)
-            floatLabel =
-                behavior.setting(R.drawable.float_blu, "Float Blu", "Show Blu over other apps") {
-                    floatRequested = !BluControl.connected
-                    BluControl.toggle(this)
-                    refresh()
+        if (page == "settings") {
+            val behavior = section("FREEFALL")
+            if (aiAvailable)
+                behavior.setting(
+                    R.drawable.bubble,
+                    "AI & models",
+                    BluControl.modelName ?: "Connect a provider",
+                ) {
+                    showPage("models")
                 }
-        behavior.setting(
-            R.drawable.shield,
-            "Review routine actions",
-            "Always review sensitive actions.",
-            "review",
-        )
-        behavior.setting(
-            R.drawable.mic,
-            "Continue listening",
-            "Wait 45 seconds for a reply, or 12 when off.",
-            "followUp",
-        )
-        behavior.setting(
-            R.drawable.wave,
-            "Wake name & phone name",
-            "${sky.wake}  ·  ${sky.savedName}",
-        ) {
-            showPage("names")
-        }
-        nanoLabel =
-            behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
-                sky.engine.prepareModel()
+            if (Build.VERSION.SDK_INT >= 31)
+                floatLabel =
+                    behavior.setting(
+                        R.drawable.float_blu,
+                        "Float Blu",
+                        "Show Blu over other apps",
+                    ) {
+                        floatRequested = !BluControl.connected
+                        BluControl.toggle(this)
+                        refresh()
+                    }
+            behavior.setting(R.drawable.wave, "Voice & listening", accentLabel()) {
+                showPage("listening")
             }
-        if (aiAvailable) {
+            behavior.setting(R.drawable.phones, "Phone tools", "Pairing and screen tools") {
+                showPage("tools")
+            }
+            behavior.setting(
+                R.drawable.assistant,
+                "Android controls",
+                "Permissions and Quick Settings",
+            ) {
+                showPage("android")
+            }
+            return
+        }
+        if (page == "models") {
+            title("AI & models")
+            val behavior = section("PROVIDERS")
+            if (aiAvailable) {
+                val provider = CloudVoice.provider?.label
+                behavior.setting(
+                    R.drawable.bubble,
+                    if (provider == null) "Connect AI" else "AI & voice",
+                    when {
+                        provider == null -> "Gemini or OpenAI"
+                        CloudVoice.enabled -> "$provider voice  ·  On"
+                        else -> "$provider  ·  Local voice"
+                    },
+                ) {
+                    showPage("ai")
+                }
+            }
+            behavior.setting(
+                R.drawable.globe,
+                "More providers",
+                "OpenRouter, Anthropic, DeepSeek and local models",
+            ) {
+                startActivity(Intent(this, dev.freedive.ModelSettings::class.java))
+            }
+            nanoLabel =
+                behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
+                    sky.engine.prepareModel()
+                }
+            if (aiAvailable) {
+                behavior.setting(
+                    R.drawable.shield,
+                    "Models & access",
+                    BluControl.modelName ?: "Screen sharing and model settings",
+                ) {
+                    startActivity(BluControl.options(this))
+                }
+            }
+            return
+        }
+        if (page == "listening") {
+            title("Voice & listening")
+            val behavior = section("SPEECH")
+            val voice = behavior
+            voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
+            behavior.setting(
+                R.drawable.mic,
+                "Continue listening",
+                "Wait 45 seconds for a reply, or 12 when off.",
+                "followUp",
+            )
+            behavior.setting(
+                R.drawable.wave,
+                "Wake name & phone name",
+                "${sky.wake}  ·  ${sky.savedName}",
+            ) {
+                showPage("names")
+            }
+            voice.setting(R.drawable.wave, "Test spoken replies") {
+                prepareSpeech()
+                spokenTurn = true
+                sky.generatedReply("I’m here. What would you like to do next?")
+            }
+            voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+            voiceLabel =
+                button("End session") {
+                    if (sky.session != null) {
+                        sky.stopListening()
+                        showPage("home")
+                    } else showPage("access")
+                }
+            return
+        }
+        if (page == "tools") {
+            title("Phone tools")
+            val behavior = section("DEVICES")
+            val voice = behavior
+            voice.setting(R.drawable.phones, "Local devices", sky.connections) {
+                showPage("devices")
+            }
+            if (aiAvailable) {
+                behavior.setting(R.drawable.phones, "Device shortcuts") {
+                    startActivity(BluControl.tools(this))
+                }
+            }
+            behavior.setting(R.drawable.paint, "Circle to Search") {
+                VisualSearch.open(sky, Shopping(visual = true), null)
+            }
             behavior.setting(
                 R.drawable.shield,
-                "Models & access",
-                BluControl.modelName ?: "Screen sharing and model settings",
-            ) {
-                startActivity(BluControl.options(this))
-            }
-            behavior.setting(R.drawable.phones, "Phone tools") {
-                startActivity(BluControl.tools(this))
-            }
+                "Review routine actions",
+                "Always review sensitive actions.",
+                "review",
+            )
+            return
         }
-        behavior.setting(R.drawable.paint, "Circle to Search") {
-            VisualSearch.open(sky, Shopping(visual = true), null)
-        }
-        val voice = section("VOICE & DEVICES")
-        voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
-        voice.setting(R.drawable.globe, "Shopping country", Regions.name(Regions.selected(sky))) {
-            chooseCountry()
-        }
-        voice.setting(R.drawable.phones, "Local devices", sky.connections) { showPage("devices") }
-        voice.setting(R.drawable.wave, "Test spoken replies") {
-            prepareSpeech()
-            spokenTurn = true
-            sky.generatedReply("I’m here. What would you like to do next?")
-        }
-        voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+        title("Android controls")
         val system = section("ANDROID")
         system.setting(R.drawable.shield, "Permissions", "Microphone, camera and screen access") {
             showPage("access")
@@ -2807,23 +2877,37 @@ class Main : ComponentActivity() {
             else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
         }
         if (Build.VERSION.SDK_INT >= 33)
-            system.setting(R.drawable.tile, "Add Quick Settings tile") {
+            system.setting(R.drawable.blu_tile, "Add Quick Settings tile") {
                 getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
                     ComponentName(this, VoiceTile::class.java),
                     "Freefall",
-                    Icon.createWithResource(this, R.drawable.mark),
+                    Icon.createWithResource(this, R.drawable.blu_tile),
                     mainExecutor,
                 ) { result ->
-                    if (result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED)
-                        Toast.makeText(this, "Tile added", Toast.LENGTH_SHORT).show()
+                    val info =
+                        when (result) {
+                            android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                "Tile added"
+                            android.app.StatusBarManager
+                                .TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                "Freefall is already in Quick Settings"
+                            else -> "You can add Freefall from Edit in Quick Settings"
+                        }
+                    Toast.makeText(this, info, Toast.LENGTH_SHORT).show()
                 }
             }
-        voiceLabel =
-            button("End session") {
-                if (sky.session != null) {
-                    sky.stopListening()
-                    showPage("home")
-                } else showPage("access")
+        else
+            system.setting(
+                R.drawable.blu_tile,
+                "Quick Settings tile",
+                "Open Quick Settings, tap Edit and add Freefall.",
+            ) {
+                Toast.makeText(
+                        this,
+                        "Drag Freefall into your Quick Settings tiles.",
+                        Toast.LENGTH_LONG,
+                    )
+                    .show()
             }
     }
 

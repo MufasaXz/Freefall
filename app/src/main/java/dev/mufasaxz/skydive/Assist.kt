@@ -28,6 +28,13 @@ class VoiceTile : android.service.quicksettings.TileService() {
     override fun onStartListening() {
         super.onStartListening()
         qsTile?.apply {
+            icon =
+                android.graphics.drawable.Icon.createWithResource(
+                    this@VoiceTile,
+                    R.drawable.blu_tile,
+                )
+            label = "Freefall"
+            contentDescription = "Talk to Blu"
             state =
                 if ((application as Sky).session?.ready == true)
                     android.service.quicksettings.Tile.STATE_ACTIVE
