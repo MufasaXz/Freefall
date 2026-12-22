@@ -358,6 +358,41 @@ class Screen : AccessibilityService() {
         )
     }
 
+    private var suggestion: AlertDialog? = null
+
+    /** A spoken yes is only valid for a highlighted match, never a Send or permission dialog. */
+    internal fun answerMatch(words: String): Boolean {
+        val d = suggestion ?: return false
+        if (!sky.unlocked || d !== dialog || !d.isShowing) return false
+        val button =
+            when (Commands.clean(words).trimEnd('.', '!')) {
+                "yes",
+                "yes that one",
+                "yes please",
+                "that's it",
+                "haan",
+                "हाँ" -> AlertDialog.BUTTON_POSITIVE
+                "no",
+                "nope",
+                "not that one",
+                "nahi",
+                "नहीं" -> AlertDialog.BUTTON_NEGATIVE
+                else -> return false
+            }
+        suggestion = null
+        d.getButton(button).performClick()
+        return true
+    }
+
+    internal fun matchPrompt() {
+        val d = dialog ?: return
+        suggestion = d
+        d.getButton(AlertDialog.BUTTON_POSITIVE).text = "Yes"
+        d.getButton(AlertDialog.BUTTON_NEGATIVE).text = "No"
+        d.window?.setGravity(Gravity.BOTTOM)
+        sky.session?.talk("Is this the one you mean?")
+    }
+
     fun dismiss() {
         dialog?.dismiss()
         dialog = null
@@ -389,6 +424,7 @@ class Screen : AccessibilityService() {
                 .create()
         dialog = popup
         popup.setOnDismissListener {
+            if (suggestion === popup) suggestion = null
             if (dialog === popup) dialog = null
             progress()
             if (!accepted) reject()

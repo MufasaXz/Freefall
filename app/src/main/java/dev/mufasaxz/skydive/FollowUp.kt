@@ -28,13 +28,13 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
                 """(?i)^(?:do|repeat|run) (?:it|that|this|the same|same|the same task|the same thing|that task|the last task)(?: again)? (?:on|using) (.{1,48})$"""
             )
         private const val noun =
-            """(?:msg|message|text|draft|post|letter|answer|reply|e-?mail|mail|price comparison|comparison|prices|price list|results|image|img|photo|picture|pic|drawing|sketch)"""
+            """(?:msg|message|mesage|mesaage|messsage|messge|text|draft|post|letter|answer|reply|e-?mail|mail|price comparison|comparison|prices|price list|results|image|img|photo|picture|pic|drawing|sketch)"""
         private val share =
             Regex(
                 """(?i)^(?:share|send|forward|post|mail|email) (it|(?:that|this|the|my|the last|your last)(?: $noun)?|price comparison) ((?:in|to|on|via|with|using|through) .+)$"""
             )
         private const val appName =
-            """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|wa|tele ?gram|tg|g ?mail|google mail|(?:google )?(?:messages?|messaging|sms|text messages?))"""
+            """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|whats|wa|tele ?gram|tg|g ?mail|google mail|(?:google )?(?:messages?|messaging|sms|text messages?))"""
         private val appFirst =
             Regex(
                 """(?i)^(?:on|using|through|via|in|to) (?:(?:my|the) )?($appName)(?: app)?(?: (?:on|in|to|with) (.+))?$"""
@@ -95,13 +95,14 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
                     else -> Apps.messenger(app) ?: return null
                 }
             val target =
-                raw.replaceFirst(
+                raw.trimEnd(',', ' ')
+                    .replaceFirst(
                         Regex(
                             """(?i)^(?:(?:this|the|my) )?(?:group|grp|channel|chat|person|user|username|contact|phone number|number)(?: named| called)? """
                         ),
                         "",
                     )
-                    .replace(Regex("""(?i) (?:group|grp|channel|chat)$"""), "")
+                    .replace(Regex("""(?i) (?:group|grp|channel|chat|contact)$"""), "")
                     .trim()
             return FollowUp(kind, pkg, target)
         }

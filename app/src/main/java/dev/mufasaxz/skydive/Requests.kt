@@ -19,6 +19,7 @@ object Apps {
             "yt" to "youtube",
             "youtub" to "youtube",
             "whatsup" to "whatsapp",
+            "whats" to "whatsapp",
             "whatsap" to "whatsapp",
             "whatapp" to "whatsapp",
             "wa" to "whatsapp",
@@ -180,7 +181,7 @@ sealed interface Request {
 
 object Requests {
     private const val chatApp =
-        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
+        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whats|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
     private const val join = """(?:and then|and|then)"""
     private const val yt = """(?:you ?tube|y ?t)"""
     private const val quick = """(?:via|using|through|with|by|on) quick ?share"""

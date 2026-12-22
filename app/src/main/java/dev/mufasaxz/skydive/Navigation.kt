@@ -207,15 +207,19 @@ class Page(val window: Int, val controls: List<Control>) {
                 "conversation_title",
                 "chat_name",
                 "contact_row_name",
+                "contactpicker_row_name_text",
+                "conversations_row_contact_name",
+                "chat_name_text",
+                "contact_name_text",
             )
         val matches =
             controls
                 .mapIndexedNotNull { index, c ->
                     if (
-                        c.top ||
+                        (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
                             c.editable ||
                             !c.clickable ||
-                            c.checked != null ||
+                            c.checked == true ||
                             c.id !in known && !c.structuredChat && !(searching && c.id.isBlank())
                     )
                         return@mapIndexedNotNull null
@@ -235,6 +239,10 @@ class Page(val window: Int, val controls: List<Control>) {
                                 typed.any(Char::isDigit) ||
                                 spoken.any(Char::isDigit) ||
                                 (Apps.similarity(typed, spoken) < 80 &&
+                                    !(Apps.key(typed).length >= 3 &&
+                                        Apps.key(typed) == Apps.key(spoken)) &&
+                                    !(typed.length >= 4 &&
+                                        spoken in setOf("$typed channel", "$typed group")) &&
                                     !(typed == "bhai" &&
                                         spoken in setOf("bhaiya", "bhaiyya", "bhaiya ji"))))
                     )
@@ -441,6 +449,26 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     private fun Node.editorValue(): String {
         if (isShowingHintText) return ""
         val raw = text?.toString().orEmpty()
+        // WhatsApp sometimes puts the search prompt in text without setting the hint flag.
+        // A zero-length cursor and a known search field distinguish it from a real query.
+        if (
+            pkg in setOf(Apps.WA, Apps.BUSINESS) &&
+                isEditable &&
+                textSelectionStart == 0 &&
+                textSelectionEnd == 0 &&
+                (viewIdResourceName.orEmpty().contains("search", true) ||
+                    isFocused && rect().centerY() <= screen.dp(140)) &&
+                Commands.clean(raw).trimEnd('…', '.') in
+                    setOf(
+                        "ask meta ai or search",
+                        "search or ask meta ai",
+                        "search contacts",
+                        "search name or number",
+                        "search",
+                    ) &&
+                (hintText.isNullOrEmpty() || raw.contentEquals(hintText))
+        )
+            return ""
         if (
             pkg != Apps.TG ||
                 !isEditable ||
@@ -453,7 +481,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             return raw
         val top = rect().centerY() <= screen.dp(120)
         return when (Commands.clean(raw).trimEnd('…', '.')) {
-            "search" -> if (top) "" else raw
+            "search",
+            "search chats",
+            "search messages" -> if (top) "" else raw
             "broadcast",
             "silent broadcast",
             "message" -> if (!top) "" else raw
@@ -588,18 +618,62 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             return next
         }
         var after = observe()
-        if (
-            text != null &&
-                !ok &&
-                after?.window == page.window &&
-                !entered(after) &&
-                node.refresh() &&
-                node.rect() == before &&
-                node.editorValue().isEmpty() &&
-                screen.retryKeyboard(node, text)
-        ) {
-            ok = true
-            after = observe()
+        // During a search transition the toolbar can be replaced after reporting
+        // a successful edit. Resolve the new empty field, never retry a Send tap.
+        if (text != null && after?.window == page.window && !entered(after)) {
+            val stable = after
+            val indexNow =
+                stable.unique { c ->
+                    c.editable &&
+                        c.value.isEmpty() &&
+                        c.id == old.id &&
+                        c.top == old.top &&
+                        c.composer == old.composer &&
+                        (c.search && old.search || c.hint == old.hint)
+                }
+            val field = indexNow?.let(nodes::get)
+            if (
+                field != null &&
+                    field.refresh() &&
+                    field.isEnabled &&
+                    field.isVisibleToUser &&
+                    !field.isPassword &&
+                    !secretInput(field.inputType) &&
+                    field.editorValue().isEmpty() &&
+                    (field == node && field.rect() == before ||
+                        old.search && field.isFocused && old.top)
+            ) {
+                if (!field.isFocused && field.actionList.any { it.id == Node.ACTION_FOCUS }) {
+                    field.performAction(Node.ACTION_FOCUS)
+                    screen.awaitUpdate(80)
+                }
+                if (
+                    field.refresh() &&
+                        field.isFocused &&
+                        field.editorValue().isEmpty() &&
+                        screen.root()?.windowId == page.window &&
+                        screen.retryKeyboard(field, text, old.search || old.composer)
+                ) {
+                    ok = true
+                    after = observe()
+                } else if (
+                    old.search &&
+                        field.refresh() &&
+                        field.isFocused &&
+                        field.windowId == page.window &&
+                        screen.root()?.windowId == page.window &&
+                        field.isEnabled &&
+                        field.isVisibleToUser &&
+                        field.isEditable &&
+                        !field.isPassword &&
+                        !secretInput(field.inputType) &&
+                        field.editorValue().isEmpty()
+                ) {
+                    // An idempotent replacement for a search query only.
+                    ok = field.setTextAction(text)
+                    after = observe()
+                }
+            }
         }
         val changed =
             after != null && (after.window != page.window || after.controls != page.controls)
@@ -726,7 +800,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         ?: p.uniqueRow { it.searchButton }
                         ?: -1
             }
-        if (!page.controls[i].editable) act(page, i, recover = true)
+        val initial = page.controls[i]
+        if (!initial.editable) act(page, i, recover = true)
+        else if (initial.value.isEmpty()) {
+            val editor = nodes[i]
+            if (
+                !editor.isFocused &&
+                    editor.actionList.any { it.id == Node.ACTION_FOCUS } &&
+                    editor.refresh() &&
+                    editor.editorValue().isEmpty() &&
+                    !editor.isPassword &&
+                    screen.root()?.windowId == page.window
+            ) {
+                screen.acted()
+                editor.performAction(Node.ACTION_FOCUS)
+                screen.awaitUpdate(70)
+            }
+        }
         val (input, field) =
             waitFor("I couldn’t find an editable search box.") { p ->
                 p.unique { it.search }
@@ -763,7 +853,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         for (attempt in 0..5) {
             // Remote channel results often arrive after the local results.
             repeat(if (attempt == 0) 13 else 3) {
-                delay(260)
+                if (attempt == 0 && it == 0) screen.awaitUpdate(45) else delay(210)
                 val page = snapshot() ?: return@repeat
                 if (page.window != w || page.queryField(query) == null) return@repeat
                 val matches =
@@ -776,7 +866,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
                 if (i != null) return page to i
                 // A local near match must not pre-empt a delayed exact server result.
-                if (!picker && (attempt > 0 || it == 12))
+                if (
+                    (attempt > 0 || it == 12) &&
+                        (!picker ||
+                            page.controls.none { c ->
+                                c.selected || c.checked == true || c.name == "send"
+                            })
+                )
                     page.suggestChat(query, true)?.let { choice ->
                         return page to choice.index
                     }
@@ -815,7 +911,29 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             throw Changed(manual)
         var i = VisibleFile.share(page, false)
         if (i == null) {
-            val item = page.uniqueRow { VisibleFile.matches(type, it) } ?: throw Changed(manual)
+            val choices =
+                page.controls.indices
+                    .filter { VisibleFile.matches(type, page.controls[it]) }
+                    .distinctBy { page.controls[it].row ?: it }
+            val item = choices.firstOrNull() ?: throw Changed(manual)
+            if (choices.size > 1) {
+                val candidate = page.controls[item]
+                val bounds = nodes[item].rect()
+                screen.glow(bounds, "This one?")
+                review(
+                    "Share this one?",
+                    "I found several items. Check the highlighted one.",
+                    match = true,
+                )
+                val fresh = snapshot() ?: throw Changed(manual)
+                if (
+                    fresh.window != page.window ||
+                        fresh.controls.getOrNull(item) != candidate ||
+                        nodes[item].rect() != bounds
+                )
+                    throw Changed(manual)
+                page = fresh
+            }
             val node = nodes[item]
             val row =
                 generateSequence(node) { it.parent }
@@ -955,7 +1073,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "Opening $person’s status."
     }
 
-    suspend fun selectRecipient(name: String, image: Boolean): String {
+    suspend fun selectRecipient(requested: String, image: Boolean): String {
+        var name = requested
         if (pkg !in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) throw Changed("Select a contact.")
         val picker = { page: Page ->
             page.controls.any {
@@ -974,12 +1093,37 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         ) || it.id in setOf("contact_picker_toolbar", "send_to_title"))
             }
         }
-        waitFor("Open the recipient picker in the sharing app.") { if (picker(it)) 0 else -1 }
+        val initial =
+            waitFor("Open the recipient picker in the sharing app.") { if (picker(it)) 0 else -1 }
+                .first
         sky.show("Selecting $name…")
-        val w = search(name, true)
-        delay(650)
-        val (page, i) = findRow(name, w, true)
-        act(page, i)
+        val direct =
+            initial.suggestChat(name, false)?.takeIf {
+                it.exact &&
+                    initial.controls.none { c ->
+                        c.checked == true || c.selected || c.name == "send"
+                    }
+            }
+        val (page, i) =
+            if (direct != null) initial to direct.index else findRow(name, search(name, true), true)
+        if (direct == null && page.recipientIndex(name) == null) {
+            val match =
+                page.suggestChat(name, true)?.takeIf { it.index == i && !it.exact }
+                    ?: throw Changed("Check the recipient.")
+            val area = nodes[i].rect()
+            screen.glow(area, match.title)
+            review("Did you mean ${match.title}?", "Check the highlighted recipient.", match = true)
+            val fresh = snapshot() ?: throw Changed("Picker closed.")
+            if (
+                fresh.window != page.window ||
+                    fresh.suggestChat(name, true) != match ||
+                    fresh.controls.any { it.checked == true || it.selected || it.name == "send" } ||
+                    nodes[i].rect() != area
+            )
+                throw Changed("The selection changed.")
+            name = match.title
+            act(fresh, i, recover = true)
+        } else act(page, i, recover = true)
         val (selected, _) =
             waitFor("Check the recipient in the app.") { p ->
                 if (
@@ -999,10 +1143,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         selected.mediaNext(name)?.let { act(selected, it) }
         val (preview, send) = waitFor(manual) { it.mediaSend(name) ?: -1 }
         val box = nodes[send].rect()
-        review(
-            "Send ${if(image) "photo" else "file"} to $name?",
-            "Check the attachment and recipient. This will tap Send once.",
-        )
+        if (reviews)
+            review(
+                "Send ${if(image) "photo" else "file"} to $name?",
+                "Check the attachment and recipient. This will tap Send once.",
+            )
         val fresh = snapshot() ?: throw Changed(manual)
         val j = fresh.mediaSend(name) ?: throw Changed(manual)
         if (
@@ -1054,7 +1199,19 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     suspend fun chat(chat: Request.Chat, current: Boolean = false): Pair<Int, String> {
         val query = chat.recipient
         var name = query
-        val start = snapshot()
+        val start =
+            if (current) snapshot()
+            else
+                waitFor("I couldn’t reach the conversation list.") { p ->
+                        if (
+                            p.inChat(query) ||
+                                p.controls.any { it.search || it.composer || it.searchButton } ||
+                                p.suggestChat(query, false) != null
+                        )
+                            0
+                        else -1
+                    }
+                    .first
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
@@ -1077,7 +1234,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     screen.glow(bounds, name)
                     review(
                         "Did you mean $name?",
-                        "I found a similar name for “$query”. Check the conversation before I open it.",
+                        "I found a similar name for “$query”. Is the highlighted conversation right?",
+                        match = true,
                     )
                 }
             }
@@ -1568,12 +1726,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         }
     }
 
-    private suspend fun review(title: String, body: String) {
+    private suspend fun review(title: String, body: String, match: Boolean = false) {
         sky.engine.task?.phase = TaskState.Phase.REVIEW
         val accepted =
             withTimeoutOrNull(26000L) {
                 val result = CompletableDeferred<Boolean>()
                 screen.confirm(title, body, { result.complete(true) }, { result.complete(false) })
+                if (match) screen.matchPrompt()
                 result.await()
             }
         if (accepted != true) {

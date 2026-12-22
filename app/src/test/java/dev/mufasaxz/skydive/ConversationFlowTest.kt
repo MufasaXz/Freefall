@@ -30,6 +30,8 @@ class ConversationFlowTest {
         review: Boolean = true,
         spoken: String? = null,
         expectDirect: Boolean = false,
+        previousReply: String? = null,
+        retry: Boolean = false,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -104,6 +106,12 @@ class ConversationFlowTest {
                         isEditable = true
                         hintText = "Ask Meta AI or Search"
                     }
+            var attempts = 0
+            if (retry) {
+                search.text = "Ask Meta AI or Search"
+                search.isFocused = true
+                search.setTextSelection(0, 0)
+            }
             if (searchFirst) {
                 shadowOf(search).setOnPerformActionListener { action, args ->
                     if (action == Node.ACTION_SET_TEXT) {
@@ -112,6 +120,7 @@ class ConversationFlowTest {
                                 .getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
                                 .toString()
                         assertEquals(name.lowercase(), typed.lowercase())
+                        if (retry && attempts++ == 0) return@setOnPerformActionListener true
                         fun results() {
                             page(
                                 if (telegramWidgets) telegramEdit(typed, "Search", 25)
@@ -153,6 +162,7 @@ class ConversationFlowTest {
                         thread()
                     },
                 )
+            if (previousReply != null) sky.recent.text(previousReply)
             sky.engine.run(request, voiceFirst = spoken)
             clock.idleFor(Duration.ofSeconds(8))
             if (near) {
@@ -173,6 +183,7 @@ class ConversationFlowTest {
             assertEquals(
                 sky.status,
                 if (readOnly) ""
+                else if (previousReply != null) previousReply
                 else if (searchFirst) "hey" else if (spoken != null) "Hello" else "hello",
                 draft,
             )
@@ -195,6 +206,34 @@ class ConversationFlowTest {
             host.destroy()
         }
     }
+
+    @Test
+    fun whatsappRecoversFromAnUnchangedFocusedSearchFieldAndSharesTheLastReply() =
+        conversation(
+            Apps.WA,
+            "send this mesaage to bhaiya on whats",
+            "Bhaiya",
+            false,
+            searchFirst = true,
+            previousReply = "Some highly competitive exams include the Gaokao and JEE Advanced.",
+            review = false,
+            expectDirect = true,
+            retry = true,
+        )
+
+    @Test
+    fun sharesPreviousReplyInAChannel() =
+        conversation(
+            Apps.TG,
+            "send this message on Repo channel on Telegram",
+            "Repo",
+            false,
+            searchFirst = true,
+            telegramWidgets = true,
+            previousReply = "Here are some exams.",
+            review = false,
+            expectDirect = true,
+        )
 
     @Test
     fun matchingWhatsAppTitleIsCheckedBeforeDrafting() =
