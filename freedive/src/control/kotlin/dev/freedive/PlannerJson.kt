@@ -372,6 +372,7 @@ internal fun parsePlannerReply(
 }
 
 internal fun parseModelIds(bytes: ByteArray, provider: ModelProvider): List<String> {
+    if (provider.router) return AgentRouterSetup.freeModels(bytes)
     val ids = sortedSetOf<String>()
     strictReader(bytes.decodeToString(throwOnInvalidSequence = true)).use { reader ->
         reader.fields { name ->

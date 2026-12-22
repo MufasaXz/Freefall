@@ -366,6 +366,7 @@ class ModelSettings : Activity() {
             }
 
             val custom = provider == ModelProvider.CUSTOM
+            var freeIds = emptySet<String>()
             val url = field(R.string.model_url_hint, R.id.model_url).apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 setText(previous?.config?.baseUrl ?: provider.url)
@@ -445,6 +446,7 @@ class ModelSettings : Activity() {
                             if (lookup !== client) return@runOnUiThread
                             lookup = null
                             setText(R.string.model_list)
+                            if (provider.router) freeIds = catalog.models.map { it.id }.toSet()
                             if (catalog.models.isEmpty()) {
                                 val field = if (catalog.error == PlannerError.KEY && key.isAttachedToWindow) key else name
                                 field.error = getString(catalog.error?.messageId() ?: R.string.model_list_failed)
@@ -468,7 +470,7 @@ class ModelSettings : Activity() {
                 key.text.clear()
                 resetModelOptions()
             }
-            key.onEdit { cancelLookup() }
+            key.onEdit { freeIds = emptySet(); cancelLookup() }
             name.onEdit {
                 resetModelOptions()
                 updateLiveHint()
@@ -482,7 +484,10 @@ class ModelSettings : Activity() {
                     val config = configuration()
                     if (!validServer(config)) return@setOnClickListener
                     val rates = rates()
-                    if (!provider.acceptsPlanner(config.model)) {
+                    if (provider.router && config.model !in freeIds) {
+                        name.error = getString(R.string.router_pick_free)
+                        name.requestFocus()
+                    } else if (!provider.acceptsPlanner(config.model)) {
                         name.error = getString(R.string.live_planner_hint)
                         name.requestFocus()
                     } else if (!config.isValid || name.text.hasAmbiguousFormatting()) {
@@ -495,7 +500,7 @@ class ModelSettings : Activity() {
                     } else if (!blank() && rates == null) {
                         note.setText(R.string.model_bad_rates)
                     } else {
-                        ModelSession.current = ModelSession(config, rates)
+                        ModelSession.current = ModelSession(config, rates).apply { homeRequests = provider.router }
                         key.text.clear()
                         finish()
                     }

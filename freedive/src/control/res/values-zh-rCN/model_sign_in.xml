@@ -24,5 +24,5 @@
     <string name="openrouter_usage">使用你的 OpenRouter 额度。请在 OpenRouter 管理密钥和支出限额。</string>
     <string name="openrouter_signed_out">已从 Freefall 移除密钥。你可以在 OpenRouter 设置中撤销该密钥。</string>
     <string name="sign_in_plan">使用你的 ChatGPT 套餐</string>
-    <string name="sign_in_credits">使用账户余额，密钥默认有效一小时</string>
+    <string name="sign_in_credits">仅使用免费模型，密钥默认永不过期</string>
 </resources>

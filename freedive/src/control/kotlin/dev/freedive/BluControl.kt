@@ -38,9 +38,10 @@ object BluControl {
     fun options(context: Context) = Intent(context, PipSettings::class.java)
     val modelName get() = ModelSession.tasks?.config?.model
     val keyModelName get() = ModelSession.current?.config?.model
-    val accountName get() = when (ModelSession.current?.takeIf { it.homeRequests || it.config.account != null }?.config?.provider) {
+    val accountName get() = when (ModelSession.current?.takeIf { it.homeRequests || it.config.account != null || it.config.provider.router && it.config.isValid }?.config?.provider) {
         ModelProvider.CHATGPT -> "ChatGPT"
         ModelProvider.AGENTROUTER -> "AgentRouter"
+        ModelProvider.OPENROUTER -> "OpenRouter"
         ModelProvider.GEMINI -> "Gemini"
         ModelProvider.OPENAI -> "OpenAI"
         else -> null

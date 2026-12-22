@@ -2909,7 +2909,7 @@ class Main : ComponentActivity() {
             return
         }
         val useNetwork =
-            BluControl.accountName in setOf("AgentRouter", "ChatGPT") &&
+            BluControl.accountName in setOf("AgentRouter", "OpenRouter", "ChatGPT") &&
                 prefs.getBoolean("androidSpeech", true)
         if (!useNetwork && sky.session?.ready == true) {
             endSpeech()
@@ -2970,6 +2970,7 @@ class Main : ComponentActivity() {
     private fun connectedTo(item: ProviderChoice) =
         when (item) {
             ProviderChoice.MUSE -> sky.muse.paired
+            ProviderChoice.ROUTER -> BluControl.accountName in setOf("AgentRouter", "OpenRouter")
             ProviderChoice.CHATGPT -> BluControl.accountName in listOf("OpenAI", "ChatGPT")
             else -> BluControl.accountName == item.title
         }
@@ -3045,7 +3046,8 @@ class Main : ComponentActivity() {
         }
         fun update() {
             val linked = connectedTo(selectedCard)
-            action.text = (if (linked) "Manage " else "Connect ") + selectedCard.title
+            val routerName = if (linked && selectedCard == ProviderChoice.ROUTER) BluControl.accountName else null
+            action.text = (if (linked) "Manage " else "Connect ") + (routerName ?: selectedCard.title)
             description.text =
                 when (selectedCard) {
                     ProviderChoice.MUSE ->
@@ -3053,7 +3055,8 @@ class Main : ComponentActivity() {
                     ProviderChoice.GEMINI ->
                         "Talk to Blu, ask about a photo or compare prices with Google."
                     ProviderChoice.ROUTER ->
-                        "Blu picks an available chat model. Your phone handles speech."
+                        if (linked) "Connected to $routerName · ${BluControl.keyModelName}"
+                        else "Free chat models only. Your phone handles speech."
                     ProviderChoice.CHATGPT ->
                         if (aiAvailable)
                             "Sign in to ChatGPT or use an OpenAI key for speech and photos."
@@ -3085,22 +3088,22 @@ class Main : ComponentActivity() {
         nav("Providers") { showPage("providers") }
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(option.icon(this), dp(40), dp(40))
-        row.addView(label(option.title, 28, fg, true).apply { setPadding(dp(14), 0, 0, 0) })
+        row.addView(label(option.displayName, 28, fg, true).apply { setPadding(dp(14), 0, 0, 0) })
         add(row, gap = 20)
     }
 
     private fun routerSetup() {
         providerHeader(ProviderChoice.ROUTER)
         if (connectedTo(ProviderChoice.ROUTER)) {
-            text("${BluControl.keyModelName}  ·  This session")
-            button("Disconnect AgentRouter") {
+            text("Connected · ${BluControl.accountName} · ${BluControl.keyModelName}")
+            button("Disconnect ${BluControl.accountName}") {
                 BluControl.forgetProvider()
                 showPage("providers")
             }
             return
         }
         text(
-            "Connect a key from agentrouter.org. Requests go to AgentRouter and its selected model. API charges may apply.",
+            "Create a key named Freefall and choose No expiration. Blu only uses models listed as free.",
             15,
         )
         button("Open AgentRouter") {
@@ -4040,7 +4043,7 @@ class Main : ComponentActivity() {
             val behavior = section("SPEECH")
             val voice = behavior
             voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
-            if (BluControl.accountName in setOf("AgentRouter", "ChatGPT"))
+            if (BluControl.accountName in setOf("AgentRouter", "OpenRouter", "ChatGPT"))
                 voice.setting(
                     R.drawable.wave,
                     "Online English speech",
