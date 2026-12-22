@@ -77,6 +77,7 @@ internal class PairedFiles(
                 Transfer(UUID.randomUUID().toString()).also { outbound[link] = it }
             }
         var verified = 0
+        sky.fileMotion(ActivityArt.SEND, targets.size)
         val results = mutableListOf<String>()
         val group =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -143,6 +144,8 @@ internal class PairedFiles(
                 targets[n]?.let { l -> if (outbound[l] === t) outbound.remove(l) }
             }
             complete()
+            if (sky.fileArt == ActivityArt.SEND)
+                sky.fileMotion(ActivityArt.SEND, targets.size, 1600)
             finished(it == null && verified == targets.size)
         }
         group.start()
@@ -256,6 +259,7 @@ internal class PairedFiles(
             send(link, frame("reject", id))
             return
         }
+        val copies = packet.optInt("copies", 1).coerceIn(1, 2)
         val transfer = Transfer(id)
         inbound[link] = transfer
         transfer.job =
@@ -278,6 +282,7 @@ internal class PairedFiles(
                         if (reviewing === link) reviewing = null
                     }
                     check(live(link))
+                    sky.fileMotion(ActivityArt.RECEIVE, copies)
                     val saved = save(transfer, link, file, length)
                     if (expected) mesh.history.received(link, capture, saved)
                     send(link, frame("saved", id))
@@ -285,6 +290,8 @@ internal class PairedFiles(
                 } catch (_: Exception) {
                     runCatching { send(link, frame("reject", id)) }
                 } finally {
+                    if (sky.fileArt == ActivityArt.RECEIVE)
+                        sky.fileMotion(ActivityArt.RECEIVE, copies, 1900)
                     if (inbound[link] === transfer) inbound.remove(link)
                     if (reviewing === link) {
                         reviewing = null

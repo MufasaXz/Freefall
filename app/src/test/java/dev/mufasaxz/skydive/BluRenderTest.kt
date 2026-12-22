@@ -38,6 +38,20 @@ class BluRenderTest {
     }
 
     @Test
+    fun workScenesRenderAtPhoneAndTabletSizes() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        for (mode in ActivityArt.entries) {
+            val hero =
+                BluIntro(context, false).apply {
+                    work(mode, 2, 67)
+                    timeline = { 1.9f }
+                }
+            hero.layout(0, 0, 680, 422)
+            render("scene-${mode.name}", 680, 422) { hero.draw(it) }
+        }
+    }
+
+    @Test
     fun adaptiveIconMasksKeepFaceAndHeartVisible() {
         val icon = context.getDrawable(R.drawable.icon) as AdaptiveIconDrawable
         val masks =

@@ -1027,7 +1027,8 @@ class Main : ComponentActivity() {
                 }
                 .apply {
                     orientation = LinearLayout.VERTICAL
-                    val margin = maxOf(dp(23), (resources.displayMetrics.widthPixels - dp(570)) / 2)
+                    val span = resources.configuration.screenWidthDp
+                    val margin = maxOf(dp(18), (dp(span) - dp(if (span >= 700) 690 else 558)) / 2)
                     setPadding(margin, dp(12), margin, dp(18))
                 }
         scroll.addView(content)
@@ -1212,6 +1213,20 @@ class Main : ComponentActivity() {
         connectShortcut?.visibility =
             if (chatting || sky.muse.preferred || BluControl.modelName != null) View.GONE
             else View.VISIBLE
+        val progress = sky.dependencyProgress
+        val painting = sky.engine.sketching || sky.status == "Drawing…"
+        val scene =
+            when {
+                sky.fileArt != null -> sky.fileArt
+                progress != null -> ActivityArt.DOWNLOAD
+                painting -> ActivityArt.PAINT
+                else -> null
+            }
+        if (page == "home") art?.work(scene, sky.fileCopies, progress ?: -1)
+        transferArt?.apply {
+            visibility = if (sky.fileArt != null) View.VISIBLE else View.GONE
+            work(sky.fileArt, sky.fileCopies)
+        }
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
@@ -1236,7 +1251,10 @@ class Main : ComponentActivity() {
                 if (BluControl.floating) "On  ·  Tap to hide Blu" else "Show Blu over other apps"
         val prompt =
             when {
-                sky.engine.sketching || sky.status == "Drawing…" -> "Drawing…"
+                progress != null -> if (progress == 100) "Ready!" else "Getting ready…"
+                painting -> "Painting…"
+                sky.fileArt == ActivityArt.RECEIVE -> "Receiving"
+                sky.fileArt == ActivityArt.SEND -> "Sharing"
                 thinking -> "Thinking…"
                 sky.transfer != null -> "On ${sky.transfer?.name}"
                 acting -> "Working…"
@@ -1338,6 +1356,7 @@ class Main : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
+        transferArt = null
         connectShortcut = null
         modeLabel = null
         example = null
@@ -1966,7 +1985,7 @@ class Main : ComponentActivity() {
     private var studyJob: kotlinx.coroutines.Job? = null
     private var studyStatus: TextView? = null
     private var waitingForDrawing = false
-    private var studyBloom: ImageBloom? = null
+    private var studyBloom: View? = null
 
     private fun cancelStudy() {
         studying?.cancel()
@@ -2049,8 +2068,10 @@ class Main : ComponentActivity() {
         studyBloom = null
         studyStatus = null
         if (data == null) {
-            studyStatus = text(if (waitingForDrawing) "Drawing…" else "Working it out…")
-            val bloom = ImageBloom(this).apply { working = true }
+            studyStatus = text(if (waitingForDrawing) "Painting…" else "Working it out…")
+            val bloom =
+                if (waitingForDrawing) BluIntro(this, false).apply { work(ActivityArt.PAINT) }
+                else ImageBloom(this).apply { working = true }
             studyBloom = bloom
             add(bloom, 280)
             return
@@ -3239,7 +3260,9 @@ class Main : ComponentActivity() {
             HomePrompt(this).apply {
                 typeface = font
                 fontVariationSettings = "'opsz' 36, 'wght' 560"
-                textSize = 38f
+                if (resources.configuration.screenWidthDp >= 600)
+                    gravity = Gravity.CENTER_HORIZONTAL
+                textSize = if (resources.configuration.screenHeightDp < 560) 29f else 38f
                 letterSpacing = -.048f
                 setLineSpacing(0f, .94f)
                 includeFontPadding = false
@@ -3249,6 +3272,8 @@ class Main : ComponentActivity() {
             }
         status =
             text("", 16, muted, 12).apply {
+                if (resources.configuration.screenWidthDp >= 600)
+                    gravity = Gravity.CENTER_HORIZONTAL
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -3858,11 +3883,18 @@ class Main : ComponentActivity() {
     private var nearbyTab = false
     private var pairingError = ""
 
+    private var transferArt: BluIntro? = null
+
     private fun devices() {
         val mesh = sky.session?.mesh
         val peers = mesh?.peers.orEmpty()
         nav("Home") { showPage("home") }
         title("Phones")
+        transferArt =
+            BluIntro(this, false).apply {
+                visibility = View.GONE
+                add(this, 158, 0)
+            }
         text("This phone  ·  ${sky.name}", 16, accent, 5, true)
         for ((name, link) in peers) {
             val current = mesh ?: continue
@@ -4153,7 +4185,15 @@ class Main : ComponentActivity() {
         val scanning = mesh?.mode == Mesh.Mode.DISCOVERING
         val visible = mesh?.mode == Mesh.Mode.ADVERTISING
         val found = mesh?.found.orEmpty()
-        add(NearbyRadar(this, scanning || visible, found.keys.toList()), 218, 14)
+        if (visible || found.isNotEmpty())
+            add(
+                BluIntro(this, false).apply {
+                    work(if (visible) ActivityArt.VISIBLE else ActivityArt.FOUND)
+                },
+                184,
+                14,
+            )
+        else add(NearbyRadar(this, scanning, found.keys.toList()), 218, 14)
         center(
             when {
                 mesh?.connecting == true -> "Pairing"

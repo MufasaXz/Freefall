@@ -206,6 +206,22 @@ class Sky : Application() {
     internal var transfer: PhoneUpdate? = null
         private set
 
+    internal var dependencyProgress: Int? = null
+    internal var fileArt: ActivityArt? = null
+    internal var fileCopies = 1
+    private var fileStage = 0L
+
+    internal fun fileMotion(scene: ActivityArt?, copies: Int = 1, hold: Long = 0) {
+        val token = ++fileStage
+        fileArt = scene
+        fileCopies = copies.coerceIn(1, 2)
+        update()
+        if (hold > 0)
+            android.os
+                .Handler(mainLooper)
+                .postDelayed({ if (fileStage == token) fileMotion(null) }, hold)
+    }
+
     internal val phoneSignal
         get() = transfer?.signal
 
@@ -474,9 +490,30 @@ class Session : Service() {
                     val dir = packs.wakeDirectory(indian)
                     try {
                         packs.ensure(indian, speaker = !replies.hasSystemVoice()) { label ->
-                            withContext(Dispatchers.Main) { sky.show(label) }
+                            withContext(Dispatchers.Main) {
+                                val value =
+                                    label.substringAfterLast(" ").removeSuffix("%").toIntOrNull()
+                                sky.dependencyProgress = value ?: sky.dependencyProgress ?: -1
+                                sky.show(label)
+                                if (value == 100)
+                                    android.os
+                                        .Handler(mainLooper)
+                                        .postDelayed(
+                                            {
+                                                if (sky.dependencyProgress == 100) {
+                                                    sky.dependencyProgress = null
+                                                    sky.update()
+                                                }
+                                            },
+                                            1050,
+                                        )
+                            }
                         }
                     } catch (e: Exception) {
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            sky.dependencyProgress = null
+                            sky.update()
+                        }
                         currentCoroutineContext().ensureActive()
                         withContext(Dispatchers.Main) {
                             sky.show(

@@ -17,13 +17,13 @@ enum class Palette(
 ) {
     DAY(
         false,
-        0xfff8f7fc,
+        0xfff5f6fc,
         0xffffffff,
         0xff19162b,
-        0xff605c72,
-        0xff5b419a,
+        0xff57566d,
+        0xff5639a7,
         0xffffffff,
-        0xffe8e2fb,
+        0xffe6e4fb,
         0xff6338c3,
         0xff9948a4,
     ),
