@@ -10,13 +10,13 @@ class VoicePacksTest {
     @Test
     fun singleDependencyProgressAcrossFilesAndRetries() {
         val progress = VoicePacks.Progress(1000L)
-        assertEquals("Downloading dependencies · 0%", progress.update(0))
-        assertEquals("Downloading dependencies · 25%", progress.update(255))
+        assertEquals(DownloadStep(0), progress.update(0))
+        assertEquals(DownloadStep(25), progress.update(255))
         assertNull(progress.update(259))
-        assertEquals("Downloading dependencies · 64%", progress.update(640))
-        assertEquals("Connection interrupted · Retrying…", progress.retry())
-        assertEquals("Downloading dependencies · 64%", progress.update(640))
-        assertEquals("Downloading dependencies · 99%", progress.update(1000))
+        assertEquals(DownloadStep(64), progress.update(640))
+        assertEquals(DownloadStep(64, "Connection interrupted · Retrying…"), progress.retry())
+        assertEquals(DownloadStep(64), progress.update(640))
+        assertEquals(DownloadStep(99), progress.update(1000))
     }
 
     @Test
@@ -46,7 +46,23 @@ class VoicePacksTest {
                     VoicePacks.Pack.entries.zip(
                         listOf("voice.zip", "commands.bin", "voice.tar.bz2", "india.zip")
                     )) {
-                    packs.install(p, File(source, name).copyTo(File(dir, name)))
+                    File(source, name).copyTo(File(dir, "${p.name}.partial"))
+                }
+                for (indian in listOf(true, false)) {
+                    val steps = mutableListOf<DownloadStep>()
+                    packs.ensure(indian) { step ->
+                        if (step.ready) {
+                            val wake = if (indian) VoicePacks.Pack.INDIA else VoicePacks.Pack.WAKE
+                            assertTrue(packs.installed(wake))
+                            assertTrue(packs.installed(VoicePacks.Pack.COMMANDS))
+                            assertTrue(packs.installed(VoicePacks.Pack.SPEAKER))
+                        }
+                        steps += step
+                    }
+                    assertEquals(
+                        listOf(DownloadStep(0), DownloadStep.finishing(), DownloadStep.complete()),
+                        steps,
+                    )
                 }
             } else {
                 packs.ensure(indian = true) { println(it) }

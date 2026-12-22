@@ -41,12 +41,17 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private var copies = 1
     private var percent = -1
     private var sceneAt = 0f
+    private var completedAt = 0f
 
     internal fun work(next: ActivityArt?, count: Int = 1, progress: Int = -1) {
         if (next != activity) {
             sceneAt = if (start < 0) 0f else elapsed()
             if (next != null) endPlay()
+            isClickable = next == null
+            if (next == null) contentDescription = "Tap Blu for another move"
         }
+        if (next == ActivityArt.DOWNLOAD && progress == 100 && (activity != next || percent != 100))
+            completedAt = if (start < 0) 0f else elapsed()
         activity = next
         copies = count.coerceIn(1, 2)
         percent = progress.coerceIn(-1, 100)
@@ -379,7 +384,16 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             canvas.save()
             canvas.translate(0f, height * .045f * (1 - appear))
             canvas.scale(.94f + .06f * appear, .94f + .06f * appear, width * .5f, height * .5f)
-            scene.draw(canvas, act, running, width, height, copies, percent)
+            scene.draw(
+                canvas,
+                act,
+                running,
+                width,
+                height,
+                copies,
+                percent,
+                if (animate) max(0f, age - completedAt) else 1.3f,
+            )
             canvas.restore()
             return
         }

@@ -71,26 +71,26 @@ class VoicePacks(private val home: File) {
 
     /** One percentage for the remaining set, including bytes from resumable transfers. */
     internal class Progress(private val total: Long) {
-        private var previous = -1L
+        private var previous = -1
 
-        fun update(bytes: Long): String? {
-            // Verification and installation follow the final byte.
-            val percent = (bytes * 100 / total).coerceIn(0L, 99L)
-            if (percent <= previous) return null
-            previous = percent
-            return "Downloading dependencies · $percent%"
+        fun update(bytes: Long): DownloadStep? {
+            val step = DownloadStep.bytes(bytes, total)
+            if (step.percent <= previous) return null
+            previous = step.percent
+            return step
         }
 
-        fun retry(): String {
-            previous = -1L
-            return "Connection interrupted · Retrying…"
+        fun retry(): DownloadStep {
+            val step = DownloadStep(previous, "Connection interrupted · Retrying…")
+            previous = -1
+            return step
         }
     }
 
-    suspend fun ensure(
+    internal suspend fun ensure(
         indian: Boolean = false,
         speaker: Boolean = true,
-        report: suspend (String) -> Unit,
+        report: suspend (DownloadStep) -> Unit,
     ) =
         lock.withLock {
             val wake = if (indian) Pack.INDIA else Pack.WAKE
@@ -99,7 +99,7 @@ class VoicePacks(private val home: File) {
                     .filterNot(::installed)
             if (pending.isEmpty()) return@withLock
             val progress = Progress(pending.sumOf { it.size })
-            report("Downloading dependencies · 0%")
+            progress.update(0)?.let { report(it) }
             var completed = 0L
             for (p in pending) {
                 val partial = File(home, p.name + ".partial")
@@ -113,7 +113,7 @@ class VoicePacks(private val home: File) {
                                 progress.update(completed + bytes)?.let { report(it) }
                             }
                         }
-                        if (p == pending.last()) report("Finishing setup…")
+                        if (p == pending.last()) report(DownloadStep.finishing())
                         install(p, partial)
                         check(installed(p))
                         completed += p.size
@@ -127,7 +127,7 @@ class VoicePacks(private val home: File) {
                     }
                 }
             }
-            report("Dependencies ready · 100%")
+            report(DownloadStep.complete())
         }
 
     private suspend fun download(p: Pack, file: File, report: suspend (Long) -> Unit) {

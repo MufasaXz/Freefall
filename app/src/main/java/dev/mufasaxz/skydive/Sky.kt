@@ -206,7 +206,7 @@ class Sky : Application() {
     internal var transfer: PhoneUpdate? = null
         private set
 
-    internal var dependencyProgress: Int? = null
+    internal val downloads = SetupDownloads(::update)
     internal var fileArt: ActivityArt? = null
     internal var fileCopies = 1
     private var fileStage = 0L
@@ -489,30 +489,16 @@ class Session : Service() {
                     val packs = VoicePacks(filesDir)
                     val dir = packs.wakeDirectory(indian)
                     try {
-                        packs.ensure(indian, speaker = !replies.hasSystemVoice()) { label ->
+                        packs.ensure(indian, speaker = !replies.hasSystemVoice()) { step ->
                             withContext(Dispatchers.Main) {
-                                val value =
-                                    label.substringAfterLast(" ").removeSuffix("%").toIntOrNull()
-                                sky.dependencyProgress = value ?: sky.dependencyProgress ?: -1
-                                sky.show(label)
-                                if (value == 100)
-                                    android.os
-                                        .Handler(mainLooper)
-                                        .postDelayed(
-                                            {
-                                                if (sky.dependencyProgress == 100) {
-                                                    sky.dependencyProgress = null
-                                                    sky.update()
-                                                }
-                                            },
-                                            1050,
-                                        )
+                                if (sky.session === this@Session)
+                                    sky.downloads.report(SetupDownloads.Source.VOICE, step)
                             }
                         }
                     } catch (e: Exception) {
                         withContext(NonCancellable + Dispatchers.Main) {
-                            sky.dependencyProgress = null
-                            sky.update()
+                            if (sky.session === this@Session)
+                                sky.downloads.report(SetupDownloads.Source.VOICE, null)
                         }
                         currentCoroutineContext().ensureActive()
                         withContext(Dispatchers.Main) {
@@ -922,7 +908,10 @@ class Session : Service() {
         pause()
         unregisterReceiver(lock)
         replies.shutdown()
-        if (sky.session === this) sky.session = null
+        if (sky.session === this) {
+            sky.downloads.report(SetupDownloads.Source.VOICE, null)
+            sky.session = null
+        }
         if (sky.ui == null) sky.muse.stopWhenIdle()
         mesh.close()
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")

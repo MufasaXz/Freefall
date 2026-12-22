@@ -66,7 +66,16 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         }
     }
 
-    fun draw(c: Canvas, art: ActivityArt, t: Float, w: Int, h: Int, copies: Int, percent: Int) {
+    fun draw(
+        c: Canvas,
+        art: ActivityArt,
+        t: Float,
+        w: Int,
+        h: Int,
+        copies: Int,
+        percent: Int,
+        sinceReady: Float,
+    ) {
         val scale = min(w / 280f, h / 174f)
         if (scale <= 0f) return
         c.save()
@@ -80,7 +89,7 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
             ActivityArt.SEND,
             ActivityArt.RECEIVE,
             ActivityArt.PAIR -> transfer(c, t, art, copies)
-            ActivityArt.DOWNLOAD -> download(c, t, percent)
+            ActivityArt.DOWNLOAD -> download(c, t, percent, sinceReady)
             ActivityArt.VISIBLE,
             ActivityArt.FOUND -> nearby(c, t, art == ActivityArt.FOUND)
         }
@@ -235,14 +244,14 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         }
     }
 
-    private fun download(c: Canvas, t: Float, percent: Int) {
+    private fun download(c: Canvas, t: Float, percent: Int, sinceReady: Float) {
         pose(blu, t)
         blu.pose.apply {
             leftY = 110 + 9 * sin(t * 3)
             rightY = 110 - 9 * sin(t * 3)
         }
-        blu.draw(c, 0f, -11f, 130f)
         val complete = percent == 100
+        if (complete) blu.pose.play(dev.freedive.BluPose.Move.CHEER, sinceReady * 1.35f, .65f)
         tint(accent, .16f)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 4.3f
@@ -256,9 +265,25 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
             false,
             p,
         )
+        blu.draw(c, 0f, -11f, 130f)
+        if (complete) {
+            val f = ((sinceReady - .12f) / .94f).coerceIn(0f, 1f)
+            val rise = 1f - (1 - f) * (1 - f)
+            for (i in 0..7) {
+                val side = if (i % 2 == 0) -1f else 1f
+                val index = (i / 2).toFloat()
+                val x = side * (64f + (17f + 11 * index) * rise)
+                val y = -12f - (76f - 22 * index) * rise + 38 * f * f
+                val r = (if (i % 3 == 1) 5f else 3.4f) * sin(PI.toFloat() * f)
+                tint(if (i % 3 == 1) gold else if (i % 2 == 0) lavender else mint)
+                c.drawOval(x - r, y - r * .29f, x + r, y + r * .29f, p)
+                c.drawOval(x - r * .29f, y - r, x + r * .29f, y + r, p)
+            }
+        }
         for (i in 0..5) {
             val u = (t * .82f + i / 6f) % 1f
-            tint(if (i % 2 == 0) lavender else mint, sin(u * PI.toFloat()))
+            val opacity = if (complete) 1f - Arrival.ease(sinceReady / .34f) else 1f
+            tint(if (i % 2 == 0) lavender else mint, sin(u * PI.toFloat()) * opacity)
             c.drawCircle(
                 (if (i % 2 == 0) -1 else 1) * (90f + 4 * sin(i + t * 3)),
                 50 - u * 103f,
