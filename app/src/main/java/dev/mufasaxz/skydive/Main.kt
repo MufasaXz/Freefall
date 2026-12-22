@@ -3734,6 +3734,8 @@ class Main : ComponentActivity() {
                         else if (quick) "Turn off quick commands" else "Allow quick commands",
                         "Disconnect",
                         "Rename on this phone",
+                        if (current.files.auto(link)) "Ask before saving files"
+                        else "Receive files automatically",
                     )
                 AlertDialog.Builder(this)
                     .setTitle(name)
@@ -3785,6 +3787,32 @@ class Main : ComponentActivity() {
                                     )
                             }
                             2 -> current.disconnect(name)
+                            4 ->
+                                when {
+                                    current.files.auto(link) -> {
+                                        current.files.allow(link, false)
+                                        sky.show("I’ll ask before saving files from $name.")
+                                    }
+                                    sky.reviews ->
+                                        sky.show(
+                                            "Review routine actions is on. I’ll ask before saving files."
+                                        )
+                                    else ->
+                                        confirm(
+                                            "Receive files from $name?",
+                                            "Save files to Downloads / Freefall until this phone locks or disconnects.",
+                                        ) {
+                                            if (
+                                                current.grantVersion == version &&
+                                                    current.peers[name] === link
+                                            ) {
+                                                current.files.allow(link, true)
+                                                sky.show(
+                                                    "Files from $name will save automatically."
+                                                )
+                                            }
+                                        }
+                                }
                             3 -> {
                                 val field =
                                     EditText(this).apply {
