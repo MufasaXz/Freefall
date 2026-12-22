@@ -60,7 +60,6 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val transport: String,
         val send: (String) -> Unit,
         val stop: () -> Unit,
-        val laptop: Boolean = false,
     )
 
     val peers = linkedMapOf<String, Link>()
@@ -289,7 +288,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                         network?.bindSocket(socket)
                         socket.connect(InetSocketAddress(ip, data.port), 2400)
                         reached = true
-                        connect(socket, data.key, version, chosen, data.laptop)
+                        connect(socket, data.key, version, chosen)
                     }
                 }
                 if (connected.isSuccess) return@launch
@@ -310,13 +309,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         )
     }
 
-    private suspend fun connect(
-        client: SSLSocket,
-        key: String?,
-        version: Int,
-        localName: String,
-        laptop: Boolean = false,
-    ) =
+    private suspend fun connect(client: SSLSocket, key: String?, version: Int, localName: String) =
         client.use { socket ->
             socket.soTimeout = 8000
             socket.startHandshake()
@@ -329,22 +322,17 @@ class Mesh(private val session: Session, private val sky: Sky) {
             }
             val challenge = if (key == null) input.readUTF() else null
             val peer = Commands.device(input.readUTF())
-            if (laptop) require(key != null && peer == "Laptop")
             val id = token()
             val queue = Channel<String>(600)
             val link =
                 Link(
                     id,
                     "Wi-Fi",
-                    {
-                        check(!laptop || JSONObject(it).optString("type") == "tabs")
-                        check(queue.trySend(it).isSuccess)
-                    },
+                    { check(queue.trySend(it).isSuccess) },
                     {
                         queue.close()
                         socket.close()
                     },
-                    laptop,
                 )
             withContext(Dispatchers.Main) {
                 require(sky.unlocked && current(version))
@@ -624,18 +612,6 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
     }
 
-    internal fun browser(task: BrowserTask) {
-        val link =
-            peers.values.singleOrNull { it.laptop }
-                ?: return sky.show("Scan the Freefall Laptop code in Phones → Local Wi-Fi.")
-        if (!task.laptop || !sky.unlocked) return
-        runCatching {
-                link.send(packet("tabs", task.wireValue()))
-                sky.show("Sent to laptop.")
-            }
-            .onFailure { sky.show("Reconnect the laptop.") }
-    }
-
     fun sendCommand(peer: String, text: String) {
         if (Commands.remoteAllowed(text)) send(peer, packet("action", text))
     }
@@ -644,7 +620,6 @@ class Mesh(private val session: Session, private val sky: Sky) {
 
     private fun send(peer: String, msg: String) {
         val link = peers[peer] ?: return sky.show("Device disconnected.")
-        if (link.laptop) return sky.show("The laptop link supports Chrome and Apple Music.")
         runCatching {
                 link.send(msg)
                 sky.show("Sent to $peer for review.")
@@ -697,7 +672,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
     }
 
     private suspend fun sendContents(peer: String, link: Link, name: String, content: ByteArray) {
-        check(!link.laptop && peers[peer] === link && sky.unlocked)
+        check(peers[peer] === link && sky.unlocked)
         link.send(packet("file", name.take(90)))
         for (i in content.indices step 16384) {
             check(peers[peer] === link)
@@ -721,21 +696,6 @@ class Mesh(private val session: Session, private val sky: Sky) {
         runCatching {
             val obj = JSONObject(msg)
             val data = obj.optString("value")
-            if (peers[peer]?.laptop == true) {
-                if (obj.optString("type") == "result") {
-                    sky.show(
-                        when (data) {
-                            "open" -> "Opened Chrome on the laptop."
-                            "tabs" -> "Requested the laptop tabs."
-                            "hide" -> "Minimized Chrome on the laptop."
-                            "restore" -> "Brought Chrome back on the laptop."
-                            "music" -> "Opened Apple Music on the laptop."
-                            else -> "Check Freefall on the laptop."
-                        }
-                    )
-                }
-                return
-            }
             android.util.Log.d(
                 "FreefallMesh",
                 "event=receive peers=${peers.size} bytes=${msg.length}",

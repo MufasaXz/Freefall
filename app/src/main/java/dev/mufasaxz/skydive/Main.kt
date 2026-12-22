@@ -3256,9 +3256,7 @@ class Main : ComponentActivity() {
             space()
             center("Connected", 26, fg, true)
             center(
-                if (peers.values.first().laptop)
-                    "Try “Open YouTube and GitHub in separate tabs on my laptop”."
-                else "Try “Open Camera on ${peers.keys.first()}”. Keep both phones unlocked.",
+                "Try “Open YouTube and GitHub in separate tabs on ${peers.keys.first()}”. Keep both phones unlocked.",
                 16,
                 muted,
             )
@@ -3358,7 +3356,11 @@ class Main : ComponentActivity() {
             LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL },
         )
         center("Pair with a code", 24, fg, true)
-        center("On the same Wi-Fi, scan the code from another phone or Freefall Laptop.", 15, muted)
+        center(
+            "Connect both phones to the same Wi-Fi or hotspot. Show the code on one and scan it with the other.",
+            15,
+            muted,
+        )
         pairingNotice(mesh)
         space()
         if (mesh != null && mesh.mode != Mesh.Mode.IDLE) {
@@ -3377,7 +3379,7 @@ class Main : ComponentActivity() {
                             scanner.launch(
                                 ScanOptions()
                                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                    .setPrompt("Point at the Freefall code on your other device")
+                                    .setPrompt("Point at the Freefall code on the other phone")
                                     .setBeepEnabled(false)
                                     .setOrientationLocked(false)
                             )
@@ -3517,7 +3519,7 @@ class Main : ComponentActivity() {
                     "Ask online what is a red dwarf • Ask Google why is the sky blue. The question goes to Wikipedia or Google. Only use these for public topics.",
                 "ASSISTANCE" to "What can I do here? • Scan screen • What time is it?",
                 "CHROME" to
-                    "Open YouTube in one tab and GitHub in another • With Freefall Laptop, add “on my laptop”",
+                    "Open YouTube in one tab and GitHub in another • Add “on my other phone” to use the paired phone",
                 "DEVICES" to
                     "Who is connected? • Open Telegram on my other phone • Open camera on Second Phone • Copy meeting time to Second Phone • Send a photo to Second Phone • Share a file",
             )) {

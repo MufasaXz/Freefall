@@ -28,7 +28,11 @@ class BrowserTaskTest {
                 "Open YouTube and Git Hub in Chrome",
                 "Open Chrome, YouTube in one tab and GitHub in another",
             )) {
-            assertEquals(phrase, "TABS,YOUTUBE,GITHUB", BrowserTask.parse(phrase)?.wireValue())
+            assertEquals(
+                phrase,
+                listOf(BrowserTask.Site.YOUTUBE, BrowserTask.Site.GITHUB),
+                BrowserTask.parse(phrase)?.sites,
+            )
         }
         assertEquals(BrowserTask.Mode.OPEN, BrowserTask.parse("Please open Chrome.")?.mode)
         assertEquals(BrowserTask.Mode.HIDE, BrowserTask.parse("Please close the Chrome")?.mode)
@@ -36,17 +40,8 @@ class BrowserTaskTest {
             BrowserTask.Mode.RESTORE,
             BrowserTask.parse("Please open Chrome and retrieve all three tabs")?.mode,
         )
-        for (phrase in listOf("Open Apple Music on my laptop", "On my PC, open Apple Music")) {
-            assertEquals(
-                BrowserTask(BrowserTask.Mode.MUSIC, laptop = true),
-                BrowserTask.parse(phrase),
-            )
-        }
         assertTrue(Commands.immediate("open chrome"))
-        assertFalse(Commands.immediate("open chrome on my laptop"))
-        assertTrue(
-            BrowserTask.parse("Open YouTube and GitHub in separate tabs on my laptop")!!.laptop
-        )
+        assertFalse(Commands.immediate("open chrome on my other phone"))
         for (phrase in
             listOf(
                 "don't open chrome",
@@ -105,7 +100,7 @@ class BrowserTaskTest {
             val restored = requireNotNull(shadowOf(sky).nextStartedActivity)
             assertEquals(Intent.ACTION_MAIN, restored.action)
             assertNull(restored.data)
-            sky.engine.run("open chrome on my laptop")
+            sky.engine.run("open chrome on my other phone")
             assertNull(shadowOf(sky).nextStartedActivity)
         } finally {
             host.pause().stop().destroy()

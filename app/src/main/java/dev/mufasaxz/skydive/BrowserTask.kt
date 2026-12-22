@@ -4,18 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Browser
 
-/** Local, bounded shortcuts. A laptop receives only operation and site names, never dictation. */
-internal data class BrowserTask(
-    val mode: Mode,
-    val sites: List<Site> = emptyList(),
-    val laptop: Boolean = false,
-) {
+/** Use explicit Android browser intents to keep app links in Chrome. */
+internal data class BrowserTask(val mode: Mode, val sites: List<Site> = emptyList()) {
     enum class Mode {
         OPEN,
         TABS,
         HIDE,
         RESTORE,
-        MUSIC,
     }
 
     enum class Site(val url: String) {
@@ -36,13 +31,8 @@ internal data class BrowserTask(
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    fun wireValue() = (listOf(mode.name) + sites.map { it.name }).joinToString(",")
-
     companion object {
         const val CHROME = "com.android.chrome"
-        private const val device = """(?:my |the )?(?:laptop|pc|computer|desktop)"""
-        private val prefix = Regex("""^(?:on $device,? |(?:tell|ask) $device to )""")
-        private val suffix = Regex(""" (?:on|in) $device$""")
         private const val chrome = """(?:the |my )?(?:google )?chrome(?: browser)?"""
         private val open = Regex("""^(?:open|start|launch) $chrome$""")
         private val hide = Regex("""^(?:close|hide|minimi[sz]e) $chrome$""")
@@ -51,7 +41,8 @@ internal data class BrowserTask(
                 """^(?:(?:open|reopen|launch) $chrome[, ]+(?:(?:and )?then |and )?)?(?:retrieve|retri|reopen|recover|restore|bring back|resume) (?:(?:all|my|the|previous|last|two|three|four|[1-4]|closed|chrome) )*(?:tabs?|session)(?: (?:in|on) $chrome)?$"""
             )
         private val start = Regex("""^(?:open|launch|go to|show me) """)
-        private val before = Regex("""^(?:(?:in|on) )?$chrome(?:,? (?:and |then )?(?:open )?|,$)""")
+        private val before =
+            Regex("""^(?:(?:in|on) )?$chrome(?:,? (?:and then |and |then )?(?:open )?|,$)""")
         private val after = Regex(""" (?:on|in|using) $chrome$""")
         private val separate = Regex("""(?:,? (?:and then|then|and|plus|&) |, *)(?:open )?""")
         private val tab =
@@ -67,6 +58,7 @@ internal data class BrowserTask(
                 "google" to Site.GOOGLE,
                 "gmail" to Site.GMAIL,
                 "applemusic" to Site.MUSIC,
+                "musicapplecom" to Site.MUSIC,
                 "reddit" to Site.REDDIT,
                 "spotify" to Site.SPOTIFY,
                 "googlemaps" to Site.MAPS,
@@ -74,35 +66,17 @@ internal data class BrowserTask(
 
         fun parse(raw: String): BrowserTask? {
             if (raw.length !in 6..260) return null
-            val words =
+            val text =
                 Commands.clean(raw)
                     .trimEnd('.', '!', '?')
                     .replaceFirst(Regex("""^(?:(?:can you|could you|please|would you) )+"""), "")
-            val laptop = prefix.containsMatchIn(words) || suffix.containsMatchIn(words)
-            val text =
-                words
-                    .replaceFirst(prefix, "")
-                    .replaceFirst(suffix, "")
-                    .trimEnd(',')
-                    .replaceFirst(Regex("""^please """), "")
-            if (open.matches(text)) return BrowserTask(Mode.OPEN, laptop = laptop)
-            if (hide.matches(text)) return BrowserTask(Mode.HIDE, laptop = laptop)
+            if (open.matches(text)) return BrowserTask(Mode.OPEN)
+            if (hide.matches(text)) return BrowserTask(Mode.HIDE)
             if (
                 restore.matches(text) ||
                     text in setOf("restore chrome", "reopen chrome", "bring back chrome")
             )
-                return BrowserTask(Mode.RESTORE, laptop = laptop)
-            if (
-                laptop &&
-                    text in
-                        setOf(
-                            "open apple music",
-                            "launch apple music",
-                            "open the apple music app",
-                            "open apple music app",
-                        )
-            )
-                return BrowserTask(Mode.MUSIC, laptop = true)
+                return BrowserTask(Mode.RESTORE)
             val request = text.replaceFirst(start, "")
             val body = request.replaceFirst(before, "").replaceFirst(after, "").trim()
             if (
@@ -112,8 +86,7 @@ internal data class BrowserTask(
                     !text.startsWith("on chrome open ")
             )
                 return null
-            if (!laptop && body == request && !Regex("""\btabs?\b""").containsMatchIn(body))
-                return null
+            if (body == request && !Regex("""\btabs?\b""").containsMatchIn(body)) return null
             val pieces = body.split(separate)
             if (pieces.size !in 1..4) return null
             val sites =
@@ -122,7 +95,7 @@ internal data class BrowserTask(
                     if (!name.matches(Regex("""[a-z .]+"""))) return null
                     sitesByName[Apps.key(name)] ?: return null
                 }
-            return BrowserTask(Mode.TABS, sites.distinct(), laptop)
+            return BrowserTask(Mode.TABS, sites.distinct())
         }
     }
 }
