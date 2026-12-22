@@ -561,19 +561,22 @@ class BluRenderTest {
         val canvas = Canvas(bitmap).apply { scale(.75f, .75f) }
         val directory = System.getenv("FREEFALL_TICKLE_DIR")
         var frame = 0
-        var nanos = 0L
+        // Frame invalidation normally advances Robolectric's clock on every draw.
+        // Only the test clock should advance the delayed speech and the animation.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        val epoch = android.os.SystemClock.uptimeMillis()
         fun frames(n: Int) {
             repeat(n) {
                 val next = (frame + 1) * 1000L / 60
                 time = 2.2f + next / 1000f
-                looper.idleFor(Duration.ofMillis(next - nanos))
-                nanos = next
+                looper.idleFor(Duration.ofMillis(next - frame * 1000L / 60))
                 if (directory != null) {
                     root.draw(canvas)
                     File(directory, "%04d.png".format(java.util.Locale.ROOT, frame))
                         .outputStream()
                         .use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 }
+                assertEquals(epoch + next, android.os.SystemClock.uptimeMillis())
                 frame++
             }
         }
