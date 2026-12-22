@@ -64,6 +64,63 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             0xffb29bdf.toInt(),
             Shader.TileMode.CLAMP,
         )
+    private val floor =
+        RadialGradient(0f, 0f, 1f, 0x80150338.toInt(), 0x00150338, Shader.TileMode.CLAMP)
+    private val lens =
+        RadialGradient(
+            -.15f,
+            -.4f,
+            1.43f,
+            intArrayOf(
+                0xbaffffff.toInt(),
+                0x60c4a9ff,
+                0x3f5935ba,
+                0x8e381666.toInt(),
+                0xaacd94fc.toInt(),
+            ),
+            floatArrayOf(0f, .32f, .62f, .85f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    private val rim =
+        SweepGradient(
+            0f,
+            0f,
+            intArrayOf(0x21ead7ff, 0xffedbbff.toInt(), 0x519080ff, 0xffd9ecff.toInt(), 0x21ead7ff),
+            null,
+        )
+
+    private fun atmosphere(c: Canvas, x: Float, y: Float, t: Float, flight: Float) {
+        val pulse = if (ValueAnimator.areAnimatorsEnabled()) sin(t * 2.3f) else 0f
+        val emphasis = max(listening, thought * .57f)
+        c.save()
+        c.translate(x, y + size * .47f)
+        c.scale(size * (.38f + .015f * pulse), size * .056f)
+        paint.shader = floor
+        paint.alpha = (flight * (1f - emphasis) * 180).toInt()
+        c.drawCircle(0f, 0f, 1f, paint)
+        c.restore()
+        if (emphasis > .01f) {
+            c.save()
+            c.translate(x, y)
+            val scale =
+                min(height * .485f, size * (.56f + .015f * pulse + .04f * level)) *
+                    (.79f + .21f * emphasis)
+            c.scale(scale, scale)
+            paint.shader = lens
+            paint.alpha = (emphasis * flight * 224).toInt()
+            c.drawCircle(0f, 0f, 1f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = .009f
+            paint.shader = rim
+            c.rotate(12f * t)
+            c.drawCircle(0f, 0f, 1f, paint)
+            paint.style = Paint.Style.FILL
+            c.restore()
+        }
+        paint.alpha = 255
+        paint.shader = null
+    }
+
     private val sky = c.applicationContext as Sky
     private val density = resources.displayMetrics.density
     internal var timeline: (() -> Float)? = null
@@ -232,7 +289,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 if (age - tapped < .22f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
             }
-            figure.draw(canvas, x, y, size * scale, flight)
+            if (chat || greeting) atmosphere(canvas, x, y, t, flight)
+            figure.draw(canvas, x, y, size * scale * (1f - .075f * listening), flight)
             if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
         }
         if (greeting && t >= 2.98f) bubble(canvas, t, x, y - size * .57f)

@@ -185,6 +185,15 @@ class Particles(c: Context) : Motion(c) {
 class Backdrop(c: Context) : View(c) {
     private val p = Paint()
     private val colors = c.palette()
+    var home = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private var dusk: Shader? = null
+    private var glow: Shader? = null
+    private var edge: Shader? = null
     private var sky: Shader? = null
     private var violet: Shader? = null
     private var night: Shader? = null
@@ -206,12 +215,58 @@ class Backdrop(c: Context) : View(c) {
         }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        val height = h.toFloat().coerceAtLeast(1f)
+        val width = w.toFloat().coerceAtLeast(1f)
+        dusk =
+            LinearGradient(
+                0f,
+                0f,
+                0f,
+                height,
+                if (colors.dark)
+                    intArrayOf(
+                        0xff504096.toInt(),
+                        0xff5645ab.toInt(),
+                        0xff342359.toInt(),
+                        0xff120f21.toInt(),
+                        0xff07070c.toInt(),
+                    )
+                else
+                    intArrayOf(
+                        0xffc7c0ff.toInt(),
+                        0xffd7cdff.toInt(),
+                        0xffffe8fb.toInt(),
+                        0xfff8f7fc.toInt(),
+                        0xfff8f7fc.toInt(),
+                    ),
+                floatArrayOf(0f, .18f, .40f, .6f, .79f),
+                Shader.TileMode.CLAMP,
+            )
+        glow =
+            RadialGradient(
+                width * .46f,
+                height * .27f,
+                max(width * .77f, height * .32f),
+                if (colors.dark) 0xccb58bff.toInt() else 0xaafff7ff.toInt(),
+                0x00cb81ff,
+                Shader.TileMode.CLAMP,
+            )
+        edge =
+            LinearGradient(
+                0f,
+                0f,
+                width,
+                0f,
+                intArrayOf(0x49896aff, 0x009075fc, 0x009b7cff, 0x44b979ff),
+                floatArrayOf(0f, .09f, .91f, 1f),
+                Shader.TileMode.CLAMP,
+            )
         violet =
             RadialGradient(
                 w * .5f,
                 h * .45f,
                 max(1f, h * .44f),
-                intArrayOf(0xff403962.toInt(), 0xff26284e.toInt(), 0x00191a32),
+                intArrayOf(0xff7153ae.toInt(), 0xff3f3476.toInt(), 0x00191a32),
                 floatArrayOf(0f, .42f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -221,7 +276,7 @@ class Backdrop(c: Context) : View(c) {
                 0f,
                 0f,
                 h.coerceAtLeast(1).toFloat(),
-                intArrayOf(0xff101934.toInt(), 0xff171f41.toInt(), 0xff1f1924.toInt(), Color.BLACK),
+                intArrayOf(0xff453486.toInt(), 0xff453377.toInt(), 0xff20172f.toInt(), Color.BLACK),
                 floatArrayOf(0f, .36f, .62f, .86f),
                 Shader.TileMode.CLAMP,
             )
@@ -240,6 +295,16 @@ class Backdrop(c: Context) : View(c) {
 
     override fun onDraw(c: Canvas) {
         p.alpha = 255
+        if (home) {
+            p.shader = dusk
+            c.drawPaint(p)
+            p.shader = glow
+            c.drawPaint(p)
+            p.shader = edge
+            p.alpha = if (colors.dark) 148 else 50
+            c.drawPaint(p)
+            return
+        }
         if (!intro) {
             p.shader = sky
             c.drawPaint(p)
