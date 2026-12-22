@@ -52,27 +52,33 @@ object Apps {
             "playstore" to "googleplaystore",
             "paybackthree" to "payback3",
             "twitter" to "x",
+            "fb" to "facebook",
+            "googlemessages" to "messages",
+            "facebookmessenger" to "messenger",
+            "msteams" to "teams",
+            "microsoftteams" to "teams",
         )
     private val packages =
-        mapOf(
-            "youtube" to YOUTUBE,
-            "telegram" to TG,
-            "whatsapp" to WA,
-            "whatsappbusiness" to BUSINESS,
-            "gmail" to "com.google.android.gm",
-            "playstore" to "com.android.vending",
-            "googleplaystore" to "com.android.vending",
-            "maps" to "com.google.android.apps.maps",
-            "files" to "com.google.android.apps.nbu.files",
-            "photos" to "com.google.android.apps.photos",
-            "phonepe" to "com.phonepe.app",
-            "instagram" to "com.instagram.android",
-            "amazon" to Shop.AMAZON.pkg,
-            "amazonindia" to Shop.AMAZON.pkg,
-            "flipkart" to Shop.FLIPKART.pkg,
-            "myntra" to Shop.MYNTRA.pkg,
-            "meesho" to Shop.MEESHO.pkg,
-        )
+        SocialApps.packages +
+            mapOf(
+                "youtube" to YOUTUBE,
+                "telegram" to TG,
+                "whatsapp" to WA,
+                "whatsappbusiness" to BUSINESS,
+                "gmail" to "com.google.android.gm",
+                "playstore" to "com.android.vending",
+                "googleplaystore" to "com.android.vending",
+                "maps" to "com.google.android.apps.maps",
+                "files" to "com.google.android.apps.nbu.files",
+                "photos" to "com.google.android.apps.photos",
+                "phonepe" to "com.phonepe.app",
+                "instagram" to "com.instagram.android",
+                "amazon" to Shop.AMAZON.pkg,
+                "amazonindia" to Shop.AMAZON.pkg,
+                "flipkart" to Shop.FLIPKART.pkg,
+                "myntra" to Shop.MYNTRA.pkg,
+                "meesho" to Shop.MEESHO.pkg,
+            )
 
     fun canonical(raw: String): String {
         val name = key(raw)
@@ -143,6 +149,10 @@ object Apps {
 
     internal fun messenger(label: String): String? {
         val name = canonical(label)
+        if (name != "messages")
+            SocialApps.packages[name]?.let {
+                return it
+            }
         return when (name) {
             "telegram",
             "tellagram",
@@ -181,7 +191,7 @@ sealed interface Request {
 
 object Requests {
     private const val chatApp =
-        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whats|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
+        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whats|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg|${SocialApps.names})"""
     private const val join = """(?:and then|and|then)"""
     private const val yt = """(?:you ?tube|y ?t)"""
     private const val quick = """(?:via|using|through|with|by|on) quick ?share"""
@@ -197,7 +207,10 @@ object Requests {
                 Apps.TG -> "Telegram"
                 Apps.WA -> "WhatsApp"
                 Apps.BUSINESS -> "WhatsApp Business"
-                else -> return null
+                else ->
+                    SocialApps.packages.entries
+                        .singleOrNull { it.value == pkg && pkg in SocialApps.chats }
+                        ?.key ?: return null
             }
         if (
             !Regex(
@@ -306,6 +319,7 @@ object Requests {
                 else -> return null
             }
         val pkg = Apps.messenger(app) ?: return null
+        if (pkg in SocialApps.packages.values && !SocialApps.conversation(action)) return null
         // Bind the destination before looking for a text field. "Write" drafts unless
         // the user also asks to send. Keep spelling and case inside the message.
         val explicitSend = Dictation.dispatch.containsMatchIn(action)
@@ -371,7 +385,7 @@ object Requests {
                 )
         val request =
             match(
-                """(?:send (?:a |the )?(?:message|text|msg) to|message|text|chat with|open|find|search(?: for)?|go to|select) (.+)""",
+                """(?:send (?:a |the )?(?:message|text|msg) to|message|dm|text|chat with|open|find|search(?: for)?|go to|select) (.+)""",
                 normalized,
             ) ?: return null
         val parts =

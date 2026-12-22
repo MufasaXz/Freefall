@@ -867,6 +867,14 @@ class Engine(private val sky: Sky) {
                                 .containsMatchIn(original),
                 )
             if (namedRequest != null) return execute(namedRequest)
+            SocialApps.lookup(text)?.let { (label, query) ->
+                val pkg =
+                    appIntent(label, false)?.component?.packageName
+                        ?: return status("I couldn’t find $label on this phone.")
+                return navigate(pkg, label) {
+                    status(pursue(Goal(label, listOf(Goal.Search(query)))))
+                }
+            }
             if (s.startsWith("open ") || s.startsWith("find ") || s.startsWith("search for "))
                 Requests.inMessenger(text, root?.packageName?.toString())?.let {
                     return message(it, voiceFirst)
@@ -2273,7 +2281,11 @@ class Engine(private val sky: Sky) {
         if (pkg == FollowUp.GMAIL)
             return launch(FollowUp.mail(to, body), "Review the draft in Gmail.")
         if (pkg == null) return
-        if (to.isBlank() || screen == null) {
+        if (
+            to.isBlank() ||
+                screen == null ||
+                pkg !in SocialApps.chats && pkg !in SocialApps.profiles
+        ) {
             val send =
                 Intent(Intent.ACTION_SEND)
                     .setType("text/plain")
@@ -2408,7 +2420,7 @@ class Engine(private val sky: Sky) {
                                 first,
                                 matchedName,
                             )) &&
-                        request.pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)
+                        request.pkg in SocialApps.chats
                 status(finishMessage(request, window, app, routine))
             } else
                 status(
