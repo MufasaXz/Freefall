@@ -59,6 +59,8 @@ class Engine(private val sky: Sky) {
         lastDraft = null
         lastConversation = null
         recentSearch = null
+        sky.lastPhoto = null
+        sky.ui?.closePicture()
         cancel()
         screen?.clear()
         sky.show("")
@@ -74,6 +76,7 @@ class Engine(private val sky: Sky) {
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
         sky.picker = null
+        sky.pendingView = null
         sky.pendingTorch = null
         job?.cancel()
         sequence?.cancel()
@@ -123,9 +126,21 @@ class Engine(private val sky: Sky) {
     fun run(input: String, source: String? = null, voiceFirst: String? = null) {
         val fromPeer = source != null
         if (!sky.unlocked || input.isBlank()) return
+        val text = Commands.request(input.take(1500))
+        if (!fromPeer && !sky.guide) {
+            if (
+                sky.ui?.takingPhoto == true &&
+                    Capture.parse(text) == Capture() &&
+                    sky.ui?.shutter() == true
+            )
+                return
+            PhotoCommand.zoom(text)?.let { zoom ->
+                if (sky.ui?.zoomPicture(zoom) == true) return
+                return status("Open the picture first, or say “Open camera and zoom to ${zoom}x”.")
+            }
+        }
         val prices = if (fromPeer) null else screen?.visiblePrices()
         cancel()
-        val text = Commands.request(input.take(1500))
         val s = Commands.clean(text)
         val mesh = sky.session?.mesh
         if (s in Commands.stop) {
@@ -432,6 +447,12 @@ class Engine(private val sky: Sky) {
                 return
             }
         }
+        if (!fromPeer)
+            PhotoCommand.open(text)?.let { zoom ->
+                sky.pendingView = zoom
+                sky.ui?.checkPicker() ?: sky.bringUp()
+                return
+            }
         Capture.parse(text)?.let { capture ->
             if (sky.ui == null && screen == null)
                 return status("Open Freefall or enable screen assistance to use the camera.")
@@ -454,6 +475,10 @@ class Engine(private val sky: Sky) {
                     link,
                     capture.hint,
                     capture.selfie,
+                    capture.zoom,
+                    capture.openAfter && !fromPeer,
+                    capture.viewZoom,
+                    capture.previewOnly,
                 )
             sky.ui?.checkPicker() ?: sky.bringUp()
             return

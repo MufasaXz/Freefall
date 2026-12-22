@@ -61,6 +61,10 @@ data class Capture(
     val hint: String? = null,
     val returnToPeer: Boolean = false,
     val selfie: Boolean = false,
+    val zoom: Int = 1,
+    val openAfter: Boolean = false,
+    val viewZoom: Int = 1,
+    val previewOnly: Boolean = false,
 ) {
     companion object {
         private const val join = "(?:and then|and|then)"
@@ -71,6 +75,51 @@ data class Capture(
 
         fun parse(raw: String): Capture? {
             if (raw.length > 740) return null
+            val input = raw.trim().trimEnd('.', '!', '?')
+            val zoomFirst =
+                Regex(
+                        """(?i)^(?:open (?:the )?camera(?: app)?,? (?:$join )?)?(${PhotoCommand.ZOOM}),? $join ((?:take|click|capture|snap) .+)$"""
+                    )
+                    .matchEntire(input)
+            if (zoomFirst != null) {
+                val cameraZoom = PhotoCommand.zoom(zoomFirst.groupValues[1]) ?: return null
+                return parse(zoomFirst.groupValues[3])
+                    ?.takeIf { it.zoom == 1 }
+                    ?.copy(zoom = cameraZoom)
+            }
+            val preview =
+                Regex("""(?i)^open (?:the )?camera(?: app)?,? (?:$join )?(${PhotoCommand.ZOOM})$""")
+                    .matchEntire(input)
+            if (preview != null)
+                return Capture(
+                    zoom = PhotoCommand.zoom(preview.groupValues[1]) ?: return null,
+                    previewOnly = true,
+                )
+            val after =
+                Regex(
+                        """(?i)^(.+?),? $join ((?:open|show|view) (?:me )?(?:it|(?:the |this |my )?(?:picture|photo|image|pic)))(?:,? $join (${PhotoCommand.ZOOM}))?$"""
+                    )
+                    .matchEntire(input)
+            if (after != null) {
+                val base = parse(after.groupValues[1]) ?: return null
+                if (base.via != null || base.returnToPeer || base.previewOnly || base.openAfter)
+                    return null
+                return base.copy(
+                    openAfter = true,
+                    viewZoom = PhotoCommand.zoom(after.groupValues[3]) ?: 1,
+                )
+            }
+            val atZoom =
+                Regex(
+                        """(?i)^(.+ (?:photo|pic|picture|image|selfie)) (?:at|with) (${PhotoCommand.FACTOR})(?: zoom)?$"""
+                    )
+                    .matchEntire(input)
+            if (atZoom != null)
+                return parse(atZoom.groupValues[1])
+                    ?.takeIf { it.zoom == 1 }
+                    ?.copy(
+                        zoom = PhotoCommand.zoom("zoom to " + atZoom.groupValues[2]) ?: return null
+                    )
             val lens =
                 Regex(
                         """(?i)^(.*?(?:click|take|capture|snap) (?:a |the |one )?(?:photo|pic|picture|image)) (?:from|using|with|on) (?:the )?(back|rear|front) camera(.*)$"""

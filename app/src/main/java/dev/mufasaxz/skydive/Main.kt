@@ -110,6 +110,44 @@ class Main : ComponentActivity() {
     private var picking = false
 
     private var photo: Photo? = null
+    private var picture: Picture? = null
+    private var pickerZoom = 1
+    private val pickPicture =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null && sky.unlocked) showPicture(uri, pickerZoom)
+        }
+
+    internal fun closePicture() {
+        picture?.dismiss()
+        picture = null
+    }
+
+    private fun showPicture(uri: android.net.Uri, zoom: Int) {
+        closePicture()
+        picture =
+            Picture(this).apply {
+                setOnDismissListener { if (picture === this) picture = null }
+                show()
+                load(uri, zoom)
+            }
+    }
+
+    internal fun shutter() = photo?.shutter() == true
+
+    internal fun zoomPicture(zoom: Int): Boolean {
+        photo?.let {
+            it.zoom(zoom)
+            return true
+        }
+        picture
+            ?.takeIf { it.isShowing }
+            ?.let {
+                it.zoom(zoom)
+                return true
+            }
+        return false
+    }
+
     private var quick = false
     private var capturePending = false
     private var shareDialog: AlertDialog? = null
@@ -202,6 +240,17 @@ class Main : ComponentActivity() {
     }
 
     fun checkPicker() {
+        sky.pendingView?.let { zoom ->
+            sky.pendingView = null
+            if (!sky.unlocked) return
+            val uri = sky.lastPhoto
+            if (uri != null) showPicture(uri, zoom)
+            else {
+                pickerZoom = zoom
+                pickPicture.launch("image/*")
+            }
+            return
+        }
         sky.pendingTorch?.let { on ->
             if (capturePending) return
             capturePending = true
@@ -220,6 +269,7 @@ class Main : ComponentActivity() {
         if (picking || !sky.unlocked) return
         quick = nearby
         if (capture) {
+            closePicture()
             capturePending = true
             request(listOf(CAMERA)) {
                 if (!capturePending) return@request
@@ -231,9 +281,12 @@ class Main : ComponentActivity() {
                     link == null || sky.session?.mesh?.peers?.values?.any { it === link } == true
                 if (!connected()) return@request sky.show("The requesting phone disconnected.")
                 val task =
-                    Photo(this, ::connected, pending.selfie) { uri, reason ->
+                    Photo(this, ::connected, pending.selfie, pending.zoom, pending.previewOnly) {
+                        uri,
+                        reason ->
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
+                            if (link == null) sky.lastPhoto = uri
                             sky.engine.task?.apply {
                                 lastCapturedPhoto = uri
                                 remember("CameraX", "Saved to MediaStore", true)
@@ -242,6 +295,10 @@ class Main : ComponentActivity() {
                                 !connected() ->
                                     sky.show("Photo saved. The requesting phone disconnected.")
                                 app != null || target != null -> reviewCapture(uri, pending)
+                                pending.openAfter -> {
+                                    sky.show("Photo saved to Pictures.")
+                                    showPicture(uri, pending.viewZoom)
+                                }
                                 nearby -> quickShare(uri)
                                 else -> sky.speak("Photo saved to Pictures.")
                             }
@@ -763,6 +820,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        closePicture()
         oneShot?.shutdown()
         oneShot = null
         main.removeCallbacksAndMessages(null)
