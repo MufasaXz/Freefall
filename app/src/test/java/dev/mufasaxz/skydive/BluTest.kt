@@ -60,7 +60,7 @@ class BluTest {
             )) assertEquals(command, Capture(), Capture.parse(Commands.request(command)))
         assertEquals(Capture(selfie = true), Capture.parse("open camera then click a selfie"))
         assertNull(Capture.parse("click a selfie and upload it"))
-        assertNull(Capture.parse("open camera"))
+        assertEquals(Capture(previewOnly = true), Capture.parse("open camera"))
         assertNull(Capture.parse("click on the picture"))
     }
 
