@@ -176,6 +176,7 @@ class Sky : Application() {
         val viewZoom: Int = 1,
         val previewOnly: Boolean = false,
         val shareId: String? = null,
+        val download: String? = null,
         val captureId: String? = null,
         val videoSeconds: Int = 0,
     )
