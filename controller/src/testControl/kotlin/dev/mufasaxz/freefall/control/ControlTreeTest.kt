@@ -59,6 +59,14 @@ class ControlTreeTest {
         assertNull(screen(song.copy(clickable = false)).resolve(point))
     }
 
+    @Test fun anAbsentCaretAllowsAnImeCheckButActualSelectionsDoNot() {
+        assertTrue(promptCaret(-1, -1))
+        assertTrue(promptCaret(0, 0))
+        assertFalse(promptCaret(-1, 0))
+        assertFalse(promptCaret(0, 4))
+        assertFalse(promptCaret(2, 2))
+    }
+
     @Test fun placeholderOnlyCountsAsEmptyWhenAndroidAgrees() {
         assertTrue(emptyEditor(null, null, false))
         assertTrue(emptyEditor("", "Song", true))

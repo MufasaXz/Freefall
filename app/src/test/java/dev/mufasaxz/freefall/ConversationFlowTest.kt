@@ -38,6 +38,7 @@ class ConversationFlowTest {
         resume: Boolean = false,
         missingSelection: Boolean = false,
         lateDraft: String? = null,
+        clearPromptOnFocus: Boolean = false,
         emptyField: (Node.() -> Unit)? = null,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
@@ -85,6 +86,7 @@ class ConversationFlowTest {
                 if (!missingSelection || value.isNotEmpty())
                     setTextSelection(value.length, value.length)
             }
+        var focused = false
         fun thread() {
             val title =
                 if (telegramWidgets) item("$name, Verified\n2,500 subscribers", 0)
@@ -97,8 +99,17 @@ class ConversationFlowTest {
                         isEditable = true
                         hintText = if (searchFirst) "Broadcast" else "Message"
                     }
-            if (draft.isEmpty()) emptyField?.invoke(box)
+            if (draft.isEmpty() && !focused) emptyField?.invoke(box)
+            if (clearPromptOnFocus) {
+                box.isFocused = focused
+                box.addAction(Node.AccessibilityAction.ACTION_FOCUS)
+            }
             shadowOf(box).setOnPerformActionListener { action, args ->
+                if (clearPromptOnFocus && action == Node.ACTION_FOCUS) {
+                    focused = true
+                    thread()
+                    return@setOnPerformActionListener true
+                }
                 if (action == Node.ACTION_SET_TEXT) {
                     writes++
                     draft =
@@ -356,6 +367,20 @@ class ConversationFlowTest {
                 text = "Type a message…"
                 setTextSelection(0, 0)
             },
+        )
+
+    @Test
+    @Config(sdk = [32])
+    fun aPlaceholderClearedByFocusWorksWithoutKeyboardAccess() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hello to Neha",
+            "Neha",
+            false,
+            review = false,
+            expectDirect = true,
+            clearPromptOnFocus = true,
+            emptyField = { text = "Message" },
         )
 
     @Test

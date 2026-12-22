@@ -117,6 +117,10 @@ internal fun AccessibilityService.enterText(
     return false
 }
 
+// Custom editors can omit both offsets. This only permits checking the IME.
+// The connected keyboard must still report empty text and a zero-length selection at 0.
+internal fun promptCaret(start: Int, end: Int) = start == end && start in -1..0
+
 // Entry point for the host service. Never retry ACTION_SET_TEXT or change focus here.
 @RequiresApi(33)
 fun AccessibilityService.tryEmptyEditor(
@@ -124,7 +128,9 @@ fun AccessibilityService.tryEmptyEditor(
 ): Boolean {
     if (value.isEmpty() || !running() || !valid()) return false
     val editor = inputFor(node, false) ?: return false
-    val prompt = node.text?.toString()?.takeIf { knownPlaceholder && node.textSelectionStart == 0 && node.textSelectionEnd == 0 }
+    val prompt = node.text?.toString()?.takeIf {
+        knownPlaceholder && promptCaret(node.textSelectionStart, node.textSelectionEnd)
+    }
     return commitIfStillEmpty(node, value, editor, running, valid, prompt)
 }
 
@@ -135,7 +141,8 @@ private fun AccessibilityService.commitIfStillEmpty(
     val around = editor.connection.getSurroundingText(1, 1, 0) ?: return false
     if (around.text.isNotEmpty() || around.selectionStart != 0 || around.selectionEnd != 0 ||
         !running() || !valid() || (!emptyEditor(node.text, node.hintText, node.isShowingHintText) &&
-            (prompt == null || node.text?.toString() != prompt || node.textSelectionStart != 0 || node.textSelectionEnd != 0)) ||
+            (prompt == null || node.text?.toString() != prompt ||
+                !promptCaret(node.textSelectionStart, node.textSelectionEnd))) ||
         inputFor(node, false)?.info !== editor.info || !running() ||
         inputMethod?.currentInputEditorInfo !== editor.info) return false
     editor.connection.commitText(value, 1, null)
