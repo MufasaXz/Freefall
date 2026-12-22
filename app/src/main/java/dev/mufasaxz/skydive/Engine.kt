@@ -145,6 +145,8 @@ class Engine(private val sky: Sky) {
     private fun dispatch(input: String, source: String?, voiceFirst: String?, original: String) {
         val fromPeer = source != null
         val text = Commands.request(input)
+        val numbering = if (!fromPeer) NumberCommand.parse(text) else null
+        if (numbering == null && screen?.numbers != null) screen?.clear()
         if (!fromPeer && !sky.guide) {
             if (
                 sky.ui?.takingPhoto == true &&
@@ -161,6 +163,7 @@ class Engine(private val sky: Sky) {
         cancel()
         val s = Commands.clean(text)
         val mesh = sky.session?.mesh
+        if (numbering != null) return numbered(numbering)
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()
             if (android.os.Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
@@ -1943,6 +1946,54 @@ class Engine(private val sky: Sky) {
                         request == Request.QuickFile || (request as? Request.Photo)?.share == true,
                     )
                 sky.ui?.checkPicker() ?: sky.bringUp()
+            }
+        }
+    }
+
+    private fun numbered(command: NumberCommand) {
+        val service = screen ?: return status("Enable Freefall screen assistance first.")
+        when (command) {
+            NumberCommand.Show -> {
+                val count = service.numberControls()
+                if (count == 0) return status("No available buttons on this screen.")
+                status(if (sky.guide) "Showing $count controls." else "Say tap and a number.")
+            }
+            NumberCommand.Hide -> {
+                service.clear()
+                sky.show("Numbers hidden.")
+            }
+            is NumberCommand.Tap -> {
+                val map = service.numbers ?: return status("Say “Show numbers” first.")
+                val number = command.index
+                val item =
+                    map.entries.getOrNull(number - 1)
+                        ?: return status("Choose a number from 1 to ${map.entries.size}.")
+                service.clear()
+                val changed = "The screen changed. Say “Show numbers” again."
+                val review = map.review(item, sky.reviews)
+                if (sky.guide || review) {
+                    if (map.take(service, number) == null) return status(changed)
+                    service.glow(item.area, "$number")
+                    if (sky.guide) return status("Highlighted number $number.")
+                }
+                fun press() {
+                    if (screen !== service || sky.guide) return
+                    val live = map.take(service, number) ?: return status(changed)
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    service.acted()
+                    val ok = live.node.performAction(Node.ACTION_CLICK)
+                    sky.activityLog.record(
+                        ActionLog.Kind.TAP,
+                        if (ok) ActionLog.Outcome.REQUESTED else ActionLog.Outcome.FAILED,
+                        start,
+                    )
+                    service.clear()
+                    status(if (ok) "Tapped $number." else "This button didn’t accept the tap.")
+                }
+                if (review) {
+                    val title = item.label.take(90).ifBlank { "Unlabelled button" }
+                    guard("Tap number $number?", "$title\n${item.pkg}", ::press)
+                } else press()
             }
         }
     }

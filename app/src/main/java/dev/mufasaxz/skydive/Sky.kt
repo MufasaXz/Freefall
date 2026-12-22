@@ -74,7 +74,8 @@ class Sky : Application() {
                         (drawing.writing ||
                             drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
-                    BrowserTask.parse(text) != null ||
+                    NumberCommand.parse(text) != null ||
+                        BrowserTask.parse(text) != null ||
                         MailSearch.parse(raw) != null ||
                         ImagePrompt.create(text) ||
                         MusicRequest.parse(text) != null ||

@@ -28,12 +28,31 @@ class Screen : AccessibilityService() {
     val reviewing
         get() = dialog?.isShowing == true
 
+    internal var numbers: NumberedControls? = null
+        private set
+
+    private val recheck = Runnable { if (numbers?.valid(this) == false) clear() }
+
+    internal fun numberControls(): Int {
+        clear()
+        val map = NumberedControls.scan(this) ?: return 0
+        glow()
+        val overlay = edge ?: return 0
+        numbers = map
+        overlay.numbered = map.entries.map { Point(it.x, it.y) }
+        overlay.invalidate()
+        handler.removeCallbacks(fade)
+        handler.postDelayed(fade, NumberedControls.LIFETIME)
+        return map.entries.size
+    }
+
     fun finishGlow() {
+        if (numbers != null) return
         if (edge?.illustration == null && edge?.ink == null) clear()
     }
 
     fun feedback(text: String) {
-        if (prices != null) return
+        if (prices != null || numbers != null) return
         if (edge?.box == null && edge?.illustration == null && edge?.ink == null && dialog == null)
             glow(label = text)
     }
@@ -230,6 +249,17 @@ class Screen : AccessibilityService() {
                     )
         )
             changes.value++
+        if (numbers != null) {
+            when (e.eventType) {
+                AccessibilityEvent.TYPE_TOUCH_INTERACTION_START,
+                AccessibilityEvent.TYPE_VIEW_CLICKED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (e.packageName != packageName) clear()
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
+                    if (!handler.hasCallbacks(recheck)) handler.postDelayed(recheck, 90L)
+            }
+        }
         if (prices != null && e.packageName != packageName) {
             if (
                 e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START &&
@@ -269,6 +299,8 @@ class Screen : AccessibilityService() {
     }
 
     fun clear() {
+        handler.removeCallbacks(recheck)
+        numbers = null
         handler.removeCallbacks(fade)
         edge?.let { runCatching { wm.removeView(it) } }
         edge = null
@@ -282,6 +314,7 @@ class Screen : AccessibilityService() {
         sketch: Path? = null,
     ) {
         if (!sky.unlocked) return
+        if (numbers != null) clear()
         if (edge == null) {
             val view = Edge(this)
             val params =
