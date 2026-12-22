@@ -864,7 +864,7 @@ class Main : ComponentActivity() {
                 !prefs.contains("handsFree") -> "access"
                 else -> requestedPage ?: "home"
             }
-        showPage(savedInstanceState?.getString("page") ?: initial)
+        showPage(savedInstanceState?.getString("page")?.takeUnless { it == "lesson" } ?: initial)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1046,6 +1046,8 @@ class Main : ComponentActivity() {
     }
 
     private fun showPage(next: String) {
+        if (next != "lesson") lesson = null
+        board = null
         if (next != "sketch") {
             sky.engine.cancelInk()
             customInk = null
@@ -1079,7 +1081,7 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !intro && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (next in setOf("devices", "ai", "backup"))
+        if (next in setOf("devices", "ai", "backup", "lesson"))
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
@@ -1142,6 +1144,7 @@ class Main : ComponentActivity() {
             "devices" -> devices()
             "help" -> help()
             "sketch" -> sketchPage()
+            "lesson" -> lessonPage()
             "models",
             "listening",
             "tools",
@@ -1695,12 +1698,160 @@ class Main : ComponentActivity() {
         content.addView(Space(this), LinearLayout.LayoutParams(-1, dp(16), .36f))
     }
 
+    private var lesson: Lesson? = null
+    private var board: LessonBoard? = null
+    private var studying: CloudVoice? = null
+    private var studyJob: kotlinx.coroutines.Job? = null
+    private var studyStatus: TextView? = null
+    private var waitingForDrawing = false
+    private var studyBloom: ImageBloom? = null
+
+    private fun cancelStudy() {
+        studying?.cancel()
+        studyJob?.cancel()
+        if (studying != null && page == "lesson") {
+            studyStatus?.text = "Stopped. Return Home to try again."
+            studyBloom?.visibility = View.GONE
+        }
+        studying = null
+        studyJob = null
+    }
+
+    internal fun study(question: String, photo: Bitmap? = null, drawing: Boolean = false) {
+        if (!sky.unlocked || sky.ui !== this || !ChatIntent.safe(question)) {
+            sky.show("Leave out private codes and try again.")
+            return
+        }
+        DrawingRequest.plainInk(question)?.let { prefs.edit().putBoolean("plainInk", it).apply() }
+        val local = if (photo == null) Study.local(question) else null
+        fun display(result: Lesson) {
+            lesson = result
+            sky.recent.text(result.description)
+            sky.show("")
+            showPage("lesson")
+        }
+        if (!aiAvailable || !CloudVoice.connected) {
+            if (local != null) return display(local)
+            sky.show("Connect Gemini or OpenAI in Settings for this page.")
+            return
+        }
+        sky.recent.forget()
+        lesson = null
+        waitingForDrawing = drawing
+        showPage("lesson")
+        val client = CloudVoice()
+        studying = client
+        studyJob =
+            lifecycleScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val jpg = photo?.let(ImageStudio::attachment)
+                        try {
+                            check(client.stillConnected() && sky.unlocked)
+                            client.reply(Study.prompt(question, drawing), jpg)
+                        } finally {
+                            jpg?.fill(0)
+                        }
+                    }
+                }
+                if (
+                    studying !== client || sky.ui !== this@Main || !sky.unlocked || page != "lesson"
+                )
+                    return@launch
+                studying = null
+                studyJob = null
+                studyBloom?.visibility = View.GONE
+                if (!client.stillConnected()) {
+                    studyStatus?.text = "AI connection changed. Try again."
+                    return@launch
+                }
+                val raw = result.getOrNull().orEmpty()
+                if (drawing) {
+                    val strokes = BluInk.decode(Study.unpack(raw))
+                    if (strokes != null) return@launch sketch("Photo sketch", strokes = strokes)
+                } else {
+                    val parsed = Study.parse(raw) ?: local
+                    if (parsed != null) return@launch display(parsed)
+                }
+                studyStatus?.text =
+                    (result.exceptionOrNull() as? CloudVoice.Failure)?.detail
+                        ?: if (drawing) "I couldn’t trace that photo. Try a closer crop."
+                        else "I couldn’t read the problem clearly. Try one question at a time."
+            }
+    }
+
+    private fun lessonPage() {
+        nav("Home") { showPage("home") }
+        title("Sketchbook")
+        val data = lesson
+        studyBloom = null
+        studyStatus = null
+        if (data == null) {
+            studyStatus = text(if (waitingForDrawing) "Drawing…" else "Working it out…")
+            val bloom = ImageBloom(this).apply { working = true }
+            studyBloom = bloom
+            add(bloom, 280)
+            return
+        }
+        val paper =
+            LessonBoard(this, data).apply {
+                background = glass(26)
+                clipToOutline = true
+            }
+        board = paper
+        inkChoice(prefs.getBoolean("plainInk", false)) { paper.monochrome = it }
+        add(paper)
+        val buttons = LinearLayout(this)
+        for (name in listOf("Replay", "Show all")) {
+            buttons.addView(
+                label(name, 15, fg, true).apply {
+                    gravity = Gravity.CENTER
+                    background = glass(20)
+                    isFocusable = true
+                    setOnClickListener { if (name == "Replay") paper.replay() else paper.finish() }
+                },
+                LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    if (buttons.childCount > 0) marginStart = dp(8)
+                },
+            )
+        }
+        add(buttons)
+        val save = button("Save PNG", true) {}
+        saveDrawing = save
+        save.setOnClickListener {
+            save.isEnabled = false
+            val write = paper.export()
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) { write() }
+                save.isEnabled = true
+                Toast.makeText(
+                        this@Main,
+                        if (ok) "Saved to Pictures/Freefall" else "Couldn’t save solution",
+                        Toast.LENGTH_SHORT,
+                    )
+                    .show()
+            }
+        }
+    }
+
     private var sketchName = "Blu"
     private var sheet: DotSketch? = null
 
     private var saveDrawing: TextView? = null
 
     fun sketchAction(action: String): Boolean {
+        board?.let {
+            when (action) {
+                "replay",
+                "replay solution" -> it.replay()
+                "show all",
+                "show answer" -> it.finish()
+                "save png",
+                "save solution" -> saveDrawing?.performClick()
+                else -> return false
+            }
+            return true
+        }
         val pad = sheet ?: return false
         when (action) {
             "undo",
@@ -2042,6 +2193,11 @@ class Main : ComponentActivity() {
                     selected.bitmap,
                     autoCompare = action == ImagePrompt.Action.COMPARE,
                 )
+            ImagePrompt.Action.LESSON,
+            ImagePrompt.Action.SKETCH -> {
+                study(text, selected.bitmap, action == ImagePrompt.Action.SKETCH)
+                return true
+            }
             ImagePrompt.Action.CREATE,
             ImagePrompt.Action.ASK ->
                 ImageStudio.open(
@@ -2141,6 +2297,7 @@ class Main : ComponentActivity() {
     }
 
     fun cancelModel() {
+        cancelStudy()
         chat?.interrupt()
         if (modelRequest?.busy == true) sky.status = ""
         modelRequest?.cancel()

@@ -4,6 +4,8 @@ package dev.mufasaxz.skydive
 internal object ImagePrompt {
     enum class Action {
         CREATE,
+        SKETCH,
+        LESSON,
         ASK,
         CIRCLE,
         COMPARE,
@@ -38,6 +40,8 @@ internal object ImagePrompt {
             Commands.fileRequest(text)?.app?.let(Apps::messenger) != null -> Action.SHARE
             unrelated.containsMatchIn(text) -> Action.IGNORE
             circle.containsMatchIn(text) -> Action.CIRCLE
+            Study.requested(text, photo = true) -> Action.LESSON
+            Study.sketch(text) -> Action.SKETCH
             create(text) || edit.containsMatchIn(text) -> Action.CREATE
             shopping.containsMatchIn(text) ||
                 Research.visual(text) != null ||

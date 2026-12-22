@@ -72,20 +72,33 @@ class BluInk {
         }
     }
 
-    private fun InkStroke.vector(): Stroke {
-        val path = Path()
-        val first = points.first()
-        path.moveTo(first.x.toFloat(), first.y.toFloat())
-        trace(path::cubicTo)
-        if (closed) path.close()
-        // Keep isolated dots visible to arc-length samplers, including at the page edge.
-        if (points.all { it == first }) {
-            path.lineTo(first.x + if (first.x == 100) -.001f else .001f, first.y.toFloat())
-        }
-        return Stroke(path, argb, 2f * nibRadius)
-    }
-
     companion object {
+        /** Strictly one validated drawing, including for multimodal requests. */
+        fun decode(raw: String): List<Stroke>? {
+            if (raw.length !in 1..24000) return null
+            return runCatching {
+                    android.util.JsonReader(raw.reader()).use { input ->
+                        val ink = InkDrawing.read(input) ?: return null
+                        if (input.peek() != android.util.JsonToken.END_DOCUMENT) return null
+                        ink.strokes.map { it.vector() }
+                    }
+                }
+                .getOrNull()
+        }
+
+        private fun InkStroke.vector(): Stroke {
+            val path = Path()
+            val first = points.first()
+            path.moveTo(first.x.toFloat(), first.y.toFloat())
+            trace(path::cubicTo)
+            if (closed) path.close()
+            // Keep isolated dots visible to arc-length samplers, including at the page edge.
+            if (points.all { it == first }) {
+                path.lineTo(first.x + if (first.x == 100) -.001f else .001f, first.y.toFloat())
+            }
+            return Stroke(path, argb, 2f * nibRadius)
+        }
+
         fun path(strokes: List<Stroke>): Path =
             Path().apply { for (stroke in strokes) addPath(stroke.path) }
     }

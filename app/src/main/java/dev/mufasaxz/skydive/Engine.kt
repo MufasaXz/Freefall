@@ -188,6 +188,10 @@ class Engine(private val sky: Sky) {
                 else "Drive mode. I’ll follow your requests."
             )
         }
+        if (!fromPeer && !sky.guide && sky.ui?.canChat == true && Study.requested(text)) {
+            sky.ui?.study(text)
+            return
+        }
         if (!fromPeer && sky.ui?.canChat == true && ChatIntent.first(input, text))
             return converse(original, voiceFirst != null)
         if (!fromPeer && !sky.guide) {
