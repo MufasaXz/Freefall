@@ -78,6 +78,25 @@ class FollowUpTest {
     }
 
     @Test
+    fun unsentRequestsAreLocalOnlyAndExpire() {
+        var now = 0L
+        val state = RecentOutput { now }
+        val text = "open telegram and send hi message to repo channel"
+        val chat = Requests.parse(text) as Request.Chat
+        state.rememberUnsent(text, chat)
+        assertTrue(state.isRetry("do the previous task"))
+        assertEquals(text, state.retry())
+        assertNull(state.action())
+        now += 300001L
+        assertNull(state.retry())
+        state.rememberUnsent(text, chat)
+        state.clear()
+        assertNull(state.retry())
+        state.rememberUnsent(text, chat.copy(body = "password 12345"))
+        assertNull(state.retry())
+    }
+
+    @Test
     fun gmailGetsAnAddressSubjectAndLiteralBody() {
         val i = FollowUp.mail("amy@example.org", "Subject: Lunch\n\nMeet at 1?")
         assertEquals("com.google.android.gm", i.getPackage())

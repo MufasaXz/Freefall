@@ -575,7 +575,8 @@ class Engine(private val sky: Sky) {
         if (numbering != null) return numbered(numbering)
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()
-            if (android.os.Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.stop()
+            if (android.os.Build.VERSION.SDK_INT >= 31)
+                dev.mufasaxz.freefall.control.BluControl.stop()
             sky.session?.pause()
             screen?.clear()
             sky.show("Paused.")
@@ -1059,7 +1060,13 @@ class Engine(private val sky: Sky) {
             }
             val namedRequest = Requests.parse(text)
             if (namedRequest is Request.Chat) {
-                if (!fromPeer && voiceFirst == null) sky.recent.rememberUnsent(text, namedRequest)
+                if (
+                    !fromPeer &&
+                        (voiceFirst == null ||
+                            Requests.parse(Commands.request(ChatIntent.words(voiceFirst))) ==
+                                namedRequest)
+                )
+                    sky.recent.rememberUnsent(text, namedRequest)
                 return message(
                     namedRequest,
                     voiceFirst,
