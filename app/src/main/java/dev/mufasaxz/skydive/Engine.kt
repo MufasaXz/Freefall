@@ -212,7 +212,7 @@ class Engine(private val sky: Sky) {
                     val ui = sky.ui
                     if (ui != null) BluControl.toggle(ui)
                     else if (BluControl.connected) BluControl.setFloating(visible)
-                    else return status("Open Freefall and tap Float Blu to enable it.")
+                    else return status("Open Settings in Freefall and tap Float Blu.")
                 }
                 if (visible == BluControl.floating)
                     status(if (visible) "Blu is floating." else "Blu is hidden.")
@@ -1633,7 +1633,7 @@ class Engine(private val sky: Sky) {
         }
         if (request.writing) return displayDrawing(request, null)
         if (idea.isBlank()) {
-            sky.ui?.sketch("") ?: status("Open Freefall and tap Draw to start a sketch.")
+            sky.ui?.sketch("") ?: status("Open Freefall and say “Draw a whale” to start a sketch.")
             return
         }
         val path = Markings.illustration(idea) ?: return illustrate(request)

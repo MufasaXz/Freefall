@@ -561,10 +561,15 @@ class BluRenderTest {
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.component?.className,
         )
         assertFalse(menu.isShowing)
-        assertNotNull(find("Float Blu"))
+        assertFalse(
+            all(root).filterIsInstance<TextView>().any {
+                it.text == "Draw" || it.text == "Float Blu"
+            }
+        )
         assertNotNull(find("Phones"))
         all(root).first { it.contentDescription == "Settings" }.performClick()
         frame("settings")
+        assertNotNull(find("Float Blu"))
         assertFalse(
             all(root).filterIsInstance<TextView>().any {
                 it.text == "Meet Blu" || it.text == "Floating assistant"
@@ -580,8 +585,8 @@ class BluRenderTest {
         find("Local Wi-Fi").performClick()
         assertNotNull(find("Show pairing code"))
         ui.onBackPressedDispatcher.onBackPressed()
-        find("Draw").performClick()
-        find("Whale").performClick()
+        all(root).filterIsInstance<android.widget.EditText>().single().setText("draw a whale")
+        all(root).first { it.contentDescription == "Send request" }.performClick()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         frame("canvas")
         assertNotNull(find("Save PNG"))

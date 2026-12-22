@@ -39,7 +39,6 @@ class Main : ComponentActivity() {
     private var modeLabel: TextView? = null
     private var floatLabel: TextView? = null
     private var floatRequested = false
-    private var drawLabel: TextView? = null
     private var transcript: TextView? = null
     private var direct: dev.freedive.LocalVoice? = null
     private var oneShot: Replies? = null
@@ -786,7 +785,7 @@ class Main : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         sky.ui = this
-        if (Build.VERSION.SDK_INT >= 31 && floatRequested && page == "home") {
+        if (Build.VERSION.SDK_INT >= 31 && floatRequested && page in setOf("home", "settings")) {
             floatRequested = false
             if (BluControl.connected && !BluControl.floating && sky.unlocked)
                 BluControl.toggle(this)
@@ -848,15 +847,26 @@ class Main : ComponentActivity() {
         art?.live = !thinking && (talking || sky.active)
         art?.thinking = thinking
         if (Build.VERSION.SDK_INT >= 31)
-            floatLabel?.text = if (BluControl.floating) "Hide Blu" else "Float Blu"
-        headline?.text =
+            floatLabel?.text =
+                if (BluControl.floating) "On  ·  Tap to hide Blu" else "Show Blu over other apps"
+        val prompt =
             when {
                 thinking -> "Thinking…"
                 waiting -> "Listening…"
                 ready -> "Say “Hey ${sky.wake}”"
                 live -> "Getting ready…"
-                else -> "How can I help?"
+                else -> "What can I\nhelp with?"
             }
+        headline?.let {
+            if (it.text != prompt) {
+                if (it.text.isNotEmpty() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    it.alpha = .3f
+                    it.translationY = dp(8).toFloat()
+                    it.animate().alpha(1f).translationY(0f).setDuration(350).start()
+                }
+                it.text = prompt
+            }
+        }
         status?.text =
             when {
                 page != "home" -> sky.status
@@ -867,16 +877,15 @@ class Main : ComponentActivity() {
                     "Tap here to enable the listening wave over other apps."
                 ready && Commands.isDefaultWake(sky.wake) -> "You can also say “Hey Blu”."
                 ready -> "I’m here, even in other apps."
-                else -> "Try “Draw a cat on my screen”"
+                else -> "Try “Draw a whale”"
             }
-        drawLabel?.text = if (sky.drawing.visible) "Clear" else "Draw"
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance is on" else "Open Accessibility settings"
         nanoLabel?.text = sky.engine.nanoState
         voiceLabel?.text = if (session != null) "End session" else "Enable hands-free voice"
         modeLabel?.text = if (sky.guide) "Guide" else "Drive"
         val send = !editor?.text.isNullOrBlank()
-        composer?.active = send || active || thinking || editor?.hasFocus() == true
+        composer?.active = send
         mic?.setImageResource(
             if (send) R.drawable.send else if (active) R.drawable.pause else R.drawable.mic
         )
@@ -898,6 +907,7 @@ class Main : ComponentActivity() {
         reveal = emptyList()
         content.clipChildren = !intro
         backdrop.intro = intro
+        backdrop.home = next == "home"
         val surface = if (intro) Color.BLACK else colors.base
         window.statusBarColor = surface
         window.navigationBarColor = surface
@@ -911,7 +921,6 @@ class Main : ComponentActivity() {
         art = null
         modeLabel = null
         floatLabel = null
-        drawLabel = null
         transcript = null
         sheet = null
         saveDrawing = null
@@ -975,6 +984,34 @@ class Main : ComponentActivity() {
         if (deviceUpdate || intro || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             content.alpha = 1f
             content.translationY = 0f
+            return
+        }
+        if (next == "home" || next in setOf("setup", "access", "controls")) {
+            content.alpha = 1f
+            content.translationY = 0f
+            var order = 0
+            for (i in 0 until content.childCount) {
+                val item = content.getChildAt(i)
+                if (
+                    item is Space ||
+                        item is BluIntro ||
+                        item is HomePrompt ||
+                        item.visibility == View.GONE
+                )
+                    continue
+                val delay = if (next == "home" && i > 0) 450L + order * 85L else 48L * order
+                order++
+                item.alpha = 0f
+                item.translationY = dp(if (i == 0) -6 else 15).toFloat()
+                item
+                    .animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(delay)
+                    .setDuration(460)
+                    .setInterpolator(android.view.animation.PathInterpolator(.16f, 1f, .3f, 1f))
+                    .start()
+            }
             return
         }
         content.translationY = dp(12).toFloat()
@@ -1293,21 +1330,49 @@ class Main : ComponentActivity() {
 
     private fun brand() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(
-            label("Freefall", 27, fg).apply {
+        val brand =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val name =
+            label("Freefall", 26, fg).apply {
                 typeface = font
-                fontVariationSettings = "'opsz' 28, 'wght' 700"
-                letterSpacing = -.028f
+                fontVariationSettings = "'opsz' 28, 'wght' 720"
+                letterSpacing = -.038f
                 maxLines = 1
                 setAutoSizeTextTypeUniformWithConfiguration(
                     16,
-                    27,
+                    26,
                     1,
                     android.util.TypedValue.COMPLEX_UNIT_SP,
                 )
-            },
-            LinearLayout.LayoutParams(0, -2, 1f),
-        )
+            }
+        brand.addView(name, -1, dp(32))
+        if (page == "home" && aiAvailable) {
+            val provider = CloudVoice.provider?.label
+            val action =
+                label(
+                        when {
+                            CloudVoice.enabled -> "$provider voice"
+                            CloudVoice.connected -> "$provider connected"
+                            else -> "Connect AI"
+                        },
+                        13,
+                        if (colors.dark) 0xffeee3ff.toInt() else 0xff493172.toInt(),
+                        true,
+                    )
+                    .apply {
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setOnClickListener { showPage("ai") }
+                    }
+            brand.addView(action, -1, -2)
+            brand.isFocusable = true
+            brand.contentDescription = "Freefall. ${action.text}"
+            brand.setOnClickListener { showPage("ai") }
+        }
+        row.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
         if (page == "home") {
             val mode =
                 label("", 14, accent, true).apply {
@@ -1580,6 +1645,11 @@ class Main : ComponentActivity() {
         transcript?.apply {
             text = request
             visibility = if (request.isBlank()) View.GONE else View.VISIBLE
+            if (request.isNotBlank() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                alpha = 0f
+                translationY = dp(9).toFloat()
+                animate().alpha(1f).translationY(0f).setDuration(280).start()
+            }
         }
     }
 
@@ -1863,25 +1933,22 @@ class Main : ComponentActivity() {
 
     private fun home() {
         brand()
-        if (aiAvailable)
-            center(
-                    if (CloudVoice.enabled) "${CloudVoice.provider?.label} voice  ·  On"
-                    else if (CloudVoice.connected) "${CloudVoice.provider?.label}  ·  Connected"
-                    else "Connect AI",
-                    14,
-                    accent,
-                    true,
-                )
-                .apply {
-                    minHeight = dp(48)
-                    isFocusable = true
-                    setOnClickListener { showPage("ai") }
-                }
         art = BluIntro(this, false, chat = true)
         content.addView(art, LinearLayout.LayoutParams(-1, dp(188), 1f))
-        headline = center("", 29, fg, true)
+        headline =
+            HomePrompt(this).apply {
+                typeface = font
+                fontVariationSettings = "'opsz' 36, 'wght' 560"
+                textSize = 38f
+                letterSpacing = -.048f
+                setLineSpacing(0f, .94f)
+                includeFontPadding = false
+                setTextColor(fg)
+                accessibilityHeading()
+                add(this, gap = 6)
+            }
         status =
-            center("", 16, muted).apply {
+            text("", 16, muted, 12).apply {
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
@@ -1900,7 +1967,9 @@ class Main : ComponentActivity() {
                 }
             }
         transcript =
-            center("", 14, accent, true).apply {
+            center("", 15, accent, true).apply {
+                background = glass(22)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
                 visibility = View.GONE
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1925,68 +1994,26 @@ class Main : ComponentActivity() {
                 }
             }
         space()
-        val actions =
-            LinearLayout(this).apply {
+        val phones =
+            label("Phones", 14, fg, true).apply {
                 gravity = Gravity.CENTER
-                isBaselineAligned = false
+                minimumHeight = dp(48)
+                background = glass(25)
+                setPadding(dp(19), 0, dp(19), 0)
+                val glyph =
+                    getDrawable(R.drawable.phones)!!.mutate().apply {
+                        setTint(accent)
+                        setBounds(0, 0, dp(19), dp(19))
+                    }
+                setCompoundDrawablesRelative(glyph, null, null, null)
+                compoundDrawablePadding = dp(8)
+                isFocusable = true
+                setOnClickListener { showPage("devices") }
             }
-        fun action(title: String, symbol: Int, color: Int, onTap: () -> Unit): TextView {
-            val chip =
-                label(title, 14, fg, true).apply {
-                    minHeight = dp(84)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(2), dp(5), dp(2), dp(7))
-                    val tone = if (colors.dark) color else accent
-                    val disc =
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor((tone and 0xffffff) or 0x22000000)
-                            setStroke(dp(1), (tone and 0xffffff) or 0x29000000)
-                        }
-                    val glyph = getDrawable(symbol)!!.mutate().apply { setTint(tone) }
-                    val badge =
-                        LayerDrawable(arrayOf(disc, glyph)).apply {
-                            val inset = dp(11)
-                            setLayerInset(1, inset, inset, inset, inset)
-                            setBounds(0, 0, dp(48), dp(48))
-                        }
-                    setCompoundDrawablesRelative(null, badge, null, null)
-                    background =
-                        RippleDrawable(
-                            android.content.res.ColorStateList.valueOf(
-                                (tone and 0xffffff) or 0x20000000
-                            ),
-                            null,
-                            GradientDrawable().apply {
-                                setColor(Color.WHITE)
-                                cornerRadius = dp(24).toFloat()
-                            },
-                        )
-                    compoundDrawablePadding = dp(7)
-                    isFocusable = true
-                    setOnClickListener { onTap() }
-                }
-            actions.addView(
-                chip,
-                LinearLayout.LayoutParams(0, -1, 1f).apply {
-                    if (actions.childCount > 0) marginStart = dp(9)
-                },
-            )
-            return chip
-        }
-        if (Build.VERSION.SDK_INT >= 31)
-            floatLabel =
-                action("Float Blu", R.drawable.float_blu, accent) {
-                    floatRequested = !BluControl.connected
-                    BluControl.toggle(this)
-                    refresh()
-                }
-        drawLabel =
-            action("Draw", R.drawable.paint, 0xffe6bafa.toInt()) {
-                if (sky.drawing.visible) sky.engine.run("clear") else sketch("Blu")
-            }
-        action("Phones", R.drawable.phones, 0xffb8c1ff.toInt()) { showPage("devices") }
-        add(actions, gap = 0)
+        content.addView(
+            phones,
+            LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL },
+        )
         val row =
             Composer(this).apply {
                 composer = this
@@ -2067,7 +2094,7 @@ class Main : ComponentActivity() {
         row.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
         mic = icon(R.drawable.mic, "Microphone", true) { go() }
         row.addView(mic, dp(48), dp(48))
-        add(row, 70, 12)
+        add(row, 70, 8)
     }
 
     fun borderPermission() {
@@ -2224,6 +2251,13 @@ class Main : ComponentActivity() {
             return detail
         }
         val behavior = section("ASSISTANT")
+        if (Build.VERSION.SDK_INT >= 31)
+            floatLabel =
+                behavior.setting(R.drawable.float_blu, "Float Blu", "Show Blu over other apps") {
+                    floatRequested = !BluControl.connected
+                    BluControl.toggle(this)
+                    refresh()
+                }
         behavior.setting(
             R.drawable.shield,
             "Review actions",
@@ -2543,7 +2577,7 @@ class Main : ComponentActivity() {
                 fg,
             )
             text(
-                "Tap + on Home for models and phone tools. Tap Float Blu to use Blu in other apps."
+                "Tap + on Home for models and phone tools. Turn on Float Blu in Settings to use Blu in other apps."
             )
         }
         for ((name, example) in
