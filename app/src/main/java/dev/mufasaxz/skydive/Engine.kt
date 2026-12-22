@@ -1116,10 +1116,10 @@ class Engine(private val sky: Sky) {
         task = null
         val ui = sky.ui
         if (ui?.canChat == true) return ui.chatWithBlu(question, spoken)
-        val chat = BluChat()
+        val chat = BluChat(sky.muse)
         spokenChat = chat
         sky.show("Thinking…")
-        chat.ask(scope, question) { answer ->
+        chat.ask(scope, question, spoken) { answer ->
             if (spokenChat === chat && sky.unlocked) {
                 spokenChat = null
                 if (ChatIntent.safe(question) && ChatIntent.safe(answer)) sky.generatedReply(answer)

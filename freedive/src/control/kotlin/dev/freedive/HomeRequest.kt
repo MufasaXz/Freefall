@@ -25,7 +25,7 @@ class HomeRequest(
 
     fun ask(text: String) = with(activity) {
         cancel()
-        val session = ModelSession.current ?: return@with report(getString(R.string.control_model_setup))
+        val session = ModelSession.tasks ?: return@with report(getString(R.string.control_model_setup))
         if (!promptUnlocked() || !text.isVisibleValue(MAX_GOAL) || !session.config.isValid ||
             parseCommand(text) == Command.Stop || !standaloneMessage(text)) {
             return@with report(getString(R.string.model_refused))
@@ -45,11 +45,11 @@ class HomeRequest(
         pending = stopRequest
         report(getString(R.string.model_pending, session.config.model))
         kotlin.concurrent.thread(name = "Blu request") {
-            val result = runCatching { if (ModelSession.current === session) request() else null }.getOrNull()
+            val result = runCatching { if (ModelSession.tasks === session) request() else null }.getOrNull()
             runOnUiThread {
                 if (pending !== stopRequest) return@runOnUiThread
                 pending = null
-                if (!hasWindowFocus() || !promptUnlocked() || ModelSession.current !== session || result == null) {
+                if (!hasWindowFocus() || !promptUnlocked() || ModelSession.tasks !== session || result == null) {
                     report(getString(R.string.model_cancelled))
                     return@runOnUiThread
                 }
@@ -116,7 +116,7 @@ class HomeRequest(
         val token = version
         fun launch() {
             if (token == version && promptUnlocked() && !isFinishing && !isDestroyed &&
-                ModelSession.current === session && SystemClock.elapsedRealtime() - shown in 0 until Session.LIFETIME_MS) {
+                ModelSession.tasks === session && SystemClock.elapsedRealtime() - shown in 0 until Session.LIFETIME_MS) {
                 try {
                     startActivity(destination.intent(this))
                     report(getString(R.string.handoff_result))

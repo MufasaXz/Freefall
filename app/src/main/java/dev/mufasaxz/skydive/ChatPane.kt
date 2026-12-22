@@ -22,7 +22,7 @@ internal class ChatPane(
     close: () -> Unit,
     private val speak: (String) -> Unit,
 ) : LinearLayout(context) {
-    val session = BluChat()
+    val session = BluChat((context.applicationContext as? Sky)?.muse)
     private val palette = context.palette()
     private val font = resources.getFont(dev.freedive.R.font.pip_sans)
     private val entries = LinearLayout(context).apply { orientation = VERTICAL }

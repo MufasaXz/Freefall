@@ -14,6 +14,7 @@ import org.vosk.Model
 
 class Sky : Application() {
     internal val activityLog = ActionLog()
+    internal val muse by lazy { MuseLink(this) }
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
 
     override fun onCreate() {
@@ -23,6 +24,7 @@ class Sky : Application() {
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                        muse.stop()
                         ui?.endSpeech()
                         activityLog.clear()
                         engine.forgetOnLock()
@@ -339,6 +341,7 @@ class Session : Service() {
                     lastPartial = ""
                 } else if (locked) {
                     locked = false
+                    sky.muse.sync()
                     if (listening && !bluListening) captureName.value = WakeLease(sky.wake)
                 }
                 notification()
@@ -417,6 +420,7 @@ class Session : Service() {
         if (mic) {
             sky.prefs.edit().putBoolean("voiceStopped", false).apply()
             listening = true
+            sky.muse.sync()
         }
         notification()
         if (mic && intent?.action == "invoke") {
@@ -860,6 +864,7 @@ class Session : Service() {
         unregisterReceiver(lock)
         replies.shutdown()
         if (sky.session === this) sky.session = null
+        if (sky.ui == null) sky.muse.stop()
         mesh.close()
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
         sky.ui?.devicesChanged()

@@ -61,6 +61,8 @@
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic · Claude</string>
     <string name="provider_gemini">Google Gemini</string>
+    <string name="provider_muse">Muse</string>
+    <string name="provider_agentrouter">AgentRouter</string>
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_deepseek">DeepSeek</string>
     <string name="provider_ollama">Ollama</string>

@@ -11,7 +11,7 @@ internal var Context.followUpVoiceEnabled: Boolean
     }
 
 internal val PlannerConfig.supportsVision: Boolean
-    get() = Build.VERSION.SDK_INT >= 34 && !phone && provider != ModelProvider.DEEPSEEK
+    get() = Build.VERSION.SDK_INT >= 34 && !phone && provider != ModelProvider.MUSE && provider != ModelProvider.DEEPSEEK
 
 internal val PlannerConfig.isRealtime: Boolean
     get() = account == null && provider.isRealtime(model)
@@ -33,9 +33,9 @@ internal fun ModelProvider.isRealtime(model: String) = when (this) {
 internal enum class ScreenAccess { GOAL, CONTROLS, IMAGES }
 
 internal var Context.agentScreenAccess: Boolean
-    get() = (ModelSession.current?.access ?: ScreenAccess.GOAL) != ScreenAccess.GOAL
+    get() = (ModelSession.tasks?.access ?: ScreenAccess.GOAL) != ScreenAccess.GOAL
     set(value) {
-        val session = ModelSession.current ?: return
+        val session = ModelSession.tasks ?: return
         session.access = if (value) ScreenAccess.CONTROLS else ScreenAccess.GOAL
         if (!value) {
             session.earlyPlanning = false
@@ -45,23 +45,23 @@ internal var Context.agentScreenAccess: Boolean
     }
 
 internal var Context.earlyPlanning: Boolean
-    get() = ModelSession.current?.earlyPlanning == true && quickNavigation
+    get() = ModelSession.tasks?.earlyPlanning == true && quickNavigation
     set(value) {
-        ModelSession.current?.earlyPlanning = value && quickNavigation
+        ModelSession.tasks?.earlyPlanning = value && quickNavigation
     }
 
 internal var Context.agentLive: Boolean
-    get() = ModelSession.current?.let { it.live && it.access != ScreenAccess.GOAL && it.config.isRealtime } == true
+    get() = ModelSession.tasks?.let { it.live && it.access != ScreenAccess.GOAL && it.config.isRealtime } == true
     set(value) {
-        val session = ModelSession.current ?: return
+        val session = ModelSession.tasks ?: return
         if (!value && session.live) session.cancelRealtime()
         session.live = value && session.access != ScreenAccess.GOAL && session.config.isRealtime
     }
 
 internal var Context.agentVision: Boolean
-    get() = ModelSession.current?.access == ScreenAccess.IMAGES
+    get() = ModelSession.tasks?.access == ScreenAccess.IMAGES
     set(value) {
-        val session = ModelSession.current ?: return
+        val session = ModelSession.tasks ?: return
         if (session.access == ScreenAccess.GOAL) return
         if (!value && session.access == ScreenAccess.IMAGES) session.cancelRealtime()
         session.access = if (value && session.config.supportsVision) ScreenAccess.IMAGES else ScreenAccess.CONTROLS

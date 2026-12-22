@@ -33,7 +33,7 @@ internal const val SEARCH_PREVIEW_MS = 900L
 internal var Context.quickNavigation: Boolean
     get() = getSharedPreferences("control_options", Context.MODE_PRIVATE).getBoolean("quick_navigation", true)
     set(value) {
-        if (value != quickNavigation) ModelSession.current?.let(LiveCallService::revoke)
+        if (value != quickNavigation) ModelSession.tasks?.let(LiveCallService::revoke)
         if (!value) earlyPlanning = false
         getSharedPreferences("control_options", Context.MODE_PRIVATE).edit {
             putBoolean("quick_navigation", value)
@@ -47,7 +47,7 @@ internal class ControlPanel(
 ) {
     private val ui = ControlViews(service)
     private val main = Handler(Looper.getMainLooper())
-    private val model = ModelSession.current
+    private val model = ModelSession.tasks
     private val runner = ControlRunner(service, this)
     private val voicePill = VoicePill(service)
     private var feed: LiveFeed? = null
@@ -355,7 +355,7 @@ internal class ControlPanel(
         manager.addView(root, position)
         active = true
         // Establish the session here. No screen or words leave the panel until mic or submit.
-        if (service.agentLive && model != null && model === ModelSession.current && model.config.isValid) {
+        if (service.agentLive && model != null && model === ModelSession.tasks && model.config.isValid) {
             warm = model.connectRealtime()
         }
         main.postDelayed(collapse, 120_000)
@@ -387,7 +387,7 @@ internal class ControlPanel(
         warm = null
         val live = feed
         feed = null
-        val submit = goal != null && model != null && model === ModelSession.current &&
+        val submit = goal != null && model != null && model === ModelSession.tasks &&
             validAgentGoal(goal) && !wantsEmailDraft(goal)
         if (live == null) {
             if (idle != null && idle.available && submit && service.agentLive) return ListeningState(idle)
@@ -547,7 +547,7 @@ internal class ControlPanel(
         val followUp = resumeAt != null || (initialVoiceWindow != null && model != null && service.startVoiceFollowUp(model, voice))
         followUpWindow = if (followUp) resumeAt ?: initialVoiceWindow else null
         // If a standard follow-up cannot be armed, a one-shot request must still wait for final speech.
-        if (!followUp && !followUpRequested && model != null && model === ModelSession.current && useAgent.isChecked &&
+        if (!followUp && !followUpRequested && model != null && model === ModelSession.tasks && useAgent.isChecked &&
             (service.agentLive || service.earlyPlanning) &&
             window != null && model.config.isValid) {
             val channel = if (service.agentLive) warm?.takeIf { it.available } ?: model.connectRealtime() else null
@@ -573,7 +573,7 @@ internal class ControlPanel(
             // Only an explicit tap may use cloud audio. Automatic follow-ups stay local.
             val tap = BluControl.startTap
             if (tap != null && resumeAt == null && !followUp && useAgent.isChecked &&
-                model != null && model === ModelSession.current && CloudVoice.enabled && feed == null) {
+                model != null && model === ModelSession.tasks && (BluControl.museReady || CloudVoice.enabled) && feed == null) {
                 cancelTap = tap(object : BluControl.TapListener {
                     private fun current() = active && generation == voiceGeneration && voicePill.isShown
                     override fun ready() { if (current()) voicePill.ready() }
@@ -582,7 +582,7 @@ internal class ControlPanel(
                     override fun finish(text: String?, error: String) {
                         if (!current()) return
                         cancelTap = null
-                        if (text == null || ModelSession.current !== model || !service.promptUnlocked()) {
+                        if (text == null || ModelSession.tasks !== model || !service.promptUnlocked()) {
                             voicePill.reset()
                             done(error.ifBlank { service.getString(R.string.model_cancelled) }, false)
                         } else run(false, text)
@@ -642,7 +642,7 @@ internal class ControlPanel(
         if (!withModel && model != null && useAgent.isChecked && parseCommand(text) != Command.Stop) {
             val window = runner.windowId
             val stream = endFeed(text)
-            if (window == null || ModelSession.current !== model || !service.beginAgent(text, model, window, stream, voiceSource = followUpWindow.takeIf { fromVoiceFollowUp })) {
+            if (window == null || ModelSession.tasks !== model || !service.beginAgent(text, model, window, stream, voiceSource = followUpWindow.takeIf { fromVoiceFollowUp })) {
                 stream?.cancel()
                 service.endVoiceFollowUp()
                 service.watchContent(false)

@@ -40,6 +40,8 @@ private const val DRAW_TIMEOUT_MS = 120_000
 
 internal enum class ModelProvider(val title: Int, val url: String = "") {
     PHONE(R.string.provider_phone),
+    MUSE(R.string.provider_muse),
+    AGENTROUTER(R.string.provider_agentrouter, "https://agentrouter.org/v1"),
     CHATGPT(R.string.provider_chatgpt, "https://api.openai.com/v1"),
     OPENAI(R.string.provider_openai, "https://api.openai.com/v1"),
     ANTHROPIC(R.string.provider_anthropic, "https://api.anthropic.com/v1"),
@@ -69,7 +71,9 @@ internal class PlannerConfig(
     val endpoint = base?.takeIf { model.validModelId() && provider.acceptsPlanner(model) }?.let {
         URL(if (provider == ModelProvider.CHATGPT) "$it/responses" else "$it/chat/completions")
     }
-    val isValid get() = if (phone) baseUrl.isEmpty() && token.isEmpty() && account == null && model == PHONE_MODEL else endpoint != null
+    val isValid get() = if (provider == ModelProvider.MUSE)
+        baseUrl.isEmpty() && token.isEmpty() && account == null && model == "Muse"
+        else if (phone) baseUrl.isEmpty() && token.isEmpty() && account == null && model == PHONE_MODEL else endpoint != null
 
     private fun validatedBase(): String? {
         if (phone || account != null && (account.provider != provider || token.isNotEmpty())) return null
@@ -244,6 +248,7 @@ internal class PlannerClient(
     private val config: PlannerConfig,
     private val session: ModelTransport? = null,
     private val fallbackModel: String? = null,
+    private val muse: (suspend (String) -> String?)? = null,
     private val onQuota: (() -> Unit)? = null
 ) {
     private val transport = session ?: ModelTransport()
@@ -251,7 +256,7 @@ internal class PlannerClient(
     private val stopped = AtomicReference<PlannerError?>()
     private val active = AtomicReference<Call?>()
     private var exhausted = false
-    private val phoneJob = if (config.phone) Job() else null
+    private val phoneJob = if (config.phone || config.provider == ModelProvider.MUSE) Job() else null
 
     fun cancel() {
         if (stopped.compareAndSet(null, PlannerError.CANCELLED)) {
@@ -287,7 +292,17 @@ internal class PlannerClient(
         val budget = if (turn != null && (turn.artOnly || turn.goal.startsWith("draw ", true)))
             DRAW_TIMEOUT_MS else TIMEOUT_MS
         return execute(budget, { PlannerResult(error = it) }) {
-            if (phoneJob != null) phonePlan(transport, phoneJob, goal, shared, turn, delta)
+            if (config.provider == ModelProvider.MUSE) {
+                if (turn?.image != null || muse == null) return@execute PlannerResult(error = PlannerError.REFUSED)
+                val messages = turn?.messages(ModelProvider.MUSE) ?: plannerMessages(goal, shared)
+                val prompt = (0 until messages.length()).joinToString("\n") {
+                    messages.getJSONObject(it).getString("content")
+                }
+                if (prompt.length > 16000) return@execute PlannerResult(error = PlannerError.INPUT_LIMIT)
+                val answer = kotlinx.coroutines.runBlocking(requireNotNull(phoneJob)) { muse.invoke(prompt) }
+                    ?: return@execute PlannerResult(error = PlannerError.NETWORK)
+                phoneReply(answer.trim().removePrefix("```json").removeSuffix("```").trim(), goal, shared, turn != null)
+            } else if (phoneJob != null) phonePlan(transport, phoneJob, goal, shared, turn, delta)
             else try {
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta)
             } catch (e: ProviderFailure) {

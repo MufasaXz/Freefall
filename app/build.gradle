@@ -32,6 +32,7 @@ android {
 }
 dependencies {
     implementation project(':freedive')
+    implementation project(':muse')
     implementation 'androidx.core:core:1.17.0'
     implementation 'org.apache.commons:commons-compress:1.27.1'
     implementation 'com.google.android.material:material:1.14.0'

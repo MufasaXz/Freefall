@@ -57,7 +57,8 @@ internal data class TokenRates(val input: BigDecimal, val output: BigDecimal) {
 internal class ModelSession(
     val config: PlannerConfig,
     val rates: TokenRates?,
-    private val transport: ModelTransport = ModelTransport()
+    private val transport: ModelTransport = ModelTransport(),
+    private val muse: (suspend (String) -> String?)? = null,
 ) {
     // Freefall Home explains automatic request routing on its Connect page.
     @Volatile internal var backup: ModelSession? = null
@@ -88,7 +89,7 @@ internal class ModelSession(
         private set
 
     fun newRequest(onSwitch: ((ModelSession) -> Unit)? = null) =
-        PlannerClient(config, transport, fallbackModel, onQuota = {
+        PlannerClient(config, transport, fallbackModel, muse = muse, onQuota = {
             val next = Quota.promote(this)
             if (next != null) onSwitch?.invoke(next)
         }).also { requests++ }
@@ -116,6 +117,19 @@ internal class ModelSession(
     }
 
     companion object {
+        // Keep the photo and speech provider available while a paired Muse handles planning.
+        @Volatile private var paired: ModelSession? = null
+        val tasks get() = paired ?: current
+
+        @Synchronized fun useMuse(send: (suspend (String) -> String?)?, controls: Boolean) {
+            val old = paired
+            paired = send?.let {
+                ModelSession(PlannerConfig("", "Muse", provider = ModelProvider.MUSE), null, muse = it)
+                    .apply { if (controls) access = ScreenAccess.CONTROLS }
+            }
+            old?.transport?.close()
+        }
+
         @Volatile var current: ModelSession? = null
             @Synchronized set(value) {
                 val previous = field
@@ -201,6 +215,7 @@ class ModelSettings : Activity() {
         ControlService.connected?.hide()
         preparePipWindow()
         val previous = ModelSession.current
+        if (intent.action == "dev.freedive.CHATGPT_LOGIN") return signIn(ModelProvider.CHATGPT)
         if (intent.action == "dev.freedive.CHOOSE_PROVIDER") return providers()
         if (intent.action == LiveSettings.CHOOSE_PLANNER) {
             return configure(ModelProvider.OPENAI, previous?.takeIf { it.config.provider == ModelProvider.OPENAI })
@@ -267,7 +282,7 @@ class ModelSettings : Activity() {
             }
             group(R.string.model_key_choice, R.string.model_key_options, R.drawable.model_key, R.id.model_keys,
                 ModelProvider.OPENAI, ModelProvider.ANTHROPIC, ModelProvider.GEMINI, ModelProvider.OPENROUTER,
-                ModelProvider.DEEPSEEK)
+                ModelProvider.AGENTROUTER, ModelProvider.DEEPSEEK)
             group(R.string.model_server, R.string.model_server_hint, R.drawable.model_server, R.id.model_servers,
                 ModelProvider.OLLAMA, ModelProvider.LM_STUDIO, ModelProvider.CUSTOM)
             line(label(R.string.model_disclosure, 14).apply { gravity = Gravity.CENTER }, 20)

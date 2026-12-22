@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A short conversation belongs to one visible chat and one provider session. */
-internal class BluChat {
+internal class BluChat(private val muse: MuseLink? = null) {
     private val history = ArrayDeque<Pair<String, String>>()
     private var connection: ChatRequest? = null
     private var active: ChatRequest? = null
@@ -30,11 +30,11 @@ internal class BluChat {
         pending = null
     }
 
-    fun ask(scope: CoroutineScope, question: String, done: (String) -> Unit) {
+    fun ask(scope: CoroutineScope, question: String, spoken: Boolean = false, done: (String) -> Unit) {
         stop()
         shareableReply = false
         val client =
-            if (Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null) ChatRequest() else null
+            if (BluControl.keyModelName != null) ChatRequest() else null
         if (connection?.stillConnected() == false || (connection == null) != (client == null))
             history.clear()
         connection = client
@@ -46,8 +46,11 @@ internal class BluChat {
                 var failure: String? = null
                 val words = ChatIntent.words(question)
                 val basic = ChatIntent.shortReply(words) ?: localAnswer(Commands.request(words))
+                val preferred = if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
+                ensureActive()
                 val online =
-                    if (client != null && safe)
+                    if (!preferred.isNullOrBlank()) preferred
+                    else if (client != null && safe)
                         try {
                             withContext(Dispatchers.IO) {
                                 client.reply(
@@ -71,7 +74,7 @@ internal class BluChat {
                 active = null
                 val answer =
                     when {
-                        client != null && !client.stillConnected() ->
+                        preferred == null && client != null && !client.stillConnected() ->
                             "Your AI connection changed. Please ask again."
                         !response.isNullOrBlank() -> response.trim().take(6000)
                         !safe ->
@@ -87,7 +90,7 @@ internal class BluChat {
                         (client == null || client.stillConnected())
                 ) {
                     shareableReply = response.isNotBlank() && response.length <= 6000
-                    history.addLast(question to answer)
+                    if (preferred == null) history.addLast(question to answer) else history.clear()
                     while (history.size > 4) history.removeFirst()
                 }
                 pending = null
