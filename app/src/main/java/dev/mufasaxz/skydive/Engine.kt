@@ -2951,8 +2951,11 @@ class Engine(private val sky: Sky) {
     }
 
     private fun offlineDrawing(request: DrawingRequest, afterCloud: Boolean = false) {
-        if (DrawingRequest.kitten(request.idea))
-            return displayDrawing(request, null, SketchExamples.kitten())
+        if (!request.overlay || DrawingRequest.kitten(request.idea)) {
+            Illustrations.detailed(request.idea)?.let {
+                return displayDrawing(request, null, it)
+            }
+        }
         val path = Markings.illustration(request.idea)
         if (path != null) return displayDrawing(request, path)
         if (afterCloud) {
@@ -3113,7 +3116,7 @@ class Engine(private val sky: Sky) {
                             return@launch
                         }
                         val prompt =
-                            "Create a simple line drawing of the requested object. Output only plain integer x,y pairs between 0 and 100, separated by spaces. Each line is a separate stroke. Maximum 24 lines. No labels or markup. For example a triangle is 50,5 95,90 5,90 50,5. Object: $idea"
+                            "Draw a detailed original illustration. Output only plain integer x,y pairs between 0 and 100, separated by spaces. Each line is a separate stroke. Use up to 24 lines. Close the silhouette by repeating the first point. Add likeness, interior contours, texture, shadows and highlights. No labels or markup. For example a triangle is 50,5 95,90 5,90 50,5. Object: $idea"
                         val raw =
                             ai.generateContent(prompt).candidates.firstOrNull()?.text.orEmpty()
                         ensureActive()

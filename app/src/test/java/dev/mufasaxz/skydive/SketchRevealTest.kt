@@ -131,6 +131,25 @@ class SketchRevealTest {
     }
 
     @Test
+    fun detailedIllustrationsRespectStrokeLimitsAndKeepDistinctFeatures() {
+        for (name in listOf("butterfly", "blue whale", "cat")) {
+            val rows = requireNotNull(Illustrations.detailed(name))
+            assertTrue(rows.size in 36..124)
+            val page = SketchLayers.vector(null, rows, 720)
+            assertTrue(page.points.size > 500)
+            val bitmap = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bitmap)
+            c.drawColor(Color.BLACK)
+            c.drawBitmap(page.color, 0f, 0f, null)
+            System.getenv("SKY_RENDER_DIR")?.let { dir ->
+                File(dir, "detail-$name.png").outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            }
+        }
+    }
+
+    @Test
     fun blackPaperPreservesFinePhotoDetailAndReplayRestartsTheFronts() = runBlocking {
         val source = fixture()
         val layers = PhotoSketch.create(source, false)
