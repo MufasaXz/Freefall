@@ -2275,7 +2275,8 @@ class Main : ComponentActivity() {
             return
         }
         DrawingRequest.plainInk(question)?.let { prefs.edit().putBoolean("plainInk", it).apply() }
-        if (drawing && photo != null && PhotoSketch.direct(question)) {
+        val reference = if (drawing && photo == null) DrawingArt.reference(question) else null
+        if (reference != null || drawing && photo != null && PhotoSketch.direct(question)) {
             sky.recent.forget()
             lesson = null
             waitingForDrawing = true
@@ -2285,8 +2286,9 @@ class Main : ComponentActivity() {
                     val layers =
                         runCatching {
                                 withContext(Dispatchers.Default) {
-                                    PhotoSketch.create(
-                                        photo,
+                                    if (reference != null) DrawingArt.trace(resources, reference)
+                                    else PhotoSketch.create(
+                                        requireNotNull(photo),
                                         Regex("""(?i)original colou?rs?""")
                                             .containsMatchIn(question),
                                     )
@@ -2298,11 +2300,11 @@ class Main : ComponentActivity() {
                     studyJob = null
                     if (layers == null) {
                         studyBloom?.visibility = View.GONE
-                        studyStatus?.text = "I couldn’t trace this photo."
+                        studyStatus?.text = "I couldn’t trace this picture."
                         return@launch
                     }
                     sky.show("")
-                    openSketch("Photo sketch", null, null, false, layers)
+                    openSketch(if (reference != null) question else "Photo sketch", null, null, false, layers)
                 }
             return
         }
@@ -2344,7 +2346,7 @@ class Main : ComponentActivity() {
                                                 bytes.fill(0)
                                             }
                                         try {
-                                            PhotoSketch.create(bitmap, true)
+                                            PhotoSketch.create(bitmap, original = true, fullScene = true)
                                         } finally {
                                             bitmap.recycle()
                                         }

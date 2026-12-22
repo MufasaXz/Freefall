@@ -3282,6 +3282,10 @@ class Engine(private val sky: Sky) {
             return
         }
         val paper = !request.overlay && request.destination == null && sky.ui?.canDraw == true
+        if (paper && DrawingArt.reference(idea) != null) {
+            sky.ui?.study(idea, drawing = true)
+            return
+        }
         val detailed = DrawingArt.needsDetail(idea)
         if (paper && detailed && android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected) {
             sky.ui?.study(idea, drawing = true)

@@ -62,7 +62,11 @@ internal object PhotoSketch {
         return exterior
     }
 
-    suspend fun create(source: Bitmap, original: Boolean): SketchLayers {
+    suspend fun create(
+        source: Bitmap,
+        original: Boolean,
+        fullScene: Boolean = false,
+    ): SketchLayers {
         val factor = (1120f / max(source.width, source.height)).coerceAtMost(3f)
         val w = (source.width * factor).roundToInt().coerceAtLeast(3)
         val h = (source.height * factor).roundToInt().coerceAtLeast(3)
@@ -70,7 +74,8 @@ internal object PhotoSketch {
         val scaled = Bitmap.createScaledBitmap(source, w, h, true)
         scaled.getPixels(pixels, 0, w, 0, 0, w, h)
         if (scaled !== source) scaled.recycle()
-        val outside = paper(pixels, w, h)
+        // A dark dress or a night sky can touch every edge of a painting.
+        val outside = if (fullScene) BooleanArray(pixels.size) else paper(pixels, w, h)
         val gray = IntArray(w * h)
         val soft = IntArray(w * h)
         val histogram = IntArray(256)
@@ -136,6 +141,25 @@ internal object PhotoSketch {
                     if (boundary) 1f
                     else ((grad * 1.3f + ridge * .27f - 18f) / 57f).coerceIn(0f, 1f)
                 val tint = ramp[x + y]
+                val tone = ((soft[i] - low).toFloat() / range).coerceIn(0f, 1f)
+                if (fullScene) {
+                    // Broad, low-contrast features (cheeks, hair, folds) disappear
+                    // in an edge map. Layer fine diagonal pencil marks over a tonal
+                    // underdrawing, then accent the contours without flattening the color.
+                    val shade = sqrt(tone)
+                    val hatch = if ((x + 2 * y) % 9 < 2) .16f else 0f
+                    val cross = if ((2 * x - y) % 13 == 0) .10f else 0f
+                    val contour = ((grad - 5) / 52f).coerceIn(0f, 1f)
+                    val strength = tone * .58f + shade * (hatch + cross + .12f) + contour * .46f
+                    val pen = ColorUtils.blendARGB(tint, Color.WHITE, .77f)
+                    edges[i] =
+                        ColorUtils.setAlphaComponent(
+                            pen,
+                            (strength * 255).roundToInt().coerceIn(0, 255),
+                        )
+                    pixels[i] = ColorUtils.blendARGB(raw, Color.BLACK, contour * .17f)
+                    continue
+                }
                 if (weight > .04f) {
                     // Thin each ridge in the direction of the steepest gradient.
                     val step = if (abs(soft[b] - soft[a]) > abs(soft[v] - soft[u])) 1 else w
@@ -153,7 +177,6 @@ internal object PhotoSketch {
                             (weight * if (peak) 236f else 49f).roundToInt(),
                         )
                 }
-                val tone = ((soft[i] - low).toFloat() / range).coerceIn(0f, 1f)
                 val relief = if (original) raw or Color.BLACK else tint
                 val luminance = if (original) 1f else .26f + .74f * sqrt(tone)
                 val hatching = if (tone < .4f && (x + 2 * y) % 11 < 2) .13f else 0f
