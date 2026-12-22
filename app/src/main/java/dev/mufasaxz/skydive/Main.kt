@@ -448,6 +448,24 @@ class Main : ComponentActivity() {
         }
     }
 
+    private var afterBrightness: (() -> Unit)? = null
+    private val brightnessResult =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val apply = afterBrightness
+            afterBrightness = null
+            apply?.invoke()
+        }
+
+    internal fun allowBrightness(next: () -> Unit) {
+        afterBrightness = next
+        sky.show("Allow Modify system settings, then go back to apply brightness.")
+        runCatching { brightnessResult.launch(DeviceControls.brightnessPermission(sky)) }
+            .onFailure {
+                afterBrightness = null
+                sky.show("Allow Modify system settings for Freefall in Android Settings.")
+            }
+    }
+
     private val wifiResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (!sky.unlocked || Build.VERSION.SDK_INT < 30) return@registerForActivityResult

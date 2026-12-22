@@ -280,6 +280,9 @@ object DeviceControls {
             .onFailure { sky.speak("Flashlight unavailable. The camera may be busy.") }
     }
 
+    internal fun brightnessPermission(sky: Sky) =
+        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${sky.packageName}"))
+
     fun perform(sky: Sky, action: Action, launch: (Intent, String) -> Unit) {
         val audio = sky.getSystemService(AudioManager::class.java)
         try {
@@ -356,10 +359,7 @@ object DeviceControls {
                         )
                     } else
                         launch(
-                            Intent(
-                                Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                                Uri.parse("package:${sky.packageName}"),
-                            ),
+                            brightnessPermission(sky),
                             "Allow modify system settings for brightness, then repeat your request.",
                         )
                 }
