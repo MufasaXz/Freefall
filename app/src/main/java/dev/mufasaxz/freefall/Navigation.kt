@@ -1439,7 +1439,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     // those exact words. Focus it and let the keyboard check the actual contents.
     // This path can only insert into an empty editor, never replace its contents.
     private suspend fun tryPrompt(window: Int, name: String, body: String): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < 33 || screen.inputMethod == null) return false
+        // Even without keyboard access, focusing can clear a synthetic prompt.
+        // Only the subsequent, verified empty field can be edited in that case.
         var focused = false
         for (ms in longArrayOf(40, 75, 135, 220)) {
             screen.awaitUpdate(ms)
@@ -1458,6 +1459,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 focused = field.performAction(Node.ACTION_FOCUS)
                 continue
             }
+            if (android.os.Build.VERSION.SDK_INT < 33 || screen.inputMethod == null) return false
             if (screen.retryKeyboard(field, body, knownPlaceholder = true)) return true
         }
         return false
