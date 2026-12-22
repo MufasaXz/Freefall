@@ -71,6 +71,8 @@ class ImageRequestsTest {
                 }
             }
         val choices = models("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium", hydrogen)
+        assertEquals("gemini-3.8-flash", CloudVoice.selectModel(choices, speech=true))
+        assertEquals(hydrogen, CloudVoice.selectModel(choices))
         choices.getJSONObject(3).put("state", "RETIRED")
         assertEquals("gemini-helium", CloudVoice.selectModel(choices))
         choices.getJSONObject(2).put("deprecated", true)

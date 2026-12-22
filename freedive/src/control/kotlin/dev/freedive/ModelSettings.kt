@@ -87,7 +87,11 @@ internal class ModelSession(
     @Volatile var requests = 0
         private set
 
-    fun newRequest() = PlannerClient(config, transport, fallbackModel, onQuota = { Quota.promote(this) }).also { requests++ }
+    fun newRequest(onSwitch: ((ModelSession) -> Unit)? = null) =
+        PlannerClient(config, transport, fallbackModel, onQuota = {
+            val next = Quota.promote(this)
+            if (next != null) onSwitch?.invoke(next)
+        }).also { requests++ }
 
     fun liveRequest(offer: String): okhttp3.Call {
         check(current === this && access != ScreenAccess.GOAL)

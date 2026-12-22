@@ -14,6 +14,7 @@ class BluInk {
     class Stroke(val path: Path, val color: Int, val width: Float)
 
     private val session = ModelSession.current
+    @Volatile private var retry: BluInk? = null
     private val started = AtomicBoolean()
     @Volatile private var request: PlannerClient? = null
     @Volatile private var cancelled = false
@@ -21,6 +22,7 @@ class BluInk {
     fun cancel() {
         cancelled = true
         request?.cancel()
+        retry?.cancel()
     }
 
     private fun connected() =
@@ -55,11 +57,20 @@ class BluInk {
                     }
                 }
             }
-        val client = model.newRequest()
+        var next: ModelSession? = null
+        val client = model.newRequest { next = it }
         request = client
         return try {
             if (!connected()) return null
             val result = client.next(turn, stream?.let { it::feed })
+            // No device action or accepted stream is replayed. Only the rejected paper request
+            // can start again on this session's verified standby connection.
+            if (next != null && rows.isEmpty() && !cancelled && ModelSession.current === next) {
+                val alternate = BluInk()
+                retry = alternate
+                if (cancelled || alternate.session !== next) return null
+                return alternate.draw(prompt, preview)
+            }
             val page = result.action as? AgentAction.Draw ?: return null
             if (!connected() || page.canvas != null) return null
             // A completed response must agree with every stroke seen in the preview.
