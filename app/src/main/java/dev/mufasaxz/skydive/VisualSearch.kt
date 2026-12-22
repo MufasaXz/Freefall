@@ -249,17 +249,20 @@ class VisualSearch : ComponentActivity() {
             }
         add(query)
         val row = LinearLayout(this)
-        fun displayName() = if (store == Shop.GOOGLE) "All stores" else store.title
+        val country = Regions.selected(sky)
+        val regional = if (country == "IN") emptyList() else Market(country).stores
+        var direct: Retailer? = null
+        fun displayName() = direct?.name ?: if (store == Shop.GOOGLE) "All stores" else store.title
         val site = button(displayName()) {}
         site.setOnClickListener {
+            val labels =
+                if (country == "IN") Shop.entries.drop(1).map { it.title }
+                else regional.map { it.name }
             AlertDialog.Builder(this)
                 .setTitle("Search in")
-                .setItems(
-                    Shop.entries
-                        .map { if (it == Shop.GOOGLE) "All stores" else it.title }
-                        .toTypedArray()
-                ) { _, i ->
-                    store = Shop.entries[i]
+                .setItems((listOf("All stores") + labels).toTypedArray()) { _, i ->
+                    direct = regional.getOrNull(i - 1)
+                    store = if (country == "IN") Shop.entries[i] else Shop.GOOGLE
                     site.text = displayName()
                     ready()
                 }
@@ -278,9 +281,21 @@ class VisualSearch : ComponentActivity() {
                     query.error = "Use a product name"
                     return@button
                 }
-                if (store == Shop.GOOGLE) ResearchPage.open(this, Research(words))
-                else if (sky.screen == null) {
-                    runCatching { startActivity(store.search(words)) }
+                val selection = direct
+                if (store == Shop.GOOGLE && selection == null)
+                    ResearchPage.open(this, Research(words))
+                else if (sky.screen == null || selection != null) {
+                    runCatching {
+                            startActivity(
+                                if (selection == null) store.search(words, country)
+                                else
+                                    Intent(
+                                            Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(selection.url(words)),
+                                        )
+                                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                            )
+                        }
                         .onFailure {
                             note.text = "No shopping app or browser is available."
                             return@button

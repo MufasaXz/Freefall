@@ -46,6 +46,111 @@ class ResearchTest {
             )) assertNull(value, Research.parse(value))
     }
 
+    @Test
+    fun shoppingDoesNotHijackPrivateActions() {
+        for (text in
+            listOf(
+                "find my phone",
+                "find phone settings",
+                "search for book reviews in Telegram",
+                "find the phone in my contacts",
+                "show me my watch history",
+                "open Reddit and tap search",
+                "find book in Downloads",
+                "read Telegram channel Laptop Reviews",
+                "find this shirt on WhatsApp",
+                "find this shirt but do not search online",
+                "find a phone and send it to Mom",
+                "find this image in my files",
+            )) {
+            assertNull(text, Research.parse(text))
+            assertNull(text, Research.visual(text))
+        }
+        for ((text, query) in
+            listOf(
+                "what is the price of this pot" to "pot",
+                "find this phone and compare prices across stores" to "phone",
+                "find this red t shirt and compare the price between the various platforms" to
+                    "red t shirt",
+                "compare blue sneakers on different sites" to "blue sneakers",
+                "show me the lowest price of a laptop" to "laptop",
+                "can you find the cheapest Samsung phone" to "Samsung phone",
+            )) {
+            assertEquals(text, query, Research.parse(text)?.query)
+        }
+        assertEquals(
+            "shirt",
+            Research.visual("find this shirt in this photo and compare prices")?.query,
+        )
+        assertTrue(Research.parse("read reddit comments")!!.reddit)
+        assertEquals("www.amazon.co.uk", Shop.AMAZON.search("shirt", "GB").data?.host)
+        assertEquals("www.amazon.in", Shop.AMAZON.search("shirt", "IN").data?.host)
+        assertEquals("ca", Shop.GOOGLE.search("camera", "CA").data?.getQueryParameter("gl"))
+    }
+
+    @Test
+    fun currencyAndProductNeedToMatchBeforeRanking() {
+        fun list(
+            country: String,
+            price: String,
+            title: String = "Blue t-shirt",
+            query: String = "blue t shirt",
+        ): List<Market.Listing> {
+            val market = Market(country)
+            val source = WebFindings.source("https://www.${market.stores.first().domain}/product")!!
+            return market.prices(
+                WebFindings(listOf(WebFindings.Line("$title $price", listOf(source))), emptyList()),
+                query,
+            )
+        }
+        for ((region, amount) in
+            listOf(
+                "CA" to "CAD 1,200.50",
+                "AU" to "A$1,200.50",
+                "DE" to "€1.200,50",
+                "FR" to "EUR 1200.50",
+                "AE" to "AED 1200.50",
+                "IN" to "Rs. 1,200.50",
+            )) {
+            assertEquals(region, 120050L, list(region, amount).single().offer.pennies)
+        }
+        assertEquals("JPY", list("JP", "¥2,499").single().offer.currency)
+        for (price in
+            listOf(
+                "US$400",
+                "USD 25",
+                "INR 10 ₹20",
+                "₹20.555",
+                "₹399 / month EMI",
+                "₹399 USD 7",
+                "₹0",
+                "₹15,001,222,000,000,000,001",
+            )) {
+            assertTrue(price, list("IN", price).isEmpty())
+        }
+        val source = WebFindings.source("https://www.amazon.in/product")!!
+        val claim =
+            WebFindings.Line(
+                "Baby blue t-shirt ₹500",
+                listOf(source),
+                mapOf(source to listOf("Baby blue t-shirt")),
+            )
+        assertTrue(
+            Market("IN").prices(WebFindings(listOf(claim), emptyList()), "blue t shirt").isEmpty()
+        )
+        val complete = claim.copy(claims = mapOf(source to listOf(claim.text)))
+        assertEquals(
+            "₹500",
+            Market("IN")
+                .prices(WebFindings(listOf(complete), emptyList()), "blue t shirt")
+                .single()
+                .offer
+                .display,
+        )
+        assertTrue(list("IN", "₹500", "Red t-shirt").isEmpty())
+        assertTrue(list("IN", "₹500", "Blue phone 4", "blue phone 5").isEmpty())
+    }
+
     private fun citations() =
         WebFindings(
             listOf(

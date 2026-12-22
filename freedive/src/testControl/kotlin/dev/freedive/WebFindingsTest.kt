@@ -64,6 +64,10 @@ class WebFindingsTest {
             assertEquals("Price ₹850", findings.lines.single().text)
             assertEquals("flipkart.com", findings.lines.single().sources.single().host)
             assertEquals(google, findings.suggestions.isNotEmpty())
+            val line = findings.lines.single()
+            if (google)
+                assertEquals("Price ₹850", line.claims?.get(line.sources.single())?.single())
+            else assertNull(line.claims)
         }
         for (url in
             listOf(

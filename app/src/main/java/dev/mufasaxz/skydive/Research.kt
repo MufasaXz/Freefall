@@ -121,24 +121,113 @@ internal class Market(val code: String) {
         val source: WebFindings.Source,
     )
 
-    fun prices(result: WebFindings): List<Listing> =
+    // Web results can carry an ISO code even when a shop uses a shared symbol like $.
+    // Keep the accessibility cart parser separate from these display-only results.
+    private fun readPrice(line: String): Offers.Offer? {
+        val match = amount.findAll(line).singleOrNull() ?: return null
+        val unit = match.groupValues[1].uppercase()
+        val local =
+            when (unit) {
+                "₹",
+                "RS",
+                "RS." ->
+                    if (currency in setOf("PKR", "LKR", "NPR") && unit != "₹") currency else "INR"
+                "€" -> "EUR"
+                "£" -> "GBP"
+                "¥",
+                "￥" -> "JPY"
+                "$" -> if (currency in setOf("CAD", "AUD", "SGD", "MXN")) currency else "USD"
+                "US$" -> "USD"
+                "CA$",
+                "C$" -> "CAD"
+                "AU$",
+                "A$" -> "AUD"
+                "S$" -> "SGD"
+                "R$" -> "BRL"
+                else -> unit
+            }
+        if (local != currency) return null
+        val number = match.groupValues[2]
+        val normalized =
+            when {
+                standard.matches(number) -> number.replace(",", "")
+                currency in setOf("EUR", "TRY", "BRL", "PLN", "SEK") &&
+                    continental.matches(number) -> number.replace(".", "").replace(",", ".")
+                else -> return null
+            }
+        if (normalized.substringBefore(".").length > 9 || currency == "JPY" && "." in normalized)
+            return null
+        val label = line.removeRange(match.range).trim(' ', '.', ',', '|', '-')
+        if (!Offers.isListing(line)) return null
+        val value = normalized.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: return null
+        if (value <= 0L) return null
+        return Offers.Offer(0, label, currency, value, match.value)
+    }
+
+    private fun relevant(product: String, query: String): Boolean {
+        fun terms(text: String) =
+            tokens
+                .findAll(text.lowercase().replace(tee, "shirt"))
+                .map { it.value }
+                .filter { it !in filler }
+                .toSet()
+        val required = terms(query)
+        val actual = terms(product)
+        return required.all { it in actual }
+    }
+
+    companion object {
+        private val tokens = Regex("""[\p{L}\p{N}]+""")
+        private val tee = Regex("""\bt[ -]?shirts?\b""")
+        private val filler =
+            setOf(
+                "in",
+                "for",
+                "the",
+                "a",
+                "an",
+                "with",
+                "this",
+                "color",
+                "colour",
+                "of",
+                "and",
+                "me",
+            )
+
+        internal fun includesPrice(value: String) = amount.containsMatchIn(value)
+
+        private val amount =
+            Regex(
+                """(?i)(?<![\w.])(₹|Rs\.?|INR|USD|GBP|EUR|CAD|AUD|SGD|JPY|PLN|SEK|EGP|SAR|AED|MXN|BRL|TRY|NPR|BDT|PKR|LKR|€|£|¥|￥|(?:US|CA|AU|C|A|S|R)?\$)\s*(\d+(?:[,.]\d+)*)(?![\w]|[.,]\d)"""
+            )
+        private val standard =
+            Regex("""(?:\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+|\d{1,8})(?:\.\d{1,2})?""")
+        private val continental = Regex("""(?:\d{1,3}(?:\.\d{3})+|\d{1,8})(?:,\d{1,2})?""")
+    }
+
+    fun prices(result: WebFindings, query: String = ""): List<Listing> =
         result.lines
             .mapNotNull { line ->
                 val retailer =
                     stores.singleOrNull { store -> line.sources.any(store::matches) }
                         ?: return@mapNotNull null
-                val offer =
-                    Offers.candidates(Page(0, listOf(Control(line.text))), "").singleOrNull()
-                        ?: return@mapNotNull null
-                if (offer.currency != currency) return@mapNotNull null
+                val offer = readPrice(line.text) ?: return@mapNotNull null
                 val product =
-                    offer.title.replace(retailer.name, "", true).trim(' ', '|', '-', '•', ':', '·')
-                if (product.count(Char::isLetter) < 3) return@mapNotNull null
-                Listing(
-                    retailer,
-                    offer.copy(title = product),
-                    line.sources.first(retailer::matches),
-                )
+                    offer.title
+                        .replace(retailer.domain, "", true)
+                        .replace(retailer.name, "", true)
+                        .replace(retailer.name.substringBefore(' '), "", true)
+                        .trim(' ', '|', '-', '•', ':', '·')
+                if (product.count(Char::isLetter) < 3 || !relevant(product, query))
+                    return@mapNotNull null
+                val cited =
+                    line.sources.firstOrNull { source ->
+                        retailer.matches(source) &&
+                            (line.claims == null ||
+                                line.claims?.get(source)?.any { offer.display in it } == true)
+                    } ?: return@mapNotNull null
+                Listing(retailer, offer.copy(title = product), cited)
             }
             .sortedBy { it.offer.pennies }
             .distinctBy { it.store }
@@ -157,7 +246,7 @@ internal data class Research(
             if (advice)
                 """Recommend up to three actual models available inside the stated budget. Keep the budget and intended use. For each, give the price if known, one reason, and a drawback. End with a concise best pick. Separate specifications from opinions."""
             else
-                """Compare like-for-like listings on $sources. Find the exact product, size and variant when specified. Return one line per retailer with its name, item, variant, and one current full price in ${market.currency}. Cite the retailer product page on that line. Omit ads, EMI, deals requiring coupons and unavailable items. Don't claim a global minimum."""
+                """Compare like-for-like listings on $sources. Find the exact product, size and variant when specified. Return one line per retailer with its name, item, variant, and one current full price. Prefix the number with the ISO code ${market.currency} and use a period for decimals. Cite the retailer product page on that line. Omit ads, EMI, deals requiring coupons and unavailable items. Don't claim a global minimum."""
         val comments =
             if (reddit)
                 " Also look for relevant public Reddit comments. Cite the discussion separately and label opinions. Do not invent comments."
@@ -204,13 +293,38 @@ Use plain text with native URL citations on every line. No tables, links in text
             Regex(
                 """(?i)^(?:find|look for|show|search|check|recommend|suggest|tell|compare|prices?|which|what|best|cheapest|read|give|help me|can you|open (?:google|reddit)|i want|is )\b"""
             )
+        // A shopping word in the name of a chat, file, or system control is not a public query.
+        private val localAction =
+            Regex(
+                """(?i)\b(?:messages?|screens? (?:on|off)|telegram|whats ?app|gmail|signal|instagram|contacts?|e-?mails?|chats?|channel|grp|files?|downloads?|history|tap|click|turn|navigate|switch|alarm|timer|clipboard|password|passcode|copy|type|paste|settings|battery|lost|missing|locator)\b|\bmy (?:mobile )?phone\b|\b(?:book|phone) (?:a|my|the|me|him|her)\b"""
+            )
+        private val unrelated =
+            Regex("""(?i)\b(?:no|not|don['’]?t|instead|never|avoid|without|nahi|mat)\b""")
+        private val shoppingStart =
+            Regex(
+                """(?i)^(?:find(?: (?:this|me|a|the))?|search(?: for)? this|look for (?:this|a)|show me this|i want (?:a|this)) """
+            )
+        private val priceEnd =
+            Regex(
+                """(?i)(?:,? (?:and |then )?(?:compare|check|show|tell|find) (?:me )?(?:the )?(?:least |lowest |best )?prices?| (?:across|between|on|in) (?:all |different |various |multiple |shopping |other |the |platforms|sites|stores|amazon|flipkart|meesho|myntra|google)| (?:for the )?(?:lowest |best |least )?prices?$).*$"""
+            )
+        private val comparisonWords =
+            Regex(
+                """(?i)\b(?:on|in|across|between) (?:all |the |various |multiple |other |different )?(?:sites|platforms|apps|shops|retailers|stores)\b"""
+            )
         private val details =
             Regex(
-                """(?i)^(?:find|show|search(?: for)?|look for|compare|check|get|tell)(?: me)? (?:the |a |an |this )?(?:(?:lowest |least |best )?prices? (?:for|of) |cheapest )?(?:the |this |a |an )?"""
+                """(?i)^(?:(?:can|could) you )?(?:(?:what(?: is|'s)|find|show|search(?: for)?|look for|compare|check|get|tell|i want)(?: me)? )?(?:the |a |an |this )?(?:(?:lowest |least |best )?prices? (?:for |of )?|cheapest )?(?:the |this |a |an )?"""
             )
 
         fun visual(text: String): Shopping? {
-            if (text.length > 240 || skip.containsMatchIn(text) || !ask.containsMatchIn(text))
+            if (
+                text.length > 240 ||
+                    skip.containsMatchIn(text) ||
+                    localAction.containsMatchIn(text) ||
+                    unrelated.containsMatchIn(text) ||
+                    !ask.containsMatchIn(text)
+            )
                 return null
             if (
                 !screen.containsMatchIn(text) &&
@@ -223,7 +337,8 @@ Use plain text with native URL citations on every line. No tables, links in text
             if (
                 !compare.containsMatchIn(text) &&
                     !text.startsWith("find ", true) &&
-                    !text.startsWith("search ", true)
+                    !text.startsWith("search ", true) &&
+                    !text.startsWith("look for ", true)
             )
                 return null
             val item =
@@ -246,12 +361,22 @@ Use plain text with native URL citations on every line. No tables, links in text
                 text.length !in 5..300 ||
                     !ask.containsMatchIn(text) ||
                     skip.containsMatchIn(text) ||
+                    localAction.containsMatchIn(text) ||
+                    unrelated.containsMatchIn(text) ||
                     screen.containsMatchIn(text)
             )
                 return null
             if (Regex("""(?i)^open (?:google|reddit)$""").matches(text)) return null
             if (Regex("""(?i)^open (?!google\b|reddit\b)""").containsMatchIn(text)) return null
-            val reddit = text.contains("reddit", true)
+            val reddit = Regex("""(?i)\breddit\b""").containsMatchIn(text)
+            if (
+                reddit &&
+                    !Regex(
+                            """(?i)\b(?:read|reviews?|comments?|opinions?|best|suggest|recommend|compare|budget|under|below|price|cheapest)\b"""
+                        )
+                        .containsMatchIn(text)
+            )
+                return null
             val advice =
                 recommendation.containsMatchIn(text) &&
                     budget.containsMatchIn(text) &&
@@ -259,20 +384,15 @@ Use plain text with native URL citations on every line. No tables, links in text
             if (advice) return Research(text, true, reddit)
             if (
                 !compare.containsMatchIn(text) &&
-                    !(Regex("""(?i)^(?:find|search for|look for) (?:this |me |a |the )?""")
-                        .containsMatchIn(text) && product.containsMatchIn(text))
+                    !(shoppingStart.containsMatchIn(text) && product.containsMatchIn(text)) &&
+                    !(text.startsWith("compare ", true) && comparisonWords.containsMatchIn(text))
             )
                 return null
             val query =
                 text
                     .replaceFirst(details, "")
                     .replaceFirst(Regex("""(?i)^(?:the |lowest |least )?prices? (?:of|for) """), "")
-                    .replace(
-                        Regex(
-                            """(?i)(?:,? (?:and |then )?(?:compare|check|show|tell|find) (?:me )?(?:the )?(?:least |lowest |best )?prices?| (?:across|between|on) (?:all |different |various |multiple |shopping |other |the |platforms|sites|stores|amazon|flipkart|meesho|myntra)).*$"""
-                        ),
-                        "",
-                    )
+                    .replace(priceEnd, "")
                     .replace(Regex("""(?i)\bt[ -]?shir\b"""), "t-shirt")
                     .replace(Regex("""(?i)\bcolou?r """), "")
                     .trim()
