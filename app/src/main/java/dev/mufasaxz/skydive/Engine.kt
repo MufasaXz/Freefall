@@ -61,6 +61,7 @@ class Engine(private val sky: Sky) {
         recentSearch = null
         lastResearch = null
         sky.lastPhoto = null
+        sky.ui?.clearAttachment()
         sky.ui?.closePicture()
         cancel()
         screen?.clear()
@@ -145,6 +146,7 @@ class Engine(private val sky: Sky) {
         val s = Commands.clean(text)
         val mesh = sky.session?.mesh
         if (s in Commands.stop) {
+            sky.ui?.clearAttachment()
             if (android.os.Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
             sky.session?.pause()
             screen?.clear()
@@ -192,6 +194,16 @@ class Engine(private val sky: Sky) {
             )
         if (!fromPeer) {
             if (voiceFirst != null) sky.ui?.heard(text)
+            if (sky.ui?.handleAttachment(text) == true) return
+            if (ImagePrompt.create(text)) {
+                val context =
+                    sky.ui
+                        ?: screen
+                        ?: if (android.os.Build.VERSION.SDK_INT >= 31) BluControl.overlayService
+                        else null
+                if (context == null) return status("Open Freefall to create an image.")
+                return ImageStudio.open(context, text)
+            }
             if (s in setOf("hello", "hi", "hey", "hi blu", "hello blu"))
                 return status("Hi! What can I do for you?")
             if (s in setOf("what can you do", "what can i ask you", "what can i say"))
@@ -1532,7 +1544,7 @@ class Engine(private val sky: Sky) {
         val name =
             BluControl.modelName
                 ?: return status(
-                    "Choose a model in + under Models & access. You can still draw, launch apps and use phone tools."
+                    "Choose a model in Settings under Models & access. You can still draw, launch apps and use phone tools."
                 )
         if (question.length !in 1..512) return status("Try a shorter request.")
         val access = sketch == null && BluControl.connected
@@ -1576,7 +1588,7 @@ class Engine(private val sky: Sky) {
                 offerModel(question)
             else ->
                 status(
-                    "I don’t have a local action for that yet. Try “Ask online” for a question or tap + for more options."
+                    "I don’t have a local action for that yet. Try “Ask online” for a question or open Voice examples in Settings."
                 )
         }
     }

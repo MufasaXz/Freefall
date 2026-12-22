@@ -561,17 +561,56 @@ class BluRenderTest {
         app.active = false
         app.border.sync()
         app.show("")
-        all(root).first { it.contentDescription == "More options" }.performClick()
-        val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-        val choices = all(menu.window!!.decorView).filterIsInstance<TextView>()
-        assertTrue(choices.any { it.text == "Phone tools" })
-        val models = choices.first { it.text == "Models & access" }
-        ((models.parent as View).parent as View).performClick()
+        all(root).first { it.contentDescription == "Attach image" }.performClick()
+        val picker = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_GET_CONTENT, picker.action)
+        assertEquals("image/*", picker.type)
+        val photo =
+            Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.rgb(245, 217, 204))
+                Canvas(this)
+                    .drawCircle(76f, 84f, 51f, Paint().apply { color = Color.rgb(130, 87, 226) })
+            }
+        val uri = android.net.Uri.parse("content://photos/private/sample.jpg")
+        input.setText("Find similar products and compare prices")
+        ui.attachImage(uri, photo)
+        frame("attachment")
+        assertTrue(
+            ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        )
+        assertEquals("Find similar products and compare prices", input.text.toString())
+        assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
+        all(root).first { it.contentDescription == "Remove attachment" }.performClick()
+        assertFalse(
+            ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        )
+        assertEquals(View.VISIBLE, find("Phones").visibility)
+        ui.attachImage(uri, photo)
+        all(root).first { it.contentDescription == "Send request" }.performClick()
+        val lookup = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(VisualSearch::class.java.name, lookup.component?.className)
+        assertNull(lookup.data)
+        val visual = Robolectric.buildActivity(VisualSearch::class.java, lookup).setup()
+        val target = all(visual.get().window.decorView).filterIsInstance<CircleSelection>().single()
+        assertSame(photo, target.photo)
+        assertNull(org.robolectric.Shadows.shadowOf(visual.get()).nextStartedActivity)
+        assertEquals(Color.WHITE, target.crop()!!.getPixel(0, 0))
+        assertEquals(photo.getPixel(0, 0), target.crop(fullPhoto = true)!!.getPixel(0, 0))
+        visual.pause().stop().destroy()
+        ui.attachImage(uri, photo)
+        ui.submitVoice("what is this")
+        val ask = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(ImageStudio::class.java.name, ask.component?.className)
+        assertNull(ask.data)
+        assertTrue(all(root).none { it.contentDescription == "Remove attachment" })
+        ui.attachImage(uri, photo)
+        app.engine.forgetOnLock()
+        assertFalse(ui.handleAttachment("what is this"))
+        app.engine.run("generate an image of a violet flower")
         assertEquals(
-            dev.freedive.PipSettings::class.java.name,
+            ImageStudio::class.java.name,
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.component?.className,
         )
-        assertFalse(menu.isShowing)
         assertFalse(
             all(root).filterIsInstance<TextView>().any {
                 it.text == "Draw" || it.text == "Float Blu"
@@ -581,6 +620,13 @@ class BluRenderTest {
         all(root).first { it.contentDescription == "Settings" }.performClick()
         frame("settings")
         assertNotNull(find("Float Blu"))
+        assertNotNull(find("Phone tools"))
+        val models = find("Models & access")
+        ((models.parent as View).parent as View).performClick()
+        assertEquals(
+            dev.freedive.PipSettings::class.java.name,
+            org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.component?.className,
+        )
         assertFalse(
             all(root).filterIsInstance<TextView>().any {
                 it.text == "Meet Blu" || it.text == "Floating assistant"

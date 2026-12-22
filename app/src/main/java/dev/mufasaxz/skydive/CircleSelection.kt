@@ -165,9 +165,13 @@ internal class CircleSelection(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Pixels outside the oval are masked before either OCR or upload. */
-    fun crop(): Bitmap? {
+    /**
+     * Only an explicit comparison of an attachment uses the whole photo. Circle selections are
+     * masked.
+     */
+    fun crop(fullPhoto: Boolean = false): Bitmap? {
         val src = photo ?: return null
+        if (fullPhoto) rect.set(0f, 0f, 1f, 1f)
         val w = rect.width() * src.width
         val h = rect.height() * src.height
         if (w < 4 || h < 4) return null
@@ -180,11 +184,18 @@ internal class CircleSelection(context: Context) : View(context) {
             )
         val canvas = Canvas(result)
         canvas.drawColor(Color.WHITE)
-        canvas.clipPath(
-            Path().apply {
-                addOval(0f, 0f, result.width.toFloat(), result.height.toFloat(), Path.Direction.CW)
-            }
-        )
+        if (!fullPhoto)
+            canvas.clipPath(
+                Path().apply {
+                    addOval(
+                        0f,
+                        0f,
+                        result.width.toFloat(),
+                        result.height.toFloat(),
+                        Path.Direction.CW,
+                    )
+                }
+            )
         canvas.scale(scale, scale)
         canvas.drawBitmap(
             src,

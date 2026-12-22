@@ -17,10 +17,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.freedive.BluControl
 import dev.freedive.CloudVoice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class Main : ComponentActivity() {
     private val sky
@@ -822,6 +826,11 @@ class Main : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        if (attachment != null || loadingImage != null) clearAttachment()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         closePicture()
         oneShot?.shutdown()
@@ -907,6 +916,8 @@ class Main : ComponentActivity() {
         sky.drawing.leaveActivity()
         endSpeech()
         stopInput()
+        clearAttachment()
+        phonesPill = null
         page = next
         val intro = next == "welcome"
         reveal = emptyList()
@@ -1646,103 +1657,153 @@ class Main : ComponentActivity() {
         }
     }
 
-    private fun more() {
-        val menu = android.app.Dialog(this)
-        menu.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val panel =
+    private data class Attachment(val uri: android.net.Uri, val bitmap: Bitmap)
+
+    private var attachment: Attachment? = null
+    private var attachmentView: LinearLayout? = null
+    private var phonesPill: View? = null
+    private var loadingImage: kotlinx.coroutines.Job? = null
+    private val imagePicker =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri == null || page != "home" || !sky.unlocked) return@registerForActivityResult
+            loadingImage?.cancel()
+            loadingImage =
+                lifecycleScope.launch {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                    require(uri.scheme == "content")
+                                    val bitmap =
+                                        ImageDecoder.decodeBitmap(
+                                            ImageDecoder.createSource(contentResolver, uri)
+                                        ) { decoder, info, _ ->
+                                            val edge = maxOf(info.size.width, info.size.height)
+                                            require(edge in 1..64000)
+                                            decoder.setTargetSampleSize((edge + 1799) / 1800)
+                                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                        }
+                                    Attachment(uri, bitmap)
+                                }
+                                .getOrNull()
+                        }
+                    if (page != "home" || !sky.unlocked || isFinishing) return@launch
+                    if (result == null) {
+                        sky.show("Can’t read this image. Choose another one.")
+                        return@launch
+                    }
+                    attachImage(result.uri, result.bitmap)
+                }
+        }
+
+    internal fun clearAttachment() {
+        loadingImage?.cancel()
+        loadingImage = null
+        attachment = null
+        attachmentView?.let { content.removeView(it) }
+        attachmentView = null
+        phonesPill?.visibility = View.VISIBLE
+        if (page == "home") {
+            editor?.hint = "Ask Blu anything"
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    internal fun attachImage(uri: android.net.Uri, bitmap: Bitmap) {
+        if (page != "home" || !sky.unlocked || uri.scheme != "content" || bitmap.isRecycled) return
+        attachment = Attachment(uri, bitmap)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        attachmentView?.let { content.removeView(it) }
+        phonesPill?.visibility = View.GONE
+        editor?.hint = "Ask about this photo"
+        val tray =
+            LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = glass(22)
+                setPadding(dp(8), dp(8), dp(6), dp(8))
+            }
+        tray.addView(
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
+                background = glass(14)
+                clipToOutline = true
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Selected image"
+            },
+            dp(54),
+            dp(54),
+        )
+        tray.addView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background =
-                    GradientDrawable(
-                            GradientDrawable.Orientation.TOP_BOTTOM,
-                            intArrayOf(colors.card, colors.base),
-                        )
-                        .apply { cornerRadius = dp(30).toFloat() }
-                setPadding(dp(14), dp(16), dp(14), dp(18))
-            }
-        panel.addView(
-            label("Ask Blu", 24, fg, true).apply { setPadding(dp(12), dp(4), dp(12), dp(12)) }
+                setPadding(dp(12), 0, 0, 0)
+                addView(label("Circle to Search", 15, fg, true))
+                val connected = aiAvailable && CloudVoice.connected
+                addView(
+                    label(
+                        if (connected) "Shares with ${CloudVoice.provider?.label} when you send"
+                        else "Connect AI for image questions",
+                        12,
+                        muted,
+                    )
+                )
+            },
+            LinearLayout.LayoutParams(0, -2, 1f),
         )
-        fun item(icon: Int, title: String, hint: String, action: () -> Unit) {
-            val row =
-                LinearLayout(this).apply {
-                    background = glass(20)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(14), dp(13), dp(14), dp(13))
-                    isFocusable = true
-                    filterTouchesWhenObscured = true
-                    setOnClickListener {
-                        menu.dismiss()
-                        action()
-                    }
-                }
-            row.addView(
-                ImageView(this).apply {
-                    setImageResource(icon)
-                    setColorFilter(accent)
-                },
-                dp(24),
-                dp(24),
-            )
-            val copy =
-                LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), 0, dp(10), 0)
-                    addView(label(title, 16, fg, true))
-                    addView(label(hint, 13, muted).apply { setPadding(0, dp(3), 0, 0) })
-                }
-            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(label("›", 22, muted))
-            panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        tray.addView(
+            label("×", 26, fg).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Remove attachment"
+                isFocusable = true
+                setOnClickListener { clearAttachment() }
+            },
+            dp(48),
+            dp(48),
+        )
+        tray.isFocusable = true
+        tray.setOnClickListener { if (sky.unlocked) handleAttachment("circle to search") }
+        attachmentView = tray
+        content.addView(tray, content.indexOfChild(composer), LinearLayout.LayoutParams(-1, -2))
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            tray.alpha = 0f
+            tray.translationY = dp(8).toFloat()
+            tray.animate().alpha(1f).translationY(0f).setDuration(210).start()
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            BluControl.modelName?.let { model ->
-                item(
-                    R.drawable.bubble,
-                    "Ask $model",
-                    "Use your current model and sharing choices",
-                ) {
-                    editor?.apply {
-                        if (!text.startsWith("Use Blu to ", true)) text.insert(0, "Use Blu to ")
-                        setSelection(length())
-                        requestFocus()
-                        getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
-                    }
-                }
+    }
+
+    internal fun handleAttachment(text: String): Boolean {
+        val selected = attachment ?: return false
+        if (page != "home" || !sky.unlocked || sky.ui !== this) return false
+        val action = ImagePrompt.attached(text)
+        if (action == ImagePrompt.Action.IGNORE) return false
+        when (action) {
+            ImagePrompt.Action.COMPARE,
+            ImagePrompt.Action.CIRCLE ->
+                VisualSearch.open(
+                    sky,
+                    Shopping(ImagePrompt.item(text), visual = true, compare = true),
+                    selected.bitmap,
+                    autoCompare = action == ImagePrompt.Action.COMPARE,
+                )
+            ImagePrompt.Action.CREATE,
+            ImagePrompt.Action.ASK ->
+                ImageStudio.open(
+                    this,
+                    text,
+                    selected.uri,
+                    generate = action == ImagePrompt.Action.CREATE,
+                )
+            ImagePrompt.Action.SHARE -> {
+                val file = Commands.fileRequest(text) ?: return false
+                val pkg = file.app?.let(Apps::messenger) ?: return false
+                reviewCapture(
+                    selected.uri,
+                    Sky.Picker(null, "image/*", pkg, recipient = file.recipient),
+                )
             }
-            item(
-                R.drawable.shield,
-                "Models & access",
-                BluControl.modelName ?: "Choose a model and what it can see",
-            ) {
-                startActivity(BluControl.options(this))
-            }
-            item(R.drawable.phones, "Phone tools", "Shortcuts, timers and conversions") {
-                startActivity(BluControl.tools(this))
-            }
+            ImagePrompt.Action.IGNORE -> return false
         }
-        item(R.drawable.paint, "Circle to Search", "Find an item in a photo or screenshot") {
-            VisualSearch.open(sky, Shopping(visual = true), null)
-        }
-        item(
-            R.drawable.mic,
-            "Hands-free voice",
-            accentLabel() + if (sky.session?.ready == true) " · Listening" else " · Set up",
-        ) {
-            showPage("access")
-        }
-        item(R.drawable.wave, "Voice examples", "Try drawing, messages and phone controls") {
-            showPage("help")
-        }
-        menu.setContentView(ScrollView(this).apply { addView(panel) })
-        menu.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setDimAmount(.54f)
-            attributes = attributes.apply { y = dp(14) }
-        }
-        menu.show()
-        menu.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(24), dp(530)), -2)
+        clearAttachment()
+        return true
     }
 
     internal fun showMode(guide: Boolean): Boolean {
@@ -2161,6 +2222,7 @@ class Main : ComponentActivity() {
                 isFocusable = true
                 setOnClickListener { showPage("devices") }
             }
+        phonesPill = phones
         content.addView(
             phones,
             LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL },
@@ -2172,7 +2234,12 @@ class Main : ComponentActivity() {
                 setPadding(dp(8), dp(9), dp(11), dp(9))
             }
         row.addView(
-            icon(R.drawable.plus, "More options") { more() }.apply { background = null },
+            icon(R.drawable.plus, "Attach image") {
+                    stopInput()
+                    runCatching { imagePicker.launch("image/*") }
+                        .onFailure { sky.show("No photo picker available.") }
+                }
+                .apply { background = null },
             dp(48),
             dp(48),
         )
@@ -2199,6 +2266,10 @@ class Main : ComponentActivity() {
         editor = input
         input.setOnFocusChangeListener { _, _ -> refresh() }
         fun go() {
+            if (loadingImage?.isActive == true) {
+                sky.show("Opening photo…")
+                return
+            }
             val request = input.text.toString()
             if (request.isBlank()) {
                 if (voiceTap != null || direct?.isListening == true || modelRequest?.busy == true) {
@@ -2452,6 +2523,21 @@ class Main : ComponentActivity() {
             behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
                 sky.engine.prepareModel()
             }
+        if (aiAvailable) {
+            behavior.setting(
+                R.drawable.shield,
+                "Models & access",
+                BluControl.modelName ?: "Screen sharing and model settings",
+            ) {
+                startActivity(BluControl.options(this))
+            }
+            behavior.setting(R.drawable.phones, "Phone tools") {
+                startActivity(BluControl.tools(this))
+            }
+        }
+        behavior.setting(R.drawable.paint, "Circle to Search") {
+            VisualSearch.open(sky, Shopping(visual = true), null)
+        }
         val voice = section("VOICE & DEVICES")
         voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
         voice.setting(R.drawable.globe, "Shopping country", Regions.name(Regions.selected(sky))) {
@@ -2738,7 +2824,7 @@ class Main : ComponentActivity() {
         )
         tag("CIRCLE TO SEARCH")
         text(
-            "Tap + to choose a photo or screenshot. In another app, try “Circle to search the shirt in this image”. Circle an item and tap Identify with a connected model, or type a name."
+            "Tap + to attach a photo. Ask “Find similar shoes and compare prices” or tap the photo to circle an item. Try “Generate an image of a forest” to create one."
         )
         text(
             "Try “Flipkart pe shirt search karo aur sabse sasta dikhao”. When the price card appears, say “Search this on Myntra” or “Add the 750 rupee one to my bag”. Check the item and price before adding it."
@@ -2750,9 +2836,7 @@ class Main : ComponentActivity() {
                 16,
                 fg,
             )
-            text(
-                "Tap + on Home for models and phone tools. Turn on Float Blu in Settings to use Blu in other apps."
-            )
+            text("Models, phone tools and Float Blu are in Settings.")
         }
         for ((name, example) in
             listOf(
