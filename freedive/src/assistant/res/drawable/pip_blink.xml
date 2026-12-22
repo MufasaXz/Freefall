@@ -1,0 +1,9 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/blu_shell"/>
+    <item>
+        <vector android:width="120dp" android:height="120dp" android:viewportWidth="120" android:viewportHeight="120">
+            <path android:strokeLineCap="round" android:strokeWidth="4.5" android:strokeColor="#88F4FF"
+                android:pathData="M36,64Q43,70 50,64M70,64Q77,70 84,64M55,72Q60,78 65,72"/>
+        </vector>
+    </item>
+</layer-list>

@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- All FreeDive components are disabled by resource on Android 10 and 11. -->
+    <uses-sdk tools:overrideLibrary="dev.freedive"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions"/>
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
@@ -28,9 +30,10 @@
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
-    <application android:name=".Sky" android:allowBackup="false" android:icon="@drawable/icon"
+    <application android:name=".Sky" android:allowBackup="false" android:icon="@drawable/icon" android:roundIcon="@drawable/icon"
         android:label="Skydive" android:theme="@style/SkyTheme" android:usesCleartextTraffic="false">
         <activity android:name=".Main" android:windowSoftInputMode="adjustResize" android:launchMode="singleTop" android:exported="true">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/blu_shortcuts"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -29,6 +29,7 @@ class Main : ComponentActivity() {
     private val prefs
         get() = sky.prefs
 
+    private lateinit var backdrop: Backdrop
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private var page = ""
@@ -118,7 +119,7 @@ class Main : ComponentActivity() {
                     link == null || sky.session?.mesh?.peers?.values?.any { it === link } == true
                 if (!connected()) return@request sky.show("The requesting phone disconnected.")
                 val task =
-                    Photo(this, ::connected) { uri, reason ->
+                    Photo(this, ::connected, pending.selfie) { uri, reason ->
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
                             when {
@@ -511,7 +512,8 @@ class Main : ComponentActivity() {
         scroll.addView(content)
         setContentView(
             FrameLayout(this).apply {
-                addView(Backdrop(this@Main))
+                backdrop = Backdrop(this@Main)
+                addView(backdrop)
                 addView(scroll)
             }
         )
@@ -522,6 +524,7 @@ class Main : ComponentActivity() {
                     when (page) {
                         "home",
                         "welcome" -> moveTaskToBack(true)
+                        "replay" -> showPage("settings")
                         "setup" -> showPage("welcome")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
@@ -533,11 +536,13 @@ class Main : ComponentActivity() {
             },
         )
         val setup = prefs.getBoolean("setup", false)
+        val requestedPage = startPage(intent)
         val initial =
             when {
                 !setup -> "welcome"
+                !prefs.getBoolean("metBlu", false) && requestedPage == null -> "welcome"
                 !prefs.contains("handsFree") -> "access"
-                else -> intent.getStringExtra("page") ?: "home"
+                else -> requestedPage ?: "home"
             }
         showPage(savedInstanceState?.getString("page") ?: initial)
     }
@@ -551,9 +556,12 @@ class Main : ComponentActivity() {
         outState.putString("page", page)
     }
 
+    private fun startPage(intent: Intent) =
+        intent.getStringExtra("page")?.takeIf { it in setOf("home", "access", "devices", "help") }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (prefs.getBoolean("setup", false)) showPage(intent.getStringExtra("page") ?: "home")
+        if (prefs.getBoolean("setup", false)) showPage(startPage(intent) ?: "home")
         if (sky.ui === this && hasWindowFocus()) checkPicker()
     }
 
@@ -611,6 +619,7 @@ class Main : ComponentActivity() {
                 sky.status.isNotEmpty() -> sky.status
                 ready && sky.screen == null && !Settings.canDrawOverlays(this) ->
                     "Tap here to enable the listening wave over other apps."
+                ready && Commands.isDefaultWake(sky.wake) -> "You can also say “Hey Blu”."
                 ready -> "I’m here, even in other apps."
                 else -> "Type a request or tap the microphone."
             }
@@ -631,10 +640,20 @@ class Main : ComponentActivity() {
 
     private fun showPage(next: String) {
         page = next
+        val intro = next == "welcome" || next == "replay"
+        backdrop.intro = intro
+        val surface = if (intro) 0xff060915.toInt() else colors.base
+        window.statusBarColor = surface
+        window.navigationBarColor = surface
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !intro && !colors.dark
+            isAppearanceLightNavigationBars = !intro && !colors.dark
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (next == "devices") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
+        sheet = null
         status = null
         deviceLabel = null
         permissionLabel = null
@@ -645,18 +664,8 @@ class Main : ComponentActivity() {
         headline = null
         if (next == "home" && prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         when (next) {
-            "welcome" -> {
-                brand()
-                sphere()
-                center("Meet Skydive", 34, fg, true)
-                center(
-                    "One voice across your phones. Say what you need, wherever you are.",
-                    17,
-                    muted,
-                )
-                space()
-                button("Get started", true) { showPage("setup") }
-            }
+            "welcome",
+            "replay" -> welcome()
             "setup",
             "names" -> {
                 nav(if (next == "setup") "Introduction" else "Home") {
@@ -665,9 +674,7 @@ class Main : ComponentActivity() {
                 title("Make it yours.")
                 tag("WAKE NAME")
                 val wake = field("Try Nova", sky.wake, 28)
-                text(
-                    "Use one or two familiar English words. Say the name before your first request."
-                )
+                text("Try “Blu” or keep “Skydive” to use both “Hey Blu” and “Hey Skydive”.")
                 tag("THIS PHONE")
                 val name = field("Name this phone", sky.name, 24)
                 text("Give each phone a different name, like Main Phone or Second Phone.")
@@ -706,7 +713,7 @@ class Main : ComponentActivity() {
                 )
                 tag("SCREEN CONTROL")
                 text(
-                    "Android Accessibility lets Skydive read visible labels, recognize text in screenshots, draw over apps, tap and type on request. Screen analysis runs locally. Only content you approve is shared."
+                    "Android Accessibility lets Skydive read visible labels, recognize text in screenshots, draw over apps, tap and type on request. These controls work locally. In the separate Blu Control mode, you choose a model and whether to share screen text or screenshots."
                 )
                 permissionLabel =
                     button("Enable screen assistance") {
@@ -719,6 +726,8 @@ class Main : ComponentActivity() {
                     }
                 if (sky.screen == null && !Settings.canDrawOverlays(this))
                     button("Allow just the listening wave") { borderPermission() }
+                tag("SPEECH")
+                button(accentLabel()) { chooseAccent() }
                 tag("MICROPHONE & NOTIFICATIONS")
                 text(
                     "Voice setup automatically downloads up to 168 MB once. Allow microphone access for wake detection and notifications for session controls. For the wave on your Home screen, enable screen assistance or allow display over other apps."
@@ -736,12 +745,18 @@ class Main : ComponentActivity() {
             }
             "devices" -> devices()
             "help" -> help()
+            "sketch" -> sketchPage()
             "settings" -> settings()
             else -> home()
         }
         refresh()
         scroll.scrollTo(0, 0)
         content.animate().cancel()
+        if (intro || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            content.alpha = 1f
+            content.translationY = 0f
+            return
+        }
         content.translationY = dp(12).toFloat()
         content.alpha = .18f
         content
@@ -751,6 +766,82 @@ class Main : ComponentActivity() {
             .setDuration(330)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
             .start()
+    }
+
+    private fun welcome() {
+        val known = prefs.getBoolean("setup", false)
+        val white = Color.WHITE
+        val soft = 0xffc3d1ef.toInt()
+        val brand = center("SKYDIVE", 12, soft, true).apply { letterSpacing = .24f }
+        val bot = BluIntro(this)
+        content.addView(bot, LinearLayout.LayoutParams(-1, dp(245), 1f))
+        val title = center("Meet Blu", 37, white, true)
+        val subtitle =
+            center(
+                "Your voice can open apps, sketch ideas and bring your phones together.",
+                17,
+                soft,
+            )
+        space()
+        val note = center("You choose when to enable the microphone and screen access.", 13, soft)
+        val next =
+            button(if (known) "Continue" else "Get started", true) {
+                prefs.edit().putBoolean("metBlu", true).apply()
+                showPage(
+                    when {
+                        page == "replay" -> "settings"
+                        !known -> "setup"
+                        !prefs.contains("handsFree") -> "access"
+                        else -> "home"
+                    }
+                )
+            }
+        next.setTextColor(0xff071637.toInt())
+        next.background =
+            RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x443879cf),
+                GradientDrawable().apply {
+                    setColor(white)
+                    cornerRadius = dp(30).toFloat()
+                },
+                null,
+            )
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            listOf(brand, title, subtitle, note, next).forEachIndexed { i, view ->
+                view.alpha = 0f
+                view.translationY = dp(12).toFloat()
+                view
+                    .animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(if (i == 0) 120L else 970L + i * 85)
+                    .setDuration(420)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.7f))
+                    .start()
+            }
+        }
+    }
+
+    private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
+
+    private fun chooseAccent() {
+        AlertDialog.Builder(this)
+            .setTitle("Offline speech recognition")
+            .setSingleChoiceItems(
+                arrayOf("English (India) · 38 MB", "English (US) · 41 MB"),
+                if (sky.indianEnglish) 0 else 1,
+            ) { dialog, choice ->
+                dialog.dismiss()
+                val india = choice == 0
+                if (sky.indianEnglish != india) {
+                    prefs.edit().putBoolean("enIN", india).apply()
+                    if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.setEnglish(india)
+                    sky.session?.changeAccent()
+                    showPage(page)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun center(s: String, size: Int, color: Int, bold: Boolean = false) =
@@ -774,14 +865,9 @@ class Main : ComponentActivity() {
     private fun brand() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(
-            ImageView(this).apply {
-                background = glass(12, true)
-                setColorFilter(night)
-                setImageResource(R.drawable.mark)
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-            },
-            dp(36),
-            dp(36),
+            ImageView(this).apply { setImageResource(dev.freedive.R.drawable.pip_idle) },
+            dp(42),
+            dp(42),
         )
         row.addView(
             label("Skydive", 24, fg, true).apply {
@@ -802,7 +888,87 @@ class Main : ComponentActivity() {
     private fun sphere() {
         val orb = Particles(this)
         art = orb
-        content.addView(orb, LinearLayout.LayoutParams(-1, dp(218), 1f))
+        content.addView(orb, LinearLayout.LayoutParams(-1, dp(176), 1f))
+    }
+
+    private var sketchName = "Blu"
+    private var sheet: DotSketch? = null
+
+    fun clearSketch() {
+        sheet?.load(null)
+    }
+
+    private var customPath: Path? = null
+
+    fun sketch(name: String, path: Path? = null) {
+        sketchName = name
+        customPath = path
+        showPage("sketch")
+    }
+
+    private fun sketchPage() {
+        nav("Home") { showPage("home") }
+        title("Draw with dots")
+        text("Pick a shape or add a line with your finger.")
+        val sheet =
+            DotSketch(this).apply {
+                background = glass(26)
+                clipToOutline = true
+                load(customPath ?: Markings.illustration(sketchName))
+                this@Main.sheet = this
+            }
+        fun chips(block: LinearLayout.() -> Unit) {
+            val rail = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            rail.addView(LinearLayout(this).apply(block))
+            add(rail)
+        }
+        fun LinearLayout.option(title: String, click: () -> Unit) {
+            addView(
+                label(title, 14, accent, true).apply {
+                    background = glass()
+                    minHeight = dp(48)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(15), 0, dp(15), 0)
+                    isFocusable = true
+                    setOnClickListener { click() }
+                },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) },
+            )
+        }
+        chips {
+            option("Blank") { sheet.load(null) }
+            for (name in Markings.gallery) option(name.replaceFirstChar { it.uppercase() }) {
+                sheet.load(Markings.illustration(name))
+            }
+        }
+        add(sheet, minOf(425, resources.configuration.screenWidthDp - 46).coerceAtLeast(210))
+        chips {
+            option("Replay") { sheet.replay() }
+            option("Undo") { sheet.undo() }
+            option("Clear") { sheet.load(null) }
+        }
+        val save = button("Save PNG", true) {}
+        save.setOnClickListener {
+            val write = sheet.export()
+            if (write == null) {
+                Toast.makeText(this, "Draw something first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            save.isEnabled = false
+            kotlin.concurrent.thread(name = "Export Blu drawing") {
+                val message = if (write()) "Saved to Pictures/Skydive" else "Couldn’t save drawing"
+                runOnUiThread {
+                    save.isEnabled = true
+                    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun openBlu() {
+        if (Build.VERSION.SDK_INT < 31) return
+        sky.session?.pause()
+        startActivity(dev.freedive.BluControl.dashboard(this))
     }
 
     private fun home() {
@@ -829,6 +995,26 @@ class Main : ComponentActivity() {
                 }
             }
         space()
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun action(title: String, onTap: () -> Unit) {
+            val chip =
+                label(title, 14, accent, true).apply {
+                    minHeight = dp(48)
+                    gravity = Gravity.CENTER
+                    background = glass()
+                    isFocusable = true
+                    setOnClickListener { onTap() }
+                }
+            actions.addView(
+                chip,
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (actions.childCount > 0) marginStart = dp(8)
+                },
+            )
+        }
+        if (Build.VERSION.SDK_INT >= 31) action("Blu Control") { openBlu() }
+        action("Draw with dots") { sketch("Blu") }
+        add(actions, gap = 0)
         val devices =
             LinearLayout(this).apply {
                 gravity = Gravity.CENTER
@@ -1087,6 +1273,7 @@ class Main : ComponentActivity() {
                 sky.engine.prepareModel()
             }
         val voice = section("VOICE & DEVICES")
+        voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
         voice.setting(R.drawable.phones, "Local devices", sky.connections) { showPage("devices") }
         voice.setting(R.drawable.wave, "Test spoken replies") {
             if (sky.session?.ready == true)
@@ -1094,6 +1281,24 @@ class Main : ComponentActivity() {
             else showPage("access")
         }
         voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+        voice.setting(R.drawable.mark, "Meet Blu", "Replay the introduction") { showPage("replay") }
+        if (Build.VERSION.SDK_INT >= 31) {
+            val tools = section("BLU CONTROL")
+            tools.setting(
+                R.drawable.mark,
+                "Floating assistant",
+                "Models, screen actions and live sessions",
+            ) {
+                openBlu()
+            }
+            tools.setting(
+                R.drawable.tune,
+                "Phone tools",
+                "Shortcuts, conversions, dates and places",
+            ) {
+                startActivity(dev.freedive.BluControl.tools(this))
+            }
+        }
         val system = section("ANDROID")
         system.setting(R.drawable.shield, "Permissions", "Microphone, camera and screen access") {
             showPage("access")
@@ -1201,6 +1406,18 @@ class Main : ComponentActivity() {
         text(
             "Start with “Hey ${sky.wake}”. You have ${if(prefs.getBoolean("followUp",true))45 else 12} seconds for follow-ups. Say “stop” to interrupt or “end session” to turn off voice and links."
         )
+        if (Commands.isDefaultWake(sky.wake)) text("You can also say “Hey Blu”.")
+        if (Build.VERSION.SDK_INT >= 31) {
+            tag("BLU CONTROL")
+            text(
+                "Open Blu Control • Open phone tools • Use Blu to help me plan a day in Mumbai",
+                16,
+                fg,
+            )
+            text(
+                "Set up the floating assistant for model requests. Review what you share in Blu Control settings."
+            )
+        }
         for ((name, example) in
             listOf(
                 "IN ANY APP" to
@@ -1213,18 +1430,21 @@ class Main : ComponentActivity() {
                     "Turn on the flashlight • Open Bluetooth settings • Set brightness to 45 percent • Set media volume to 30 percent • Battery level • Set a timer for 5 minutes",
                 "APP STEPS" to
                     "Open Photos then tap Albums then scroll down • Open Maps and go to saved places",
+                "CAMERA" to "Open camera and click a picture • Take a selfie",
                 "PAIRED CAMERA" to
                     "Take a photo on Second Phone and send it back • Take a picture on Second Phone and share it via Telegram to Family",
                 "NAVIGATION" to
                     "Open Maps then tap search • Go home • Scroll down • Show me where to tap compose",
+                "GROUP CHATS" to
+                    "Open Telegram then open the Study group and type See you at six and send it",
                 "DRAWING" to
-                    "Draw a happy face • Circle inbox • Draw an arrow to search • Write on screen hello • Clear",
+                    "Draw a whale • Sketch Blu • Draw a happy face • Circle inbox • Draw an arrow to search • Write on screen hello • Clear",
                 "MESSAGES" to "Read messages • Type see you at six • Tap send",
                 "ONLINE" to
                     "Ask online what is a red dwarf • Ask Google why is the sky blue. The question goes to Wikipedia or Google. Only use these for public topics.",
                 "ASSISTANCE" to "What can I do here? • Scan screen • What time is it?",
                 "DEVICES" to
-                    "Who is connected? • Open camera on Second Phone • Copy meeting time to Second Phone • Send a photo to Second Phone • Share a file",
+                    "Who is connected? • Open Telegram on my other phone • Open camera on Second Phone • Copy meeting time to Second Phone • Send a photo to Second Phone • Share a file",
             )) {
             tag(name)
             text(example, 16, fg)

@@ -229,6 +229,7 @@ class Screen : AccessibilityService() {
     }
 }
 
-fun AccessibilityNodeInfo.label() = (text ?: contentDescription ?: "").toString().trim()
+fun AccessibilityNodeInfo.label() =
+    (text?.takeIf { it.isNotBlank() } ?: contentDescription ?: "").toString().trim()
 
 fun AccessibilityNodeInfo.rect() = Rect().also { getBoundsInScreen(it) }

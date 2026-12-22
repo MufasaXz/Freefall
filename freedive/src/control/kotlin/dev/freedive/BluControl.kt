@@ -1,0 +1,44 @@
+package dev.freedive
+
+import android.content.Context
+import android.content.Intent
+import java.time.Instant
+import java.util.Locale
+
+/** Entry points for Skydive. Goals never arrive via exported intents. */
+object BluControl {
+    // Both recognizers and live calls run on the main thread. The host yields
+    // its hotword microphone while another input owns an active request.
+    private val captures = mutableSetOf<Any>()
+    var microphoneChanged: ((Boolean) -> Unit)? = null
+    val usingMicrophone get() = captures.isNotEmpty()
+
+    internal fun capture(owner: Any, active: Boolean) {
+        val wasActive = usingMicrophone
+        if (active) captures.add(owner) else captures.remove(owner)
+        if (wasActive != usingMicrophone) microphoneChanged?.invoke(usingMicrophone)
+    }
+
+    fun setEnglish(indian: Boolean) {
+        VoicePreference.language = if (indian) requireNotNull(SpeechLanguage.parse("en-IN"))
+            else SpeechLanguage.ENGLISH
+    }
+
+    fun dashboard(context: Context) = Intent(context, ControlActivity::class.java)
+    fun tools(context: Context) = Intent(context, MainActivity::class.java)
+    fun stop() {
+        ControlService.connected?.hide()
+        LiveCallService.stop()
+    }
+
+    fun submit(text: String): Boolean {
+        val service = ControlService.connected ?: return false
+        if (text.isBlank() || text.length > 512 || text.any { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() } ||
+            !service.promptUnlocked() || LiveCallService.active || service.busy) return false
+        return service.startGoal(text)
+    }
+}
+
+/** Pure phone tools also work on the older releases supported by Skydive. */
+fun localAnswer(text: String): String? = calculate(text) ?: convertUnits(text)
+    ?: worldClockAnswer(text, Instant.now(), Locale.getDefault())

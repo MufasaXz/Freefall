@@ -9,15 +9,23 @@ object Commands {
 
     fun request(raw: String): String {
         val stripped =
-            raw.trim().replace(Regex("""(?i)^(?:(?:can|could|would|will) you |please )+"""), "")
+            raw.trim()
+                .replace(Regex("""(?i)^(?:(?:can|could|would|will) you |please |kindly )+"""), "")
         val text =
             if (
                 Regex("""(?i)^(?:type|reply|share|send text|write|on) """).containsMatchIn(stripped)
             )
                 stripped
+            else if (
+                Regex("""(?i)\b(?:saying|type|draft|write|says|message|text) """)
+                    .containsMatchIn(stripped)
+            )
+                stripped
             else stripped.removeSuffix("?")
         if (
-            Regex("""(?i)^click (?:a |the )?(?:picture|pic|photo|image)(?: |$)""")
+            Regex(
+                    """(?i)^click (?:a |the |my |one )?(?:picture|pic|photo|photograph|snapshot|selfie|image)(?: |$)"""
+                )
                 .containsMatchIn(text)
         )
             return "take " + text.substringAfter(" ")
@@ -39,7 +47,7 @@ object Commands {
             )
         for ((pattern, prefix) in rules) {
             val m = Regex(pattern, RegexOption.IGNORE_CASE).find(text) ?: continue
-            return prefix + text.drop(m.value.length).trimEnd('?')
+            return prefix + text.drop(m.value.length)
         }
         return text
     }
@@ -90,10 +98,45 @@ object Commands {
     fun isDefaultWake(name: String) =
         clean(name) in listOf("skydive", "sky dive", "skidive", "sky devie")
 
-    // Only ask the second decoder to verify a wake + command. This never supplies an action.
+    fun acceptsBlu(name: String) = isDefaultWake(name) || clean(name) in setOf("blu", "blue")
+
+    fun verifiedBluGreeting(first: String, second: String?, name: String, key: String = "") =
+        acceptsBlu(name) &&
+            (clean(first) == "hey blew" || clean(key) == "hey blue") &&
+            clean(second.orEmpty()).trimEnd('.', ',', '!', '?') in setOf("hey blu", "hey blue")
+
+    // Short unstressed "hey" can transcribe as "a". Only repair it if the
+    // independent keyword recognizer heard the same name with "hey".
+    fun verifiedPrefix(second: String?, name: String, key: String): String? {
+        val keyword = clean(key)
+        return when {
+            acceptsBlu(name) && (keyword == "hey blue" || keyword.startsWith("hey blue ")) ->
+                second?.replaceFirst(Regex("""(?i)^a (blu|blue)\b"""), "Hey $1")
+            isDefaultWake(name) &&
+                (keyword == "hey sky dive" || keyword.startsWith("hey sky dive ")) ->
+                second?.replaceFirst(Regex("""(?i)^a (sky ?dive)\b"""), "Hey $1")
+            else -> second
+        }
+    }
+
+    // A tentative wake only requests a second local pass.
     fun verifyWake(phrase: String, name: String, key: String): Boolean {
+        val words = clean(phrase)
+        if (
+            acceptsBlu(name) &&
+                (clean(key) == "hey blue" ||
+                    clean(key).startsWith("hey blue [unk]") ||
+                    words == "hey blew" ||
+                    Regex(
+                            """^(?:hey|a|they) (?:blu|blue|blew) (?:open|up|launch|take|click|draw|type|read|send|search|show|play|set|turn|find|what) .+"""
+                        )
+                        .matches(words))
+        )
+            return true
         if (!isDefaultWake(name)) return false
         val keyword = clean(key).removePrefix("hey ")
+        if (words.startsWith("the sky dive ") && keyword.startsWith("[unk] sky dive [unk]"))
+            return true
         return Regex("""^(?:sky dive|sky div|ski div|ski dive) \[unk]""")
             .containsMatchIn(keyword) &&
             Regex(
@@ -105,7 +148,13 @@ object Commands {
     fun heard(phrase: String, name: String, awake: Boolean, keyword: String = ""): String? {
         val words = clean(phrase).removePrefix("hey ")
         val standard = isDefaultWake(name)
-        val aliases = if (standard) wakeNames else listOf(clean(name))
+        val aliases =
+            when {
+                standard && clean(phrase).startsWith("hey ") -> wakeNames + listOf("blu", "blue")
+                standard -> wakeNames
+                clean(name) in setOf("blu", "blue") -> listOf("blue", "blu")
+                else -> listOf(clean(name))
+            }
         if (
             standard &&
                 keyword.removePrefix("hey ").startsWith("sky dive") &&
@@ -159,7 +208,7 @@ object Commands {
         val spoken =
             heard(
                 if (named && isDefaultWake(wake))
-                    clean.replace(Regex("(?i)^(?:hey )?sky(?:div|dev|deve|dove) "), "skydive ")
+                    clean.replace(Regex("(?i)^(?:hey )?sky(?:div|dev|deve|dove|dime) "), "skydive ")
                 else clean,
                 wake,
                 !named,
@@ -167,7 +216,13 @@ object Commands {
         if (spoken in stop) return spoken
         if (spoken.isBlank()) return first
         val a = request(first)
-        val b = request(spoken)
+        val b =
+            request(
+                spoken.replaceFirst(
+                    Regex("""^open(?=telegram|whatsapp|youtube|camera|maps)"""),
+                    "open ",
+                )
+            )
         val draft = Dictation.parse(a)
         // If the two passes disagree on a near-homophone, keep the review mandatory.
         val correction = Dictation.parse(b)
@@ -212,6 +267,22 @@ object Commands {
             return b
         }
         if (
+            named &&
+                b.startsWith("draw ") &&
+                !sensitive(a) &&
+                (a.startsWith("draw ") ||
+                    a.startsWith("dra") && a.substringAfterLast(' ') == b.substringAfterLast(' '))
+        )
+            return b
+        if (
+            b.startsWith("search for ") &&
+                a.contains(" for ") &&
+                Apps.key(a.substringAfter(" for ")) == Apps.key(b.substringAfter(" for ")) &&
+                !sensitive(a) &&
+                !sensitive(b)
+        )
+            return b
+        if (
             DeviceControls.parse(b) is DeviceControls.Panel &&
                 DeviceControls.parse(a) == null &&
                 !sensitive(a)
@@ -219,12 +290,10 @@ object Commands {
             return b
         if (DeviceControls.parse(b) != null && DeviceControls.parse(a) == DeviceControls.parse(b))
             return b
-        if (
-            Capture.parse(b) != null &&
-                Capture.parse(a) != null &&
-                a.substringBefore(' ') == b.substringBefore(' ')
-        )
-            return b
+        // Never change the lens, destination or sharing intent from a second guess.
+        Capture.parse(a)?.let {
+            return if (it == Capture.parse(b)) b else a
+        }
         if (
             Workflow.parse(b) != null &&
                 Workflow.parse(a) != null &&
@@ -235,6 +304,23 @@ object Commands {
             return b
         val plan = Requests.parse(b)
         val original = Requests.parse(a)
+        // A noisy launch verb may be recoverable when the device, recipient,
+        // message and send instruction agree. The original transcript still
+        // goes to Dictation.requiresReview before any dispatch.
+        if (
+            named &&
+                plan is Request.Chat &&
+                original == null &&
+                plan.pkg == Apps.TG &&
+                plan.body.isNotEmpty() &&
+                a.contains("telegram ") &&
+                a.contains(" open ") &&
+                a.contains(plan.recipient) &&
+                a.contains(plan.body) &&
+                Dictation.dispatch.containsMatchIn(a) == plan.send &&
+                !Regex("""\b(no|not|never|cancel|stop|don['’]?t)\b""").containsMatchIn(a)
+        )
+            return b
         if (
             plan is Request.Chat &&
                 a.substringBefore(' ') == b.substringBefore(' ') &&
@@ -311,9 +397,77 @@ object Commands {
         else first
     }
 
+    // A clearly spoken capture request in the second pass may correct an
+    // unrecognized first pass, but must be confirmed before opening the camera.
+    fun cameraSuggestion(
+        first: String,
+        transcript: String?,
+        wake: String,
+        named: Boolean,
+    ): String? {
+        if (
+            !named ||
+                first.isBlank() ||
+                first.length > 50 ||
+                sensitive(first) ||
+                Regex(
+                        """\b(?:not|no|never|cancel|stop|don['’]?t|open|launch|search|type|draw|ask|read|turn|set)\b"""
+                    )
+                    .containsMatchIn(clean(first)) ||
+                Capture.parse(first) != null
+        )
+            return null
+        val correction = refined("", transcript, wake, true)
+        val capture = Capture.parse(correction) ?: return null
+        if (capture.via != null || capture.returnToPeer) return null
+        // A short unrecognized phrase can be offered for review. A recognized
+        // command always wins over the second decoder's proposal.
+        val original = request(clean(first))
+        if (
+            original in stop ||
+                otherRequest(original) != null ||
+                DeviceControls.parse(original) != null ||
+                Requests.parse(original) != null ||
+                Dictation.parse(original) != null ||
+                Workflow.parse(original) != null ||
+                original.substringBefore(' ') in
+                    setOf(
+                        "tap",
+                        "highlight",
+                        "scroll",
+                        "play",
+                        "go",
+                        "show",
+                        "find",
+                        "what",
+                        "who",
+                        "why",
+                        "how",
+                        "when",
+                        "where",
+                    )
+        )
+            return null
+        return correction.takeIf { original.split(' ').size in 2..5 }
+    }
+
+    private val otherPhone =
+        Regex(
+            """(?i)^(?:(?:on|ask|tell) (?:my |the )?other (?:phone|device)(?: to|,)? (.+)|(.+) on (?:my |the )?other (?:phone|device))$"""
+        )
+
+    fun otherRequest(raw: String): String? {
+        val match = otherPhone.matchEntire(raw.trim()) ?: return null
+        return match.groupValues[1].ifEmpty { match.groupValues[2] }
+    }
+
     fun route(raw: String, devices: Collection<String>): Pair<String?, String> {
         val text = raw.trim()
         for (name in devices.sortedByDescending { it.length }) {
+            val delegated =
+                Regex("""(?i)^(?:ask|tell) (?:my )?${Regex.escape(name)} to (.+)$""")
+                    .matchEntire(text)
+            if (delegated != null) return name to request(delegated.groupValues[1])
             val camera =
                 Regex(
                         """(?i)^((?:(?:open (?:the )?camera,? (?:(?:and|then) )?)?(?:click|take|capture|snap) (?:a |the )?(?:photo|pic|picture)|open (?:the )?camera)) (?:from|on|using|with) (?:my )?${Regex.escape(name)}(,? (?:and|then) .+)?$"""
@@ -324,9 +478,15 @@ object Commands {
             val namedPrefix =
                 Regex("""(?i)^on (?:my )?${Regex.escape(name)},? (.+)$""").matchEntire(text)
             if (namedPrefix != null) return name to namedPrefix.groupValues[1]
-            val suffix = " on $name"
-            if (text.endsWith(suffix, true)) return name to text.dropLast(suffix.length).trim()
+            for (suffix in listOf(" on $name", " on my $name")) {
+                if (text.endsWith(suffix, true)) return name to text.dropLast(suffix.length).trim()
+            }
         }
+        val other = otherRequest(text)
+        if (other != null)
+            devices.singleOrNull()?.let {
+                return it to request(other)
+            }
         return null to text
     }
 

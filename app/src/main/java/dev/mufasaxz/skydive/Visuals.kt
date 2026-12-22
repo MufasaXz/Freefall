@@ -52,6 +52,10 @@ class Particles(c: Context) : Motion(c) {
     private var impulse = -10f
     private var touchX = 0f
     private var touchY = 0f
+    private var startX = 0f
+    private var startY = 0f
+    private var dragging = false
+    private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
     private val grid = IntArray(100 * 100)
     private val visible = FloatArray(ParticleScenes.COUNT) { 1f }
     private val links = IntArray(ParticleScenes.COUNT)
@@ -64,20 +68,33 @@ class Particles(c: Context) : Motion(c) {
     }
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
-            isPressed = false
-            if (event.x in 0f..width.toFloat() && event.y in 0f..height.toFloat()) performClick()
-            return true
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                startX = event.x
+                startY = event.y
+                dragging = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - startX, event.y - startY) > slop) dragging = true
+            }
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (
+                    !dragging &&
+                        event.actionMasked == android.view.MotionEvent.ACTION_UP &&
+                        event.x in 0f..width.toFloat() &&
+                        event.y in 0f..height.toFloat()
+                )
+                    performClick()
+                return true
+            }
         }
-        if (
-            event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
-                event.actionMasked == android.view.MotionEvent.ACTION_MOVE
-        ) {
-            touchX = event.x
-            touchY = event.y
-            impulse = elapsed
-            invalidate()
-        }
+        touchX = event.x
+        touchY = event.y
+        impulse = elapsed
+        invalidate()
         return true
     }
 
@@ -105,7 +122,7 @@ class Particles(c: Context) : Motion(c) {
             else phase += step / ParticleScenes.PERIOD
         }
         val age = elapsed - impulse
-        val target = if ((live || typing) && (!animated || age > 1.9f)) 1f else 0f
+        val target = if (live || (typing && (!animated || age > 1.9f))) 1f else 0f
         mix = if (animated) mix + (target - mix) * (1 - exp(-step * 6)) else target
         level += ((if (live) sky.level else 0f) - level) * (1 - exp(-step * 12))
         val radius = min(w * .374f, h * .44f) * (1f + .018f * sin(elapsed * 1.65f))
@@ -168,9 +185,32 @@ class Particles(c: Context) : Motion(c) {
 class Backdrop(c: Context) : View(c) {
     private val p = Paint()
     private val colors = c.palette()
+    private var sky: Shader? = null
+    private var night: Shader? = null
+    private var started = 0L
+    var intro = false
+        set(value) {
+            field = value
+            started = android.os.SystemClock.uptimeMillis()
+            invalidate()
+        }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        p.shader =
+        night =
+            RadialGradient(
+                w * .5f,
+                h * .35f,
+                max(1f, h * .55f),
+                intArrayOf(
+                    0xff334788.toInt(),
+                    0xff202b5b.toInt(),
+                    0xff101731.toInt(),
+                    0xff060915.toInt(),
+                ),
+                floatArrayOf(0f, .43f, .75f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        sky =
             RadialGradient(
                 w * .5f,
                 h * .34f,
@@ -182,6 +222,16 @@ class Backdrop(c: Context) : View(c) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        p.shader = if (intro) night else sky
+        p.alpha = 255
+        if (intro) {
+            canvas.drawColor(0xff060915.toInt())
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                val f = Arrival.ease((android.os.SystemClock.uptimeMillis() - started) / 980f)
+                p.alpha = (f * 255).toInt()
+                if (f < 1f) postInvalidateOnAnimation()
+            }
+        }
         canvas.drawPaint(p)
     }
 }
@@ -240,19 +290,7 @@ class Edge(c: Context) : Motion(c) {
                 },
             )
         }
-        val measure = PathMeasure(path, false)
-        val pos = FloatArray(2)
-        do {
-            val n = (measure.length / (5.8f * s)).roundToInt().coerceIn(1, 4096)
-            val last = if (measure.isClosed) n - 1 else n
-            for (i in 0..last) {
-                if (size >= points.size) break
-                if (measure.getPosTan(measure.length * i / n, pos, null)) {
-                    points[size++] = pos[0]
-                    points[size++] = pos[1]
-                }
-            }
-        } while (measure.nextContour() && size < points.size)
+        size = sampleDots(path, 5.8f * s, points)
         tint = SweepGradient(w / 2, h / 2, spectrum, null)
         val font = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * s }
         line =
@@ -306,6 +344,7 @@ class Edge(c: Context) : Motion(c) {
                         .toInt() % (length / 2) * 2
             canvas.drawPoints(points, head, min(6, length - head), p)
         }
+        sparkles(canvas, p, points, length, size, 1.9f * s)
         p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.CENTER
         ink?.let {

@@ -32,13 +32,18 @@ class VoicePacksTest {
             if (!live) {
                 for ((p, name) in
                     VoicePacks.Pack.entries.zip(
-                        listOf("voice.zip", "commands.bin", "voice.tar.bz2")
+                        listOf("voice.zip", "commands.bin", "voice.tar.bz2", "india.zip")
                     )) {
                     packs.install(p, File(source, name).copyTo(File(dir, name)))
                 }
-            } else packs.ensure { println(it) }
+            } else {
+                packs.ensure(indian = true) { println(it) }
+                assertFalse(packs.installed(VoicePacks.Pack.WAKE))
+                packs.ensure { println(it) }
+            }
             assertTrue(VoicePacks.Pack.entries.all { packs.installed(it) })
             packs.ensure { fail("Already installed") }
+            packs.ensure(indian = true) { fail("Already installed") }
         } finally {
             dir.deleteRecursively()
         }

@@ -4,7 +4,7 @@ data class Dictation(val body: String, val send: Boolean) {
     companion object {
         val dispatch =
             Regex(
-                """(?i)[,;.]? (?:and then|then|and) (?:send(?: it| this| this message| the message| the text)?|hit send|press send)[.!?]*$"""
+                """(?i)[,;.]? (?:and then|then|and) (?:send(?: it| this| (?:this |the )?(?:message|text|msg))?|hit send|press send|tap send)[.!?]*$"""
             )
         private val prefix =
             Regex(

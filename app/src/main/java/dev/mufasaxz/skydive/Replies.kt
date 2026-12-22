@@ -36,7 +36,7 @@ class Replies(private val sky: Sky) {
                         if (closed) return@execute
                         val voice = tts
                         if (result == TextToSpeech.SUCCESS && voice != null) {
-                            val preferred = Locale.getDefault().country
+                            val preferred = if (sky.indianEnglish) "IN" else Locale.getDefault().country
                             val local =
                                 voice.voices.orEmpty().filter {
                                     it.locale.language == "en" &&
