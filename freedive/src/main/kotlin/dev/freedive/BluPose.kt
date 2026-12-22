@@ -82,9 +82,13 @@ class BluPose {
         val phase = t * 2f * PI.toFloat()
         when (move) {
             Move.WAVE -> {
-                val sweep = sin(phase * 3f - 1f)
-                rightX += (154 + 11 * sweep - rightX) * envelope
-                rightY += (59 + 6 * sweep - rightY) * envelope
+                val sweep = sin(phase * 2.4f - .71f)
+                val windup = ease(t / .09f) * ease((.2f - t) / .11f) * weight
+                val wrist = ease((t - .07f) / .23f) * ease((1f - t) / .32f) * weight
+                val settle = ease((t - .79f) / .13f) * ease((1f - t) / .08f) * weight
+                rightX += (151 + 12 * sweep - rightX) * wrist - 4 * windup
+                rightY += (58 + 6 * sweep * sweep - rightY) * wrist + 4 * windup + 2 * settle
+                stretch += .023f * wrist - .041f * windup - .018f * settle
                 leftY += 4f * envelope
                 roll -= (7 + sweep) * envelope
                 gazeX += 4 * envelope
@@ -166,8 +170,8 @@ class BluPose {
     }
 
     fun think(seconds: Float, weight: Float) {
-        val sway = sin(seconds * 3.2f)
-        val glance = 8 + 4 * sin(seconds * 1.8f)
+        val sway = sin(seconds * 1.9f)
+        val glance = 7 + 3 * sin(seconds * 1.2f)
         rightX += (94 + sway * 2 - rightX) * weight
         rightY += (91 + 2 * sway - rightY) * weight
         leftY += (122 - leftY) * weight

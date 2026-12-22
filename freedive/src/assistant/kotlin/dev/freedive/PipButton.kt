@@ -24,7 +24,7 @@ internal enum class PipMood(val accent: Int) {
     WORKING(0xFFAEA0FF.toInt()),
     PAUSED(0xFFF6A722.toInt()),
     ERROR(0xFFE63B56.toInt()),
-    DONE(0xFF18BE8A.toInt())
+    DONE(0xFF18BE8A.toInt()),
 }
 
 @SuppressLint("AppCompatCustomView")
@@ -49,6 +49,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
             field = value
             invalidate()
         }
+
     var mood = PipMood.IDLE
         set(value) {
             if (field == value) return
@@ -56,6 +57,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
             since = SystemClock.uptimeMillis()
             invalidate()
         }
+
     var level = 0f
         set(value) {
             field = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
@@ -72,9 +74,16 @@ internal class PipButton(context: Context) : ImageButton(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val r = minOf(w, h) * 0.49f
-        if (r > 0f) shade = RadialGradient(w / 2f, h * 0.558f, r,
-            intArrayOf(0x51221933, 0x46221933, 0x20221933, 0x00221933),
-            floatArrayOf(0f, 0.67f, 0.84f, 1f), Shader.TileMode.CLAMP)
+        if (r > 0f)
+            shade =
+                RadialGradient(
+                    w / 2f,
+                    h * 0.558f,
+                    r,
+                    intArrayOf(0x51221933, 0x46221933, 0x20221933, 0x00221933),
+                    floatArrayOf(0f, 0.67f, 0.84f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -98,15 +107,15 @@ internal class PipButton(context: Context) : ImageButton(context) {
         brush.color = mood.accent
         when (mood) {
             PipMood.IDLE -> {
-                val drift = elapsed % 8500L
+                val drift = (elapsed + 4800L) % 24000L
                 if (drift < 2220L) {
                     val moves = BluPose.Move.entries
-                    val move = moves[(elapsed / 8500L % moves.size).toInt()]
+                    val move = moves[(elapsed / 24000L % moves.size).toInt()]
                     pose.play(move, drift / 1000f, .87f)
                     rise = 0.5f * (1f - kotlin.math.cos(2 * PI * drift / 2220).toFloat())
                     rotate = -2.8f * rise
                     frame = 32L
-                } else frame = 8500L - drift
+                } else frame = 24000L - drift
             }
             PipMood.LISTENING -> {
                 val strength = level * (1f - (now - sampled) / 360f).coerceIn(0f, 1f)
@@ -122,7 +131,8 @@ internal class PipButton(context: Context) : ImageButton(context) {
                 }
                 frame = 28L
             }
-            PipMood.THINKING, PipMood.WORKING -> {
+            PipMood.THINKING,
+            PipMood.WORKING -> {
                 val thinking = mood == PipMood.THINKING
                 val period = if (thinking) 2_600L else 1_360L
                 val cycle = (elapsed % period).toFloat() / period
@@ -146,7 +156,8 @@ internal class PipButton(context: Context) : ImageButton(context) {
                 canvas.drawCircle(x, y, half * 0.93f, brush)
                 scale *= 0.9f
             }
-            PipMood.ERROR, PipMood.DONE -> {
+            PipMood.ERROR,
+            PipMood.DONE -> {
                 if (mood == PipMood.ERROR) shake = 2.5f * bounce * sin(moodTime * 6 * PI).toFloat()
                 else {
                     rise = 2.8f * bounce
@@ -159,16 +170,17 @@ internal class PipButton(context: Context) : ImageButton(context) {
             }
         }
         // Squash once when the mood changes, then settle with a small stretch.
-        val squash = if (mood == PipMood.ERROR || mood == PipMood.DONE) 0f
+        val squash =
+            if (mood == PipMood.ERROR || mood == PipMood.DONE) 0f
             else 0.07f * sin(moodTime * 2 * PI).toFloat() * (1f - moodTime)
         if (moodTime < 1f) frame = 16L
         val saved = canvas.save()
         if (mood == PipMood.IDLE && animate && elapsed < 475) {
             val enter = elapsed / 475f
-            val settle = (1f-enter)*(1f-enter)
-            val grow = 1f - .65f*settle*kotlin.math.cos(enter*PI*2).toFloat()
-            canvas.translate(0f, half*.84f*settle)
-            canvas.scale(grow,grow,x,y)
+            val settle = (1f - enter) * (1f - enter)
+            val grow = 1f - .65f * settle * kotlin.math.cos(enter * PI * 2).toFloat()
+            canvas.translate(0f, half * .84f * settle)
+            canvas.scale(grow, grow, x, y)
         }
         canvas.translate(shake * density, -rise * density)
         canvas.scale(scale, scale, x, y)
@@ -221,22 +233,25 @@ internal class PipButton(context: Context) : ImageButton(context) {
                 tracking = true
                 isPressed = true
             }
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (tracking) {
-                val dx = event.rawX - downX
-                val dy = event.rawY - downY
-                if (abs(dx) > slop || abs(dy) > slop) dragging = true
-                if (dragging) {
-                    move(dx.roundToInt(), dy.roundToInt())
-                    downX = event.rawX
-                    downY = event.rawY
+            MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_UP ->
+                if (tracking) {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
+                    if (dragging) {
+                        move(dx.roundToInt(), dy.roundToInt())
+                        downX = event.rawX
+                        downY = event.rawY
+                    }
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        isPressed = false
+                        tracking = false
+                        if (!dragging) performClick()
+                    }
                 }
-                if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    isPressed = false
-                    tracking = false
-                    if (!dragging) performClick()
-                }
-            }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_CANCEL -> {
                 tracking = false
                 isPressed = false
             }
