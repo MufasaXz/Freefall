@@ -6,6 +6,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import android.view.inputmethod.EditorInfo
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.*
@@ -118,6 +119,22 @@ class VerifiedFieldTest {
         confirm()
         assertEquals(0, attempts)
         assertTrue(sky.status.contains("changed"))
+    }
+
+    @Test
+    fun searchUsesTheKeyboardActionAndMultilineKeepsOrdinaryEnter() {
+        assertTrue(
+            KeyboardRequest.useEditorAction(
+                EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            )
+        )
+        assertFalse(KeyboardRequest.useEditorAction(EditorInfo.IME_ACTION_NONE))
+        assertFalse(KeyboardRequest.useEditorAction(EditorInfo.IME_ACTION_UNSPECIFIED))
+        assertFalse(
+            KeyboardRequest.useEditorAction(
+                EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            )
+        )
     }
 
     @Test
