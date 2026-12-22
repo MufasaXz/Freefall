@@ -209,6 +209,15 @@ class BluRenderTest {
         assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
         editor.text.clear()
         all(root).filterIsInstance<TextView>().first { it.text == "Connect AI" }.performClick()
+        draw("providers-day")
+        fun press(text: String) =
+            all(root).filterIsInstance<TextView>().first { it.text == text }.performClick()
+        fun choose(text: String) {
+            val label = all(root).filterIsInstance<TextView>().first { it.text == text }
+            (label.parent as View).performClick()
+            press("Connect $text")
+        }
+        press("Connect Gemini")
         draw("gemini")
         val field = all(root).filterIsInstance<android.widget.EditText>().single()
         assertFalse(field.isSaveEnabled)
@@ -224,7 +233,14 @@ class BluRenderTest {
             "https://aistudio.google.com/apikey",
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.dataString,
         )
-        all(root).filterIsInstance<TextView>().first { it.text == "OpenAI" }.performClick()
+        ui.onBackPressedDispatcher.onBackPressed()
+        choose("Muse")
+        draw("muse-setup")
+        ui.onBackPressedDispatcher.onBackPressed()
+        choose("AgentRouter")
+        draw("agentrouter-setup")
+        ui.onBackPressedDispatcher.onBackPressed()
+        choose("ChatGPT")
         draw("openai")
         val openAiKey = all(root).filterIsInstance<android.widget.EditText>().single()
         assertFalse(openAiKey.isSaveEnabled)

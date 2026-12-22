@@ -2614,7 +2614,8 @@ class Main : ComponentActivity() {
                 android.text.InputType.TYPE_CLASS_TEXT or
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+            if (Build.VERSION.SDK_INT >= 30)
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             isSaveEnabled = false
             filterTouchesWhenObscured = true
