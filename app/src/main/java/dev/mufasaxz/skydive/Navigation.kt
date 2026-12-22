@@ -45,6 +45,23 @@ data class Control(
                         "ask meta ai or search",
                         "search or ask meta ai",
                         "search contacts",
+                        "search in slack",
+                        "search discord",
+                        "search people",
+                        "search for people",
+                        "search conversations",
+                        "search signal",
+                        "search linkedin",
+                        "search reddit",
+                        "search x",
+                        "search facebook",
+                        "search friends",
+                        "search or start a new chat",
+                        "search for a conversation",
+                        "search chats and channels",
+                        "search direct messages",
+                        "search everywhere",
+                        "search for people and groups",
                         "search name or number",
                     ) || id in setOf("menuitem_search", "menu_search", "search_button"))
 
@@ -52,7 +69,20 @@ data class Control(
         get() =
             editable &&
                 !search &&
-                (id in setOf("entry", "message_edit_text", "chat_input") ||
+                (id in
+                    setOf(
+                        "entry",
+                        "message_edit_text",
+                        "chat_input",
+                        "compose_text",
+                        "message_input",
+                        "message_input_text",
+                        "composer_edit_text",
+                        "chat_input_edit_text",
+                        "thread_compose_edittext",
+                        "message_composer",
+                        "direct_text_input_text_view",
+                    ) ||
                     hint.trimEnd('.', '…').lowercase() in
                         setOf(
                             "message",
@@ -61,6 +91,10 @@ data class Control(
                             "broadcast",
                             "silent broadcast",
                             "send a message",
+                            "signal message",
+                            "type a message here",
+                            "type a chat",
+                            "send a chat",
                         ) ||
                     name in
                         setOf(
@@ -131,6 +165,14 @@ data class Control(
                         "toolbar_title",
                         "action_bar_title_text_view",
                         "thread_title",
+                        "conversation_title_view",
+                        "recipient_name",
+                        "channel_name",
+                        "thread_name",
+                        "direct_thread_title",
+                        "action_bar_textview_title",
+                        "conversation_toolbar_title",
+                        "user_name",
                     ))
 
     fun result(recipient: String): Boolean {
@@ -211,6 +253,15 @@ class Page(val window: Int, val controls: List<Control>) {
                 "conversations_row_contact_name",
                 "chat_name_text",
                 "contact_name_text",
+                "conversation_title_view",
+                "recipient_name",
+                "channel_name",
+                "thread_name",
+                "username",
+                "user_name",
+                "thread_title",
+                "direct_thread_title",
+                "contact_display_name",
             )
         val matches =
             controls
@@ -390,6 +441,14 @@ class Page(val window: Int, val controls: List<Control>) {
                         "toolbar_title",
                         "action_bar_title_text_view",
                         "thread_title",
+                        "conversation_title_view",
+                        "recipient_name",
+                        "channel_name",
+                        "thread_name",
+                        "direct_thread_title",
+                        "action_bar_textview_title",
+                        "conversation_toolbar_title",
+                        "user_name",
                         "contact_name",
                     ) || (it.countedChat && '\n' in it.label)) &&
                     it.title(it.chatTitle) &&
@@ -463,6 +522,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         "ask meta ai or search",
                         "search or ask meta ai",
                         "search contacts",
+                        "search in slack",
+                        "search discord",
+                        "search people",
+                        "search for people",
+                        "search conversations",
+                        "search signal",
+                        "search linkedin",
+                        "search reddit",
+                        "search x",
+                        "search facebook",
+                        "search friends",
+                        "search or start a new chat",
+                        "search for a conversation",
+                        "search chats and channels",
+                        "search direct messages",
+                        "search everywhere",
+                        "search for people and groups",
                         "search name or number",
                         "search",
                     ) &&
@@ -1075,7 +1151,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     suspend fun selectRecipient(requested: String, image: Boolean): String {
         var name = requested
-        if (pkg !in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) throw Changed("Select a contact.")
+        if (pkg !in SocialApps.chats && pkg !in SocialApps.profiles)
+            throw Changed("Select a contact.")
         val picker = { page: Page ->
             page.controls.any {
                 it.top &&
@@ -1184,14 +1261,18 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     private suspend fun profileMessage(name: String) {
         val (p, i) =
-            waitFor("Check the Instagram profile before messaging.") { page ->
+            waitFor("Check the profile before messaging.") { page ->
                 if (
                     page.controls.none {
                         it.top && it.name.removePrefix("@") == Commands.clean(name)
                     } || page.controls.any { it.search }
                 )
                     -1
-                else page.uniqueRow { it.clickable && it.name == "message" } ?: -1
+                else
+                    page.uniqueRow {
+                        it.clickable &&
+                            it.name in setOf("message", "send message", "direct message", "chat")
+                    } ?: -1
             }
         act(p, i)
     }
@@ -1216,7 +1297,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
             val visible =
-                if (pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) start?.suggestChat(query, false)
+                if (pkg in SocialApps.chats || pkg in SocialApps.profiles)
+                    start?.suggestChat(query, false)
                 else null
             val (list, i) =
                 if (visible != null && start != null) start to visible.index
@@ -1257,7 +1339,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             sky.show("Opening the matching conversation…")
             act(fresh, row, recover = true)
         }
-        if (pkg == Apps.INSTAGRAM && chat.body.isNotBlank() && snapshot()?.field(name) == null)
+        if (pkg in SocialApps.profiles && chat.body.isNotBlank() && snapshot()?.field(name) == null)
             profileMessage(name)
         val (page, i) =
             waitFor("I couldn’t verify the title or message field for $name.") { p ->

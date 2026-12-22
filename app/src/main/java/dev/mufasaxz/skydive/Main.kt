@@ -484,7 +484,7 @@ class Main : ComponentActivity() {
         if (!sky.unlocked || sky.ui !== this) return
         runCatching { startActivity(attachment(this, uri, type).setPackage(pkg)) }
             .onSuccess {
-                if (name != null && pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG))
+                if (name != null && (pkg in SocialApps.chats || pkg in SocialApps.profiles))
                     sky.engine.selectShareTarget(pkg, name, type == "image/*")
             }
             .onFailure { sky.show("This app couldn’t open the selected attachment.") }
