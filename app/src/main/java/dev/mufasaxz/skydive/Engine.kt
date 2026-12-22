@@ -451,8 +451,31 @@ class Engine(private val sky: Sky) {
         val s = Commands.clean(text)
         val deviceAction = DeviceControls.parse(text)
         if (!sky.guide) {
-            if (deviceAction is DeviceControls.Level)
+            if (deviceAction is DeviceControls.Level) {
+                val ui = sky.ui
+                if (
+                    !fromPeer &&
+                        deviceAction.kind == "brightness" &&
+                        ui != null &&
+                        !android.provider.Settings.System.canWrite(sky)
+                ) {
+                    val step = generation
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    return ui.allowBrightness {
+                        if (
+                            generation == step &&
+                                sky.unlocked &&
+                                !sky.guide &&
+                                android.os.SystemClock.elapsedRealtime() - start in 0L..90000L
+                        ) {
+                            if (android.provider.Settings.System.canWrite(sky))
+                                DeviceControls.perform(sky, deviceAction, ::launch)
+                            else sky.show("Brightness unchanged. Modify system settings is off.")
+                        }
+                    }
+                }
                 return DeviceControls.perform(sky, deviceAction, ::launch)
+            }
             PhoneCall.parse(text)?.let { request ->
                 if (fromPeer && request.action != PhoneCall.Action.OPEN)
                     return status("Use that phone directly for a call.")

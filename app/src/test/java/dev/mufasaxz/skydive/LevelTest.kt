@@ -98,6 +98,52 @@ class LevelTest {
 @Config(sdk = [34])
 class LevelDispatchTest {
     @Test
+    fun applyBrightnessOnReturnOnlyForAnUncancelledRequest() {
+        val sky = org.robolectric.RuntimeEnvironment.getApplication() as Sky
+        sky.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .apply()
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val activity = shadowOf(host.get())
+        val permission = android.Manifest.permission.WRITE_SETTINGS
+        val ops = shadowOf(sky.getSystemService(android.app.AppOpsManager::class.java))
+        val key = Settings.System.SCREEN_BRIGHTNESS
+        try {
+            Settings.System.putInt(sky.contentResolver, key, 150)
+            for (cancel in listOf(true, false)) {
+                ops.setMode(
+                    android.app.AppOpsManager.OPSTR_WRITE_SETTINGS,
+                    android.os.Process.myUid(),
+                    sky.packageName,
+                    android.app.AppOpsManager.MODE_IGNORED,
+                )
+                sky.engine.run("lower brightness by 20 percent")
+                val intent = activity.nextStartedActivityForResult.intent
+                assertEquals(Settings.ACTION_MANAGE_WRITE_SETTINGS, intent.action)
+                assertEquals("package:${sky.packageName}", intent.dataString)
+                if (cancel) sky.engine.cancel()
+                shadowOf(sky).grantPermissions(permission)
+                ops.setMode(
+                    android.app.AppOpsManager.OPSTR_WRITE_SETTINGS,
+                    android.os.Process.myUid(),
+                    sky.packageName,
+                    android.app.AppOpsManager.MODE_ALLOWED,
+                )
+                activity.receiveResult(intent, android.app.Activity.RESULT_CANCELED, null)
+                assertEquals(
+                    if (cancel) 150 else 100,
+                    Settings.System.getInt(sky.contentResolver, key),
+                )
+            }
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun changeOnlyRequestedStreamAndUseActualBrightness() {
         val session = Robolectric.buildService(Session::class.java).create()
         val sky = session.get().sky
