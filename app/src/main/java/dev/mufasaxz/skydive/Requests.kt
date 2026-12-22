@@ -214,7 +214,7 @@ object Requests {
                 .replace(Regex("""(?i), (?=and |then )"""), " ")
                 .replaceFirst(
                     Regex(
-                        """(?i)^(open (?:telegram|tg|whats ?app|instagram)), (?=search|find|open)"""
+                        """(?i)^(open (?:$chatApp|instagram)(?: app)?) *, *(?=search|find|open|go to|send|write|type|draft|text|msg)"""
                     ),
                     "$1 then ",
                 )
@@ -350,6 +350,12 @@ object Requests {
                 .replaceFirst(Regex("""(?i)^msg """), "message ")
                 .replaceFirst(
                     Regex(
+                        """(?i)^((?:open|find|select|go to|search for) [^,]{1,80}?) *, *(?=(?:send|write|type|draft|msg|message) )"""
+                    ),
+                    "$1 then ",
+                )
+                .replaceFirst(
+                    Regex(
                         "(?i) (?:and then|and|then) (?:open|select|tap) (?:it|the group|the chat|the channel)(?= (?:and|then) |$)"
                     ),
                     "",
@@ -366,13 +372,27 @@ object Requests {
             )
         val recipient = cleanRecipient(parts?.get(1) ?: request[1])
         if (!validRecipient(recipient)) return null
-        val rawBody = parts?.get(3).orEmpty()
+        val rawBody =
+            parts
+                ?.get(3)
+                .orEmpty()
+                .replace(Regex("""(?i) (and then|and|then) send iy$"""), " $1 send it")
         val sendAfter = Dictation.dispatch
         val after =
             parts?.get(2)?.lowercase() in
                 setOf("type", "write", "draft", "say", "message", "send") &&
                 sendAfter.containsMatchIn(rawBody)
-        val body = if (after) rawBody.replace(sendAfter, "") else rawBody
+        // A repeated instruction ("send write hey and send it") has an explicit
+        // ending. Without that ending preserve a literal message such as "write tomorrow".
+        val body =
+            if (after)
+                rawBody.replace(sendAfter, "").let { text ->
+                    if (parts?.get(2).equals("send", true))
+                        text.replaceFirst(Regex("""(?i)^(?:write|type) +"""), "")
+                    else text
+                }
+            else rawBody
+        if (after && body.isBlank()) return null
         val send =
             after ||
                 parts?.get(2)?.lowercase() in setOf("send", "msg", "message") ||
