@@ -132,6 +132,7 @@ object Commands {
         }
         val stripped =
             raw.trim()
+                .replaceFirst(Regex("""(?i)^(?:opne|oepn|openn|opem|opn) """), "open ")
                 .replace(
                     Regex(
                         """(?i)^(?:(?:(?:can|could|would|will) you(?: just)?|please|kindly|i (?:want|need) you to|help me to)[, ]+)+"""

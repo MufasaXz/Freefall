@@ -528,7 +528,7 @@ class Engine(private val sky: Sky) {
                 Requests.inMessenger(text, root?.packageName?.toString())?.let {
                     return message(it, voiceFirst)
                 }
-            Dictation.parse(text)?.let { dictated ->
+            (Requests.replyToCurrent(text) ?: Dictation.parse(text))?.let { dictated ->
                 val pkg = root?.packageName?.toString()
                 val service = screen
                 if (
@@ -1295,27 +1295,28 @@ class Engine(private val sky: Sky) {
                         }
                         .getOrDefault(command.pkg)
             }
-        val request =
+        val requested =
             if (first == null) command else command.copy(body = Dictation.polish(command.body))
         if (
-            request.pkg == Apps.TG &&
-                request.recipient.matches(Regex("@[a-zA-Z0-9_]{5,32}")) &&
-                request.body.isBlank() &&
-                !request.readLatest
+            requested.pkg == Apps.TG &&
+                requested.recipient.matches(Regex("@[a-zA-Z0-9_]{5,32}")) &&
+                requested.body.isBlank() &&
+                !requested.readLatest
         ) {
             val deep =
                 Intent(
                         Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://t.me/" + request.recipient.drop(1)),
+                        android.net.Uri.parse("https://t.me/" + requested.recipient.drop(1)),
                     )
                     .setPackage(Apps.TG)
             if (deep.resolveActivity(sky.packageManager) != null)
-                return launch(deep, "Opening ${request.recipient} in Telegram.")
+                return launch(deep, "Opening ${requested.recipient} in Telegram.")
         }
-        navigate(request.pkg, app) {
+        navigate(requested.pkg, app) {
             lastDraft = null
             lastConversation = null
-            val window = chat(request, current)
+            val (window, matchedName) = chat(requested, current)
+            val request = requested.copy(recipient = matchedName)
             lastConversation =
                 Conversation(
                     request.pkg,

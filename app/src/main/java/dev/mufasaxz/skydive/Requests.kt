@@ -100,31 +100,60 @@ object Apps {
                         !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
                         label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } ->
                             90
-                        q.length >= 5 &&
-                            kotlin.math.abs(q.length - label.length) <= 2 &&
-                            q.first() == label.first() -> {
-                            val d = distance(q, label)
-                            if (d > if (q.length >= 8) 2 else 1) return@mapNotNull null
-                            80 - d
-                        }
-                        else -> return@mapNotNull null
+                        else ->
+                            similarity(q, label).takeIf { it >= 80 }?.minus(12)
+                                ?: return@mapNotNull null
                     }
                 it to score
             }
         val best = scored.maxOfOrNull { it.second } ?: return emptyList()
-        return scored.filter { it.second == best }.map { it.first }.distinctBy { it.pkg }
+        return scored
+            .filter { it.second == best || best < 90 && it.second >= best - 4 }
+            .map { it.first }
+            .distinctBy { it.pkg }
     }
 
-    private fun distance(a: String, b: String): Int {
-        var prev = IntArray(b.length + 1) { it }
+    // A swapped adjacent pair counts as one edit. Compare only bounded names, never whole requests.
+    internal fun similarity(first: String, second: String): Int {
+        val a = key(first)
+        val b = key(second)
+        val size = maxOf(a.length, b.length)
+        if (size !in 1..80) return 0
+        if (a == b) return 100
+        if (minOf(a.length, b.length) < 4 || kotlin.math.abs(a.length - b.length) * 5 > size)
+            return 0
+        var previous = IntArray(b.length + 1) { it }
+        var older = previous
         for (i in a.indices) {
-            val row = IntArray(prev.size)
+            val row = IntArray(b.length + 1)
             row[0] = i + 1
-            for (j in b.indices) row[j + 1] =
-                minOf(row[j] + 1, prev[j + 1] + 1, prev[j] + if (a[i] == b[j]) 0 else 1)
-            prev = row
+            for (j in b.indices) {
+                row[j + 1] =
+                    minOf(row[j] + 1, previous[j + 1] + 1, previous[j] + if (a[i] == b[j]) 0 else 1)
+                if (i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j])
+                    row[j + 1] = minOf(row[j + 1], older[j - 1] + 1)
+            }
+            older = previous
+            previous = row
         }
-        return prev.last()
+        return (size - previous.last()) * 100 / size
+    }
+
+    internal fun messenger(label: String): String? {
+        val name = canonical(label)
+        return when (name) {
+            "telegram",
+            "tellagram",
+            "teligram" -> TG
+            "whatsapp",
+            "whatsup",
+            "whatsaap" -> WA
+            "whatsappbusiness" -> BUSINESS
+            else ->
+                listOf("telegram" to TG, "whatsapp" to WA)
+                    .singleOrNull { similarity(name, it.first) >= 80 }
+                    ?.second
+        }
     }
 }
 
@@ -259,34 +288,72 @@ object Requests {
             if (direct != null) return Request.Youtube(direct[1], direct[1], direct[2].isNotEmpty())
             return Request.Youtube(video)
         }
+        val corrected =
+            match(
+                """(?:open |in |on |using )?([a-zA-Z]{5,15})(?: app)?,? (?:$join )?((?:send|write|type|draft|message|msg|open|find|search|go to|text) .+)""",
+                s,
+            )
         val prefix = match("""(?:open |in |on |using )?($chatApp)(?: app)?,?(?: $join)? (.+)""", s)
         val suffix = match("""(.+?) (?:on|in|via) ($chatApp)( .*)?""", s)
         val (app, action) =
             when {
                 prefix != null -> prefix[1] to prefix[2]
                 suffix != null -> suffix[2] to (suffix[1] + suffix[3])
+                corrected != null && Apps.messenger(corrected[1]) != null ->
+                    corrected[1] to corrected[2]
                 else -> return null
             }
-        val pkg =
-            when (Apps.canonical(app)) {
-                "telegram" -> Apps.TG
-                "whatsappbusiness" -> Apps.BUSINESS
-                else -> Apps.WA
-            }
-        val destination = match("""(?:send|text) (.{1,350}?) to (.{1,80})""", action)
-        if (
-            destination != null &&
-                !destination[1].matches(Regex("(?i)(?:a |the )?(?:text|message|msg)")) &&
-                !action.contains(" saying ", true)
-        )
-            return Request.Chat(pkg, destination[2], destination[1], true)
-        val normalized =
-            action.replaceFirst(
-                Regex(
-                    "(?i) (?:and then|and|then) (?:open|select|tap) (?:it|the group|the chat|the channel)(?= (?:and|then) |$)"
-                ),
-                "",
+        val pkg = Apps.messenger(app) ?: return null
+        // Bind the destination before looking for a text field. "Write" drafts unless
+        // the user also asks to send. Keep spelling and case inside the message.
+        val explicitSend = Dictation.dispatch.containsMatchIn(action)
+        val direct =
+            match(
+                """(send|write|type|draft|text|msg|message) (.{1,400}) (to|in|into) (.{1,80})""",
+                action.replace(Dictation.dispatch, ""),
             )
+        if (
+            direct != null &&
+                !action.contains(" saying ", true) &&
+                !direct[2].matches(
+                    Regex("(?i)(?:a |the )?(?:text|message|msg|photo|file|picture|image)")
+                )
+        ) {
+            val recipient = cleanRecipient(direct[4])
+            val body =
+                direct[2]
+                    .replaceFirst(
+                        Regex("""(?i)^(?:a |the )?(?:message|msg|text) (?:saying |that says )?"""),
+                        "",
+                    )
+                    .replace(Regex("""(?i) (?:message|msg)$"""), "")
+                    .trim()
+            if (
+                !validRecipient(recipient) ||
+                    body.isBlank() ||
+                    direct[3].equals("in", true) &&
+                        !Regex("""(?i)\b(?:group|grp|channel|chat)\b""")
+                            .containsMatchIn(direct[4]) &&
+                        !direct[2].endsWith(" message", true) &&
+                        !direct[2].endsWith(" msg", true)
+            )
+                return null
+            return Request.Chat(
+                pkg,
+                recipient,
+                body,
+                explicitSend || direct[1].lowercase() in setOf("send", "text", "msg", "message"),
+            )
+        }
+        val normalized =
+            action
+                .replaceFirst(Regex("""(?i)^msg """), "message ")
+                .replaceFirst(
+                    Regex(
+                        "(?i) (?:and then|and|then) (?:open|select|tap) (?:it|the group|the chat|the channel)(?= (?:and|then) |$)"
+                    ),
+                    "",
+                )
         val request =
             match(
                 """(?:send (?:a |the )?(?:message|text|msg) to|message|text|chat with|open|find|search(?: for)?|go to|select) (.+)""",
@@ -294,31 +361,11 @@ object Requests {
             ) ?: return null
         val parts =
             match(
-                """(.{1,80}?),? (?:$join (send|type|draft|write|say|message)(?: (?:a |the |this )?(?:message|text|msg))?(?: saying)?|(?:saying|that says|which says|says))[,:]? (.{1,600})""",
+                """(.{1,80}?),? (?:$join (send|type|draft|write|say|message|msg)(?: (?:them|him|her))?(?: (?:a |the |this )?(?:message|text|msg))?(?: saying)?|(?:saying|that says|which says|says))[,:]? (.{1,600})""",
                 request[1],
             )
-        val recipient =
-            (parts?.get(1) ?: request[1])
-                .trim()
-                .replace(
-                    Regex(
-                        """(?i)^(?:(?:the|my|a) )?(?:group|grp|chat|channel)(?: named| called| by (?:the )?name(?: of)?)? """
-                    ),
-                    "",
-                )
-                .replace(Regex("(?i)^the "), "")
-                .replace(Regex("(?i)^a (?=.+ (group|grp|channel|chat)$)"), "")
-                .replace(Regex("(?i) (group|grp|channel|chat)$"), "")
-                .trim()
-        if (
-            recipient.isBlank() ||
-                recipient.length > 80 ||
-                Regex(
-                        """(?i) (?:and|then) (?:send|type|open|share|delete|tap|write|draft|read|switch|forward) """
-                    )
-                    .containsMatchIn(recipient)
-        )
-            return null
+        val recipient = cleanRecipient(parts?.get(1) ?: request[1])
+        if (!validRecipient(recipient)) return null
         val rawBody = parts?.get(3).orEmpty()
         val sendAfter = Dictation.dispatch
         val after =
@@ -328,7 +375,8 @@ object Requests {
         val body = if (after) rawBody.replace(sendAfter, "") else rawBody
         val send =
             after ||
-                parts?.get(2).equals("send", true) ||
+                parts?.get(2)?.lowercase() in setOf("send", "msg", "message") ||
+                action.startsWith("msg ", true) ||
                 action.startsWith("send ", true) ||
                 action.startsWith("message ", true) ||
                 action.startsWith("text ", true)
@@ -340,5 +388,45 @@ object Requests {
         )
             return null
         return Request.Chat(pkg, recipient, body, send && body.isNotEmpty())
+    }
+
+    private fun cleanRecipient(name: String) =
+        name
+            .trim()
+            .replace(
+                Regex(
+                    """(?i)^(?:(?:the|my|a) )?(?:group|grp|chat|channel)(?: named| called| by (?:the )?name(?: of)?)? """
+                ),
+                "",
+            )
+            .replace(Regex("(?i)^the "), "")
+            .replace(Regex("(?i)^a (?=.+ (group|grp|channel|chat)$)"), "")
+            .replace(Regex("(?i) (group|grp|channel|chat)$"), "")
+            .trim()
+
+    private fun validRecipient(name: String) =
+        name.isNotBlank() &&
+            name.length <= 80 &&
+            name.lowercase() !in setOf("them", "him", "her", "it", "my", "me and", "the") &&
+            !Regex(
+                    """(?i)\b(?:and|then) (?:send|type|open|share|delete|tap|write|draft|read|switch|forward|pay|call|buy|msg|message)\b"""
+                )
+                .containsMatchIn(name)
+
+    private val followUp =
+        Regex(
+            """(?i)^(?:send|message|msg|text) (?:them|him|her)(?: (?:a )?(?:message|msg|text))?(?: saying)?[,:]? +(.{1,450})$"""
+        )
+
+    fun replyToCurrent(text: String): Dictation? {
+        val body = followUp.matchEntire(text)?.groupValues?.get(1) ?: return null
+        if (
+            body.isBlank() ||
+                body.matches(
+                    Regex("""(?i)(?:a |the )?(?:message|msg|text|photo|file|image|picture)""")
+                )
+        )
+            return null
+        return Dictation(body, true)
     }
 }
