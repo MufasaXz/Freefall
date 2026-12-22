@@ -33,7 +33,7 @@ Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conver
 
 **Muse** accepts a Muse Pair QR or a pairing file. For Bluetooth setup, get a Muse SDK token from [Muse Gadgets](https://gadgets.muse.ai/settings/sdk-tokens), then add Freefall from Devices in Muse on the other phone. Freefall protects pairing details using Android Keystore. Pair separately in **Phones** to transfer files or request actions on another phone. Muse gets the first try at voice, chat and supported tasks. Sharing visible controls is optional. Muse receives no screenshots from this integration.
 
-**AgentRouter** checks your key against the [AgentRouter](https://agentrouter.org/) catalogue and selects a compatible text model. **ChatGPT** supports account sign-in or an OpenAI API key. Use a Gemini or OpenAI key for photo analysis, image generation and web price comparisons. Availability, billing and quotas vary by service.
+**AgentRouter** checks your key against the [AgentRouter](https://agentrouter.org/) catalogue and selects a free chat model. For a new key, use Freefall as the name and select No expiration. OpenRouter preselects those options in the browser. Freefall keeps provider keys in memory for the session. **ChatGPT** supports account sign-in or an OpenAI API key. Use a Gemini or OpenAI key for photo analysis, image generation and web price comparisons. Availability, billing and quotas vary by service.
 
 <p align="center"><img src="providers-day.png" width="225" alt="Provider choices in Day mode"> <img src="muse-setup.png" width="225" alt="QR, file and Bluetooth setup for Muse"> <img src="agentrouter-setup.png" width="225" alt="AgentRouter setup"></p>
 
@@ -80,9 +80,11 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Find contact Rahul” | With Contacts permission, one exact match with an international number can open WhatsApp after review. |
 | “Draw a heart on my home screen” | With overlay permission, the drawing stays visible after leaving Freefall. |
 | “Highlight Search” | Shows a target in the current app. Try “Guide mode” for instructions. |
+| “Type wireless earbuds and press Enter” | Checks the focused field, enters the words and submits once when the editor supports Enter. |
+| “Do the previous task” | Retries a recent task on this unlocked phone. Blu forgets an unsent message after five minutes or when it taps Send. |
 | “Open YouTube and search for piano lessons” | Opens YouTube or the browser. An explicit channel handle can open a channel directly. |
 
-**Settings → Phone tools → Preview before acting** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn Review on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
+**Settings → Preview before acting** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn the preview on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
 
 CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x”, “Open the picture” after capture or “Record a video for ten seconds”. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
 
@@ -94,6 +96,8 @@ CameraX opens a live preview and focuses near the centre. Tap the preview to can
 4. Tap a row or say “Open the second item”. Try another shop using the buttons or “Search this on Myntra”. In a supported store app, choose **Review for bag** or say “Add the 750 rupee one to my bag”. Blu checks the product and price again before a single reviewed Add tap. Select sizes, check shipping and complete checkout yourself.
 
 <p align="center"><img src="circle.png" width="215" alt="Circle an item and edit the search"> <img src="prices.png" width="340" alt="Sample results ranked by visible price"></p>
+
+For a price check, Blu can read public retailer listings in your region. Only the product search terms go to the shops. Results show the lowest price found among matching listings. Stores may limit access.
 
 For an automatic comparison, attach a photo on Home and ask “Find a similar shirt and compare prices”. Blu sends a resized photo to your connected provider and uses the identified product name for web search. Blu stays on Home during the search and shows results in chat, with prices and links where available. Prices, variants and stock can change. Try “Best laptop under ₹60,000 for college” and “Check Reddit reviews too” for buying advice.
 
@@ -163,9 +167,11 @@ Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on S
 
 Try “Click a picture on Phone 2”, then “Send that picture back”. Blu remembers that capture for up to five minutes on the same unlocked link. “Open Gallery on Phone 2 and send the latest three photos back” uses the newest photos Android lets Freefall read. The limit is ten. If you allow selected photos only, Blu stays within that selection.
 
+Say “Share the file named Project Notes.pdf to Phone 2”. When Android limits access to Downloads, choose the file in the system picker. Blu checks the filename before sharing.
+
 Attach a photo and say “Send this pic to Phone 3”. For videos and other files, try “Share a video on both phones” or “Send a file to Phone 2”. Blu uses the existing Wi-Fi or Nearby connection. In another app, open the file and say “Select this file and share it to Phone 3”. The app needs to expose the item and Share control and grant access to the original. Choose **Freefall** in Android’s share sheet if prompted. If the item is ambiguous or protected, use “Send a file” to open Android’s picker. WhatsApp and Messages can require a final selection or Send tap. Some SMS apps cannot attach every file type.
 
-Update all connected phones to build 13 for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown. Local pairing does not stream screens or relay commands over the internet.
+Update all connected phones to build 14 for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown. Local pairing does not stream screens or relay commands over the internet.
 
 <p align="center"><img src="paired-Night.png" width="215" alt="Paired phone handoff in Night mode"> <img src="android-controls.png" width="215" alt="Android permissions and recent actions"> <img src="voice-settings.png" width="215" alt="Voice preferences and input level"></p>
 
