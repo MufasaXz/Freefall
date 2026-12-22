@@ -25,6 +25,8 @@ class ConversationFlowTest {
         near: Boolean,
         readOnly: Boolean = false,
         searchFirst: Boolean = false,
+        telegramWidgets: Boolean = false,
+        existing: String = "",
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -33,7 +35,7 @@ class ConversationFlowTest {
         val clock = shadowOf(Looper.getMainLooper())
         var opened = 0
         var sent = 0
-        var draft = ""
+        var draft = existing
         fun item(label: String, y: Int, id: String = "", click: (() -> Unit)? = null): Node {
             val node =
                 Node.obtain().apply {
@@ -60,14 +62,26 @@ class ConversationFlowTest {
             for (node in rows.toList() + root) seal.invoke(node, true)
             shadowOf(screen).setRootInActiveWindow(root)
         }
+        fun telegramEdit(value: String, placeholder: String, y: Int): Node =
+            item(value.ifEmpty { placeholder }, y).apply {
+                isEditable = true
+                className = "android.widget.EditText"
+                viewIdResourceName = null
+                if (value.isNotEmpty()) hintText = placeholder
+                setTextSelection(value.length, value.length)
+            }
         fun thread() {
-            val title = item(name, 0, "chat_title")
+            val title =
+                if (telegramWidgets) item("$name, Verified\n2,500 subscribers", 0)
+                else item(name, 0, "chat_title")
             if (readOnly) return page(title, item("Join channel", 700))
             val box =
-                item(draft, 700, "entry").apply {
-                    isEditable = true
-                    hintText = if (searchFirst) "Broadcast" else "Message"
-                }
+                if (telegramWidgets) telegramEdit(draft, "Silent Broadcast", 700)
+                else
+                    item(draft, 700, "entry").apply {
+                        isEditable = true
+                        hintText = if (searchFirst) "Broadcast" else "Message"
+                    }
             shadowOf(box).setOnPerformActionListener { action, args ->
                 if (action == Node.ACTION_SET_TEXT) {
                     draft =
@@ -80,10 +94,12 @@ class ConversationFlowTest {
         }
         try {
             val search =
-                item("", 100, "search").apply {
-                    isEditable = true
-                    hintText = "Ask Meta AI or Search"
-                }
+                if (telegramWidgets) telegramEdit("", "Search", 25)
+                else
+                    item("", 100, "search").apply {
+                        isEditable = true
+                        hintText = "Ask Meta AI or Search"
+                    }
             if (searchFirst) {
                 shadowOf(search).setOnPerformActionListener { action, args ->
                     if (action == Node.ACTION_SET_TEXT) {
@@ -92,13 +108,31 @@ class ConversationFlowTest {
                                 .getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
                                 .toString()
                         assertEquals(name.lowercase(), typed.lowercase())
-                        page(
-                            item(typed, 50, "search").apply { isEditable = true },
-                            item("Channel. $name, 500 subscribers", 400) {
-                                opened++
-                                thread()
-                            },
-                        )
+                        fun results() {
+                            page(
+                                if (telegramWidgets) telegramEdit(typed, "Search", 25)
+                                else item(typed, 50, "search").apply { isEditable = true },
+                                item(
+                                    if (telegramWidgets) "$name, @repo_post, 2,500 subscribers"
+                                    else "Channel. $name, 500 subscribers",
+                                    400,
+                                ) {
+                                    opened++
+                                    thread()
+                                },
+                            )
+                        }
+                        if (telegramWidgets) {
+                            page(
+                                telegramEdit(typed, "Search", 25),
+                                item("${name}s, 2 members", 400) {
+                                    fail("Tapped a near match before exact results arrived")
+                                },
+                            )
+                            android.os
+                                .Handler(Looper.getMainLooper())
+                                .postDelayed({ results() }, 2000)
+                        } else results()
                     }
                     action == Node.ACTION_SET_TEXT
                 }
@@ -126,6 +160,12 @@ class ConversationFlowTest {
                 clock.idleFor(Duration.ofSeconds(4))
             }
             assertEquals(sky.status, 1, opened)
+            if (existing.isNotBlank()) {
+                assertEquals(existing, draft)
+                assertEquals(0, sent)
+                assertFalse(screen.reviewing)
+                return
+            }
             assertEquals(
                 sky.status,
                 if (readOnly) "" else if (searchFirst) "hey" else "hello",
@@ -162,6 +202,29 @@ class ConversationFlowTest {
             "Repo",
             false,
             searchFirst = true,
+        )
+
+    @Test
+    fun exactChannelWinsOverEarlyNearMatchWithTelegramCustomHintText() =
+        conversation(
+            Apps.TG,
+            "open telegram , open repo channel and send write hey and send iy",
+            "Repo",
+            false,
+            searchFirst = true,
+            telegramWidgets = true,
+        )
+
+    @Test
+    fun doNotOverwriteADraftIdenticalToAPlaceholder() =
+        conversation(
+            Apps.TG,
+            "open telegram , open repo channel and send write hey and send iy",
+            "Repo",
+            false,
+            searchFirst = true,
+            telegramWidgets = true,
+            existing = "Silent Broadcast",
         )
 
     @Test

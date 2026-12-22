@@ -376,11 +376,11 @@ object Requests {
             parts
                 ?.get(3)
                 .orEmpty()
-                .replace(Regex("""(?i) (and then|and|then) send iy$"""), " $1 send it")
+                .replace(Regex("""(?i) (and then|and|then) send iy[.!?]*$"""), " $1 send it")
         val sendAfter = Dictation.dispatch
         val after =
             parts?.get(2)?.lowercase() in
-                setOf("type", "write", "draft", "say", "message", "send") &&
+                setOf("type", "write", "draft", "say", "msg", "message", "send") &&
                 sendAfter.containsMatchIn(rawBody)
         // A repeated instruction ("send write hey and send it") has an explicit
         // ending. Without that ending preserve a literal message such as "write tomorrow".

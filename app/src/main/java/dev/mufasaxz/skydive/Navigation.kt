@@ -57,9 +57,17 @@ data class Control(
                             "type a message",
                             "write a message",
                             "broadcast",
+                            "silent broadcast",
                             "send a message",
                         ) ||
-                    name in setOf("message", "type a message", "write a message…") ||
+                    name in
+                        setOf(
+                            "message",
+                            "type a message",
+                            "write a message…",
+                            "broadcast",
+                            "silent broadcast",
+                        ) ||
                     id == "chat_message_input")
 
     // Telegram sometimes combines the header and the member count into one
@@ -73,11 +81,31 @@ data class Control(
                 .replace(members, "")
                 .trim()
 
+    // Telegram's DialogCell appends punctuation-delimited state, then the date and
+    // last message. Only the leading channel/group title can be a destination.
+    internal val rowTitle
+        get() =
+            chatTitle
+                .substringBefore('\n')
+                .substringBefore(", ")
+                .let { if (structuredChat) it.replace(dialogState, "").trimEnd('.') else it }
+                .trim()
+
+    internal val structuredChat
+        get() = chatKind.containsMatchIn(label.replace(direction, "").trim())
+
+    internal val countedChat
+        get() = id.isBlank() && members.containsMatchIn(label.trim())
+
     private companion object {
         val direction = Regex("""[\u200e\u200f\u202a-\u202e\u2066-\u2069]""")
+        val dialogState =
+            Regex(
+                """(?i)\. (?=(?:verified|muted|[0-9,]+ (?:new messages?|mentions?)|(?:sent|received) [^.\n]+)(?:\.|$)).*$"""
+            )
         val members =
             Regex(
-                """(?i)(?:,\s*|\n| · |\. )[0-9][0-9,.]*[km]? (?:members?|subscribers?|participants?)(?:, [0-9][0-9,]* online)?$"""
+                """(?i)(?:, (?:Verified|Muted|Premium account))*(?:,\s*|\n| · |\. )[0-9][0-9,.]*[km]? (?:members?|subscribers?|participants?)(?:, [0-9][0-9,]* online)?$"""
             )
         val chatKind =
             Regex(
@@ -110,7 +138,7 @@ data class Control(
                 id in setOf("message_text", "message", "last_message", "subtitle", "status")
         )
             return false
-        val first = chatTitle.substringBefore('\n').substringBefore(", ").trim()
+        val first = rowTitle
         val target = Commands.clean(recipient)
         return target.isNotBlank() &&
             (Commands.clean(first) == target ||
@@ -153,9 +181,7 @@ class Page(val window: Int, val controls: List<Control>) {
                             "chat_title",
                             "conversation_contact_name",
                             "contactpicker_row_name",
-                        ) ||
-                        Regex("""(?i)^(?:channel|group|supergroup)[.:,] """)
-                            .containsMatchIn(c.label)) &&
+                        ) || c.structuredChat || c.countedChat) &&
                     c.copy(clickable = true).result(query))
         }
     }
@@ -188,13 +214,10 @@ class Page(val window: Int, val controls: List<Control>) {
                             c.editable ||
                             !c.clickable ||
                             c.checked != null ||
-                            c.id !in known &&
-                                !Regex("""(?i)^(?:channel|group|supergroup|chat|contact)[.:,] """)
-                                    .containsMatchIn(c.label) &&
-                                !(searching && c.id.isBlank())
+                            c.id !in known && !c.structuredChat && !(searching && c.id.isBlank())
                     )
                         return@mapIndexedNotNull null
-                    val title = c.chatTitle.substringBefore('\n').substringBefore(", ").trim()
+                    val title = c.rowTitle
                     if (
                         title.length !in 2..80 ||
                             Goal.blocked(title) ||
@@ -228,6 +251,21 @@ class Page(val window: Int, val controls: List<Control>) {
                 controls[i].id in setOf("contact_name", "contactpicker_row_name", "chat_title")) &&
                 controls[i].name !in setOf("send", "next", "done", "share", "search", "cancel")
         }
+    }
+
+    internal fun mediaNext(name: String): Int? {
+        val chosen =
+            controls.withIndex().filter { (_, c) ->
+                c.selected || c.checked == true || c.id == "selected_contact_name"
+            }
+        val recipient = Commands.clean(name)
+        if (
+            chosen.isEmpty() ||
+                chosen.any { (_, c) -> c.editable || c.name != recipient } ||
+                chosen.distinctBy { it.value.row ?: it.index }.size != 1
+        )
+            return null
+        return uniqueRow { it.clickable && !it.editable && it.name == "next" }
     }
 
     fun mediaSend(name: String): Int? {
@@ -273,7 +311,7 @@ class Page(val window: Int, val controls: List<Control>) {
         if (controls.any { it.search } || unique { it.composer } == null) return null
         return controls
             .singleOrNull {
-                it.id in
+                (it.id in
                     setOf(
                         "conversation_contact_name",
                         "conversation_title",
@@ -283,7 +321,9 @@ class Page(val window: Int, val controls: List<Control>) {
                         "action_bar_title_text_view",
                         "thread_title",
                         "contact_name",
-                    ) && it.title(it.chatTitle) && it.chatTitle.isNotBlank()
+                    ) || (it.countedChat && '\n' in it.label)) &&
+                    it.title(it.chatTitle) &&
+                    it.chatTitle.isNotBlank()
             }
             ?.chatTitle
     }
@@ -333,6 +373,32 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     private val sky
         get() = screen.application as Sky
 
+    // Telegram EditTextBoldCursor can put the placeholder into node.text while
+    // the editor is empty. With a real draft it instead supplies a separate hint.
+    // Require the exact widget, an empty selection and the expected position.
+    private fun Node.editorValue(): String {
+        if (isShowingHintText) return ""
+        val raw = text?.toString().orEmpty()
+        if (
+            pkg != Apps.TG ||
+                !isEditable ||
+                className?.toString() != "android.widget.EditText" ||
+                !hintText.isNullOrBlank() ||
+                !viewIdResourceName.isNullOrBlank() ||
+                textSelectionStart != 0 ||
+                textSelectionEnd != 0
+        )
+            return raw
+        val top = rect().centerY() <= screen.dp(120)
+        return when (Commands.clean(raw).trimEnd('…', '.')) {
+            "search" -> if (top) "" else raw
+            "broadcast",
+            "silent broadcast",
+            "message" -> if (!top) "" else raw
+            else -> raw
+        }
+    }
+
     private fun snapshot(): Page? {
         sky.engine.task?.phase = TaskState.Phase.OBSERVE
         val root = screen.root() ?: return null
@@ -348,7 +414,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             root.windowId,
             nodes.map {
                 val hint = (it.hintText ?: it.contentDescription)?.toString().orEmpty()
-                val value = if (it.isShowingHintText) "" else it.text?.toString().orEmpty()
+                val value = it.editorValue()
                 val action = actionNode(it)
                 Control(
                     it.label(),
@@ -427,7 +493,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 clickable?.performAction(Node.ACTION_CLICK) == true
             } else
                 node.isEditable &&
-                    (node.isShowingHintText || node.text.isNullOrEmpty()) &&
+                    node.editorValue().isEmpty() &&
                     node.performAction(
                         Node.ACTION_SET_TEXT,
                         Bundle().apply {
@@ -453,7 +519,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     node.isEditable &&
                     !node.isPassword &&
                     node.isFocused &&
-                    (node.isShowingHintText || node.text.isNullOrEmpty()) &&
+                    node.editorValue().isEmpty() &&
                     node.actionList.any { it.id == Node.ACTION_PASTE } &&
                     !Goal.blocked(page.controls[index].hint)
             ) {
@@ -469,7 +535,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         !node.isVisibleToUser ||
                         node.rect() != bounds ||
                         node.packageName?.toString() != pkg ||
-                        !(node.isShowingHintText || node.text.isNullOrEmpty())
+                        node.editorValue().isNotEmpty()
                 )
                     throw Changed("The field changed.")
                 val clipboard =
@@ -593,7 +659,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     throw Changed("More than one result matches $query. Choose one yourself.")
                 val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
                 if (i != null) return page to i
-                if (!picker && it >= 3)
+                // A local near match must not pre-empt a delayed exact server result.
+                if (!picker && (attempt > 0 || it == 12))
                     page.suggestChat(query, true)?.let { choice ->
                         return page to choice.index
                     }
@@ -646,20 +713,21 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val (selected, _) =
             waitFor("Check the recipient in the app.") { p ->
                 if (
-                    p.controls.any { it.selected || it.checked == true } ||
-                        p.controls.any {
-                            it.name in setOf("next", "add a caption", "add a caption…", "send") &&
-                                it.clickable
-                        }
+                    p.mediaNext(name) != null ||
+                        p.mediaSend(name) != null ||
+                        !image &&
+                            p.controls.any {
+                                it.name in
+                                    setOf("next", "add a caption", "add a caption…", "send") &&
+                                    it.clickable
+                            }
                 )
                     0
                 else -1
             }
         val manual = "Check $name and the attachment before sending."
         if (!image) return manual
-        val next = selected.uniqueRow { it.clickable && it.name == "next" }
-        val chosen = selected.controls.filter { it.selected || it.checked == true }
-        if (next != null && chosen.singleOrNull()?.name == Commands.clean(name)) act(selected, next)
+        selected.mediaNext(name)?.let { act(selected, it) }
         val (preview, send) = waitFor(manual) { it.mediaSend(name) ?: -1 }
         val box = nodes[send].rect()
         review(

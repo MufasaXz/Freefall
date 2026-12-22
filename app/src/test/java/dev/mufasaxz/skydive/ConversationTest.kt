@@ -10,6 +10,8 @@ class ConversationTest {
             listOf(
                 "open telegram , open repo channel and send write hey and send iy",
                 "Open Telegram, open repo channel, write hey, then send it",
+                "Open Telegram, open repo channel and msg them hey and send iy.",
+                "Open Telegram, open repo channel and send write hey and send iy!",
                 "Open telegram,open repo channel and write hey and send",
                 "open tg then open repo channel and send write hey and send it",
                 "open telegram and open repo channel and type hey and send it",
@@ -22,6 +24,53 @@ class ConversationTest {
             Request.Chat(Apps.TG, "repo", "Hey, I'm here", false),
             parse("open telegram , open repo channel and write Hey, I'm here"),
         )
+    }
+
+    @Test
+    fun telegramRowMetadataIsDistinctFromMessagesAndHeaderBadges() {
+        val row =
+            Control(
+                "Channel. Repo. Verified. Muted. 2 new messages. Received today at 8:12. Check this",
+                clickable = true,
+            )
+        assertTrue(row.result("Repo"))
+        assertFalse(row.result("Check this"))
+        assertTrue(
+            row.copy(label = "Group. Study. Received yesterday at 7:00. Repo").result("Study")
+        )
+        assertFalse(row.copy(label = "Channel. Repo. Daily").result("Repo"))
+        val head = Control("Repo, Verified\n5,400 subscribers", top = true)
+        val edit = Control("Silent Broadcast", editable = true, hint = "Silent Broadcast")
+        assertEquals("Repo", Page(9, listOf(head, edit)).currentTitle())
+        assertFalse(head.copy(label = "Repo, Staff\n5,400 subscribers").title("Repo"))
+        assertFalse(head.copy(label = "Repo, Verified\nShop now").title("Repo"))
+        val field = Control("Repo", editable = true, value = "Repo", top = true)
+        assertEquals(
+            1,
+            Page(9, listOf(field, Control("Repo, @reponews, 5,400 subscribers"))).chatRow("repo"),
+        )
+        assertNull(Page(9, listOf(field, Control("Repo, random content"))).chatRow("repo"))
+    }
+
+    @Test
+    fun photoPreviewRequiresOneNamedSelectionAndNext() {
+        for (command in
+            listOf(
+                "Open WhatsApp, send a picture to Family grp",
+                "Open WhatsApp, then share an image with the Family group",
+            )) {
+            assertEquals(
+                Commands.FileRequest(true, null, "WhatsApp", "Family"),
+                Commands.fileRequest(command),
+            )
+        }
+        val name = Control("Family", id = "selected_contact_name")
+        val next = Control("Next", clickable = true)
+        assertEquals(1, Page(1, listOf(name, next)).mediaNext("Family"))
+        assertNull(Page(1, listOf(name, name, next)).mediaNext("Family"))
+        assertNull(Page(1, listOf(name, name.copy(label = "Other"), next)).mediaNext("Family"))
+        assertNull(Page(1, listOf(name.copy(id = "contact_name"), next)).mediaNext("Family"))
+        assertNull(Page(1, listOf(name, next.copy(label = "Send"))).mediaNext("Family"))
     }
 
     private fun parse(text: String) = Requests.parse(Commands.request(text))
