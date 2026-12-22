@@ -242,7 +242,8 @@ internal fun plannerStep(
 // Each worker owns one request. Stop invalidates the result before closing the socket.
 internal class PlannerClient(
     private val config: PlannerConfig,
-    private val session: ModelTransport? = null
+    private val session: ModelTransport? = null,
+    private val fallbackModel: String? = null
 ) {
     private val transport = session ?: ModelTransport()
     private val started = AtomicBoolean()
@@ -281,15 +282,16 @@ internal class PlannerClient(
     private fun complete(
         goal: String, shared: List<String>, turn: AgentTurn?, delta: ((String) -> Unit)? = null
     ): PlannerResult {
-        val budget = if (turn != null && (!turn.standalone || turn.artOnly)) DRAW_TIMEOUT_MS else TIMEOUT_MS
+        val budget = if (turn != null && (turn.artOnly || turn.goal.startsWith("draw ", true)))
+            DRAW_TIMEOUT_MS else TIMEOUT_MS
         return execute(budget, { PlannerResult(error = it) }) {
             if (phoneJob != null) phonePlan(transport, phoneJob, goal, shared, turn, delta)
             else try {
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta)
             } catch (e: ProviderFailure) {
-                // Only a rejected paper sketch may try a second model from the same key's
-                // catalogue. An accepted stream, quota limit or device action is never replayed.
-                val alternate = turn?.takeIf { it.artOnly && it.standalone }?.alternateArtModel ?: throw e
+                // A rejection before a stream starts cannot have executed a device action.
+                // Try one model from this key's catalogue. Never retry an accepted response.
+                val alternate = fallbackModel ?: throw e
                 if (config.provider != ModelProvider.GEMINI || alternate == config.model ||
                     e.reason != PlannerError.HTTP || e.status !in setOf(400, 404, 415, 422)) throw e
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta, alternate)

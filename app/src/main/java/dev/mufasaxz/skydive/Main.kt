@@ -1973,7 +1973,7 @@ class Main : ComponentActivity() {
                 { error ->
                     direct = null
                     sky.level = 0f
-                    sky.show("$error You can also set up offline voice with +.")
+                    sky.show("$error Set up offline voice in Settings.")
                 },
             )
             if (voice.isListening) sky.show("Listening…")
@@ -1994,7 +1994,7 @@ class Main : ComponentActivity() {
         val google = provider == CloudVoice.Provider.GEMINI
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
-            "Mic taps send up to 16 seconds of audio to $company. AI speech sends guidance and model replies. Wake listening stays local. API fees may apply."
+            "$company receives voice commands after a mic tap or wake phrase, plus guidance and replies for speech. Wake detection stays on your phone. API fees may apply."
         if (CloudVoice.connected) {
             title("$name is connected")
             text("${BluControl.modelName}  ·  This session", 16, accent)
@@ -2087,6 +2087,7 @@ class Main : ComponentActivity() {
                 setTextColor(fg)
                 typeface = strong
                 text = "Use $name for voice"
+                isChecked = true
                 textSize = 16f
                 minHeight = dp(48)
             }
@@ -2094,7 +2095,7 @@ class Main : ComponentActivity() {
         text(disclosure, 14, gap = 0)
         space()
         text(
-            "Replaces your current model. Unhandled requests and web searches go to $company. Your key stays in memory for this session.",
+            "Blu uses $company for AI tasks, sketches, searches and photos you send. Your key stays in memory for this session.",
             14,
         )
         val notice =
