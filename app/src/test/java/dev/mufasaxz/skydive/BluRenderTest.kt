@@ -483,6 +483,7 @@ class BluRenderTest {
                 it.alpha = 1f
                 it.translationY = 0f
             }
+            all(root).filterIsInstance<BluIntro>().forEach { it.timeline = { 1.1f } }
             render("step${index+1}", 720, 1536, root::draw)
             assertNotNull(
                 all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 3" }

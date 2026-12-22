@@ -206,7 +206,6 @@ class Backdrop(c: Context) : View(c) {
         return if (ValueAnimator.areAnimatorsEnabled()) (now - started) / 1000f else 4f
     }
 
-    private val d = resources.displayMetrics.density
     var intro = false
         set(value) {
             field = value
@@ -311,27 +310,18 @@ class Backdrop(c: Context) : View(c) {
             return
         }
         val t = seconds()
-        c.drawColor(Color.BLACK)
-        if (t < .45f) {
-            p.shader = null
-            p.color = Color.WHITE
-            p.alpha = (255 * (1 - Arrival.ease((t - .18f) / .25f))).toInt()
-            p.textSize = 16 * d
-            c.drawText("Welcome to Freefall", width * .5f, height * .47f, p)
-            p.alpha = p.alpha / 2
-            c.drawText("What’s on your mind?", width * .5f, height * .47f + 22 * d, p)
-        }
-        val glow = Arrival.ease((t - .7f) / .65f)
+        c.drawColor(0xff0b0816.toInt())
+        val glow = Arrival.ease(t / 1.05f)
         if (glow > 0) {
             p.shader = night
-            p.alpha = (255 * Arrival.ease((t - .87f) / 1.1f)).toInt()
+            p.alpha = (255 * (.48f + .52f * Arrival.ease(t / 1.14f))).toInt()
             c.drawPaint(p)
             c.save()
             c.translate(
                 0f,
                 height *
-                    (.64f * (1 - Arrival.ease((t - .72f) / .61f)) -
-                        .18f * (1 - Arrival.ease((t - 1.44f) / .83f))),
+                    (.49f * (1 - Arrival.ease((t - .1f) / .7f)) -
+                        .16f * (1 - Arrival.ease((t - .75f) / 1.1f))),
             )
             p.shader = violet
             p.alpha = (255 * glow).toInt()

@@ -52,6 +52,8 @@ class Main : ComponentActivity() {
 
     internal fun endSpeech() {
         spokenTurn = false
+        narration?.let(main::removeCallbacks)
+        narration = null
         oneShot?.stop()
     }
 
@@ -705,7 +707,7 @@ class Main : ComponentActivity() {
                         if (reveal.isNotEmpty()) {
                             val seconds = backdrop.seconds()
                             reveal.forEachIndexed { index, view ->
-                                val opacity = Arrival.ease((seconds - 2.31f - index * .074f) / .38f)
+                                val opacity = Arrival.ease((seconds - 1.52f - index * .112f) / .53f)
                                 view.alpha = opacity
                                 view.translationY = (1 - opacity) * dp(12)
                             }
@@ -1025,12 +1027,71 @@ class Main : ComponentActivity() {
             .start()
     }
 
+    private var narration: Runnable? = null
+    private var guidance = ""
+    private var lastNarrated = ""
+
+    private fun narrate(words: String, delay: Long) {
+        guidance = words
+        if (
+            !prefs.getBoolean("setupSpeech", true) ||
+                lastNarrated == page ||
+                getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                    ?.isTouchExplorationEnabled == true
+        )
+            return
+        val stage = page
+        val next = Runnable {
+            if (
+                page == stage &&
+                    sky.ui === this &&
+                    sky.unlocked &&
+                    prefs.getBoolean("setupSpeech", true)
+            ) {
+                lastNarrated = page
+                prepareSpeech()
+                oneShot?.say(words)
+            }
+        }
+        narration = next
+        main.postDelayed(next, delay)
+    }
+
+    private fun narrationControl(color: Int) =
+        label("", 13, color, true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            isFocusable = true
+            setPadding(dp(10), 0, dp(10), 0)
+            fun state() {
+                val enabled = prefs.getBoolean("setupSpeech", true)
+                text = if (enabled) "Mute" else "Hear Blu"
+                contentDescription = if (enabled) "Mute setup narration" else "Hear setup narration"
+            }
+            state()
+            setOnClickListener {
+                val enabled = !prefs.getBoolean("setupSpeech", true)
+                prefs.edit().putBoolean("setupSpeech", enabled).apply()
+                state()
+                endSpeech()
+                if (enabled) {
+                    lastNarrated = ""
+                    narrate(guidance, 0L)
+                }
+            }
+        }
+
     private fun welcome() {
         val known = prefs.getBoolean("setup", false)
         val white = Color.WHITE
         val soft = 0xffc4bfd3.toInt()
         val bot = BluIntro(this)
+        content.addView(
+            narrationControl(white),
+            LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END },
+        )
         content.addView(bot, LinearLayout.LayoutParams(-1, dp(245), 1f))
+        narrate("Welcome to FreeFall. I’m Blu.", 2030L)
         val title = center("Meet Blu", 27, white, true)
         val subtitle = center("Open a chat, share a photo or draw something. Just ask.", 16, soft)
         space()
@@ -1073,6 +1134,7 @@ class Main : ComponentActivity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f),
         )
+        bar.addView(narrationControl(accent))
         bar.addView(label("Step $index of 3", 14, muted, true))
         add(bar, gap = 0)
         val progress = LinearLayout(this)
@@ -1089,12 +1151,30 @@ class Main : ComponentActivity() {
             )
         }
         add(progress, gap = 6)
+        val hint =
+            when (index) {
+                1 -> "Choose your English accent"
+                2 -> "Talk or type. You decide."
+                else -> "Want help in other apps?"
+            }
+        narrate(
+            when (index) {
+                1 ->
+                    "Choose your English accent and country so I can understand you and find local prices."
+                2 ->
+                    "Use the microphone or type a request. Turn on hands-free if you want to say Hey Blu."
+                else ->
+                    "Screen assistance lets me read and tap controls when you ask. You can skip it or watch the setup guide."
+            },
+            610L,
+        )
         content.addView(
             BluIntro(this, false).apply {
-                live = index == 2
-                thinking = index == 3
+                lesson = index
+                tip = hint
+                contentDescription = hint
             },
-            LinearLayout.LayoutParams(-1, dp(128), .30f).apply { topMargin = dp(14) },
+            LinearLayout.LayoutParams(-1, dp(152), .30f).apply { topMargin = dp(12) },
         )
         center(heading, 28, fg, true).accessibilityHeading()
         center(body, 16, muted)
@@ -1157,11 +1237,61 @@ class Main : ComponentActivity() {
         if (change) sky.session?.changeAccent()
     }
 
+    private fun chooseCountry() {
+        val panel =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(8), dp(16), 0)
+            }
+        val input =
+            EditText(this).apply {
+                hint = "Search countries"
+                setSingleLine()
+                isSaveEnabled = false
+            }
+        val list = ListView(this)
+        panel.addView(input)
+        panel.addView(list, -1, dp(322))
+        val dialog =
+            AlertDialog.Builder(this)
+                .setTitle("Country for shopping")
+                .setView(panel)
+                .setNegativeButton("Cancel", null)
+                .create()
+        fun showCountries(term: String) {
+            val query = term.trim()
+            val choices =
+                Regions.codes.filter { code ->
+                    code.equals(query, true) || Regions.name(code).contains(query, true)
+                }
+            list.adapter =
+                ArrayAdapter(
+                    this,
+                    android.R.layout.simple_list_item_single_choice,
+                    choices.map(Regions::name),
+                )
+            list.choiceMode = ListView.CHOICE_MODE_SINGLE
+            val current = choices.indexOf(Regions.selected(sky))
+            if (current >= 0) {
+                list.setItemChecked(current, true)
+                if (query.isEmpty()) list.setSelection(current)
+            }
+            list.setOnItemClickListener { _, _, index, _ ->
+                prefs.edit().putString("country", choices[index]).apply()
+                dialog.dismiss()
+                showPage(page)
+            }
+        }
+        input.doAfterTextChanged { showCountries(it.toString()) }
+        showCountries("")
+        dialog.show()
+    }
+
     private fun languageStep() {
         step(
             1,
-            "How do you speak?",
-            "Choose the English accent that sounds most like you.",
+            "Language & region",
+            "Your country sets the stores and currency for shopping.",
             "welcome",
         )
         space()
@@ -1178,10 +1308,12 @@ class Main : ComponentActivity() {
                 }
             }
         }
+        choice(R.drawable.plane, "Country", Regions.name(Regions.selected(sky))) { chooseCountry() }
         space()
         center("You can change this later in Settings.", 14, muted)
         button("Continue", true) {
             setAccent(sky.indianEnglish)
+            prefs.edit().putString("country", Regions.selected(sky)).apply()
             showPage("access")
         }
     }
@@ -1253,7 +1385,7 @@ class Main : ComponentActivity() {
 
     private fun screenOptions() {
         text(
-            "Screen assistance lets Blu read visible text and tap, type or draw when you ask. Choose Freefall screen assistance in Android Accessibility.",
+            "Screen assistance can read private text and tap, type or draw in other apps. Watch the guide before deciding.",
             15,
         )
         permissionLabel =
@@ -1275,7 +1407,7 @@ class Main : ComponentActivity() {
         step(
             3,
             "Help in other apps",
-            "Want Blu to open a chat or find a button for you? This step is optional.",
+            "Let Blu follow your requests on screen. You can skip this step.",
             "access",
         )
         space()
@@ -2283,6 +2415,9 @@ class Main : ComponentActivity() {
             }
         val voice = section("VOICE & DEVICES")
         voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
+        voice.setting(R.drawable.plane, "Shopping country", Regions.name(Regions.selected(sky))) {
+            chooseCountry()
+        }
         voice.setting(R.drawable.phones, "Local devices", sky.connections) { showPage("devices") }
         voice.setting(R.drawable.wave, "Test spoken replies") {
             prepareSpeech()
