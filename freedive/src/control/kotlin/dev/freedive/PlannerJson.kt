@@ -155,6 +155,9 @@ internal fun plannerBody(
         .put("model", model)
         .put("messages", messages)
         .put("stream", turn != null)
+    if (turn?.artOnly == true && (provider == ModelProvider.GEMINI || provider == ModelProvider.OPENAI)) {
+        request.put("response_format", JSONObject().put("type", "json_object"))
+    }
     val tokens = outputBudget(turn)
     if (provider == ModelProvider.OPENAI) {
         request.put("max_completion_tokens", tokens)
