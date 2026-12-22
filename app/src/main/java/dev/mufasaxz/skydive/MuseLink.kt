@@ -26,11 +26,21 @@ internal class MuseLink(private val sky: Sky) {
     private val gate = Any()
     private val live = MutableStateFlow<MuseConversation?>(null)
     val state = MutableStateFlow("Offline")
-    val paired get() = store.paired.value
-    val preferred get() = paired && prefs.getBoolean("museFirst", true)
-    val ready get() = preferred && live.value != null
-    val controls get() = prefs.getBoolean("museControls", false)
-    val generation get() = epoch
+    val paired
+        get() = store.paired.value
+
+    val preferred
+        get() = paired && prefs.getBoolean("museFirst", true)
+
+    val ready
+        get() = preferred && live.value != null
+
+    val controls
+        get() = prefs.getBoolean("museControls", false)
+
+    val generation
+        get() = epoch
+
     private var quotaShown = false
 
     fun setPreferred(enabled: Boolean) {
@@ -43,34 +53,50 @@ internal class MuseLink(private val sky: Sky) {
         activate(connection)
     }
 
-    fun save(record: MusePairingRecord): Boolean = synchronized(gate) {
-        if (!sky.unlocked || paired || !store.saveNew(record)) return false
-        prefs.edit().putBoolean("museFirst", true).remove("museControls")
-            .putString("museThread", UUID.randomUUID().toString()).apply()
-        true
-    }
-
-    suspend fun importPairing(read: () -> InputStream?): String = withContext(Dispatchers.IO) {
-        try {
-            val bytes = read()?.use { bounded(it) } ?: return@withContext "Choose a valid Muse pairing file or QR."
-            val value = try { PairingFile.parse(bytes) } finally { bytes.fill(0) }
-            val record = (value as? PairingFile.Result.Ok)?.record
-                ?: return@withContext "That isn’t a Muse pairing. Check the file or QR."
-            if (!sky.unlocked || paired) return@withContext "Pairing cancelled."
-            val result = PairingCheck.verify(record, "1.0", OkHttpMuseHttp())
-            ensureActive()
-            when {
-                result is PairingCheck.Result.Ok && save(result.record) -> "Connecting…"
-                result is PairingCheck.Result.Ok -> "Can’t save this pairing."
-                result.rotated != null && save(requireNotNull(result.rotated)) -> "Checking refreshed pairing…"
-                result is PairingCheck.Result.NoNetwork -> "Check your connection and try again."
-                else -> "Muse couldn’t verify this pairing. Try a new one."
-            }
-        } catch (_: Exception) {
-            ensureActive()
-            "Couldn’t read this pairing. Try a new file or QR."
+    fun save(record: MusePairingRecord): Boolean =
+        synchronized(gate) {
+            if (!sky.unlocked || paired || !store.saveNew(record)) return false
+            prefs
+                .edit()
+                .putBoolean("museFirst", true)
+                .remove("museControls")
+                .putString("museThread", UUID.randomUUID().toString())
+                .apply()
+            true
         }
-    }
+
+    suspend fun importPairing(read: () -> InputStream?): String =
+        withContext(Dispatchers.IO) {
+            try {
+                val bytes =
+                    read()?.use { bounded(it) }
+                        ?: return@withContext "Choose a valid Muse pairing file or QR."
+                val value =
+                    try {
+                        PairingFile.parse(bytes)
+                    } finally {
+                        bytes.fill(0)
+                    }
+                val record =
+                    (value as? PairingFile.Result.Ok)?.record
+                        ?: return@withContext "That isn’t a Muse pairing. Check the file or QR."
+                if (!sky.unlocked || paired) return@withContext "Pairing cancelled."
+                val result = PairingCheck.verify(record, "1.0", OkHttpMuseHttp())
+                ensureActive()
+                when {
+                    result is PairingCheck.Result.Ok && save(result.record) -> "Connecting…"
+                    result is PairingCheck.Result.Ok -> "Can’t save this pairing."
+                    result.rotated != null && save(requireNotNull(result.rotated)) ->
+                        "Checking refreshed pairing…"
+                    result is PairingCheck.Result.NoNetwork ->
+                        "Check your connection and try again."
+                    else -> "Muse couldn’t verify this pairing. Try a new one."
+                }
+            } catch (_: Exception) {
+                ensureActive()
+                "Couldn’t read this pairing. Try a new file or QR."
+            }
+        }
 
     fun forget() {
         stop()
@@ -87,45 +113,55 @@ internal class MuseLink(private val sky: Sky) {
         if (runner?.isActive == true || cooldown?.isActive == true) return
         val generation = ++epoch
         state.value = "Connecting…"
-        runner = scope.launch(Dispatchers.IO) {
-            try {
-                val record = store.load() ?: return@launch
-                ensureActive()
-                val link = GadgetConnection(
-                    record, OkHttpMuseHttp(), OkHttpSockets(), "1.0",
-                    onInvoke = { _, _ -> LinkResult.error("Only local Freefall requests are accepted") },
-                    onState = { event ->
-                        scope.launch {
-                            if (generation != epoch) return@launch
-                            when (event) {
-                                LinkState.Connected -> activate(connection)
-                                is LinkState.Retrying -> deactivate("Reconnecting…")
-                                else -> state.value = "Connecting…"
-                            }
+        runner =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val record = store.load() ?: return@launch
+                    ensureActive()
+                    val link =
+                        GadgetConnection(
+                            record,
+                            OkHttpMuseHttp(),
+                            OkHttpSockets(),
+                            "1.0",
+                            onInvoke = { _, _ ->
+                                LinkResult.error("Only local Freefall requests are accepted")
+                            },
+                            onState = { event ->
+                                scope.launch stateUpdate@{
+                                    if (generation != epoch) return@stateUpdate
+                                    when (event) {
+                                        LinkState.Connected -> activate(connection)
+                                        is LinkState.Retrying -> deactivate("Reconnecting…")
+                                        else -> state.value = "Connecting…"
+                                    }
+                                }
+                            },
+                            onRecordChanged = { rotated ->
+                                synchronized(gate) {
+                                    if (generation == epoch && paired) store.save(rotated)
+                                }
+                            },
+                        )
+                    synchronized(gate) {
+                        if (epoch != generation) return@launch
+                        connection = link
+                    }
+                    link.run()
+                    withContext(Dispatchers.Main) {
+                        if (generation == epoch) {
+                            forget()
+                            state.value = "Pair again"
                         }
-                    },
-                    onRecordChanged = { rotated ->
-                        synchronized(gate) { if (generation == epoch && paired) store.save(rotated) }
-                    })
-                synchronized(gate) {
-                    if (epoch != generation) return@launch
-                    connection = link
-                }
-                link.run()
-                withContext(Dispatchers.Main) {
-                    if (generation == epoch) {
-                        forget()
-                        state.value = "Pair again"
+                    }
+                } catch (_: Exception) {
+                    ensureActive()
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (generation == epoch) deactivate("Offline")
                     }
                 }
-            } catch (_: Exception) {
-                ensureActive()
-            } finally {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    if (generation == epoch) deactivate("Offline")
-                }
             }
-        }
     }
 
     private fun activate(link: GadgetConnection?) {
@@ -137,12 +173,23 @@ internal class MuseLink(private val sky: Sky) {
         val id = prefs.getString("museThread", null)?.let(UUID::fromString) ?: UUID.randomUUID()
         val chat = MuseConversation(session, link.record.nodeId, id, owner, ::limit)
         live.value = chat
-        BluControl.muse({ prompt ->
-            if (chat !== live.value || !sky.unlocked || !preferred) null else {
-                val plan = MuseConversation(session, link.record.nodeId, UUID.randomUUID(), owner, ::limit)
-                plan.ask(prompt).takeIf { chat === live.value && sky.unlocked }
-            }
-        }, controls)
+        BluControl.muse(
+            { prompt ->
+                if (chat !== live.value || !sky.unlocked || !preferred) null
+                else {
+                    val plan =
+                        MuseConversation(
+                            session,
+                            link.record.nodeId,
+                            UUID.randomUUID(),
+                            owner,
+                            ::limit,
+                        )
+                    plan.ask(prompt).takeIf { chat === live.value && sky.unlocked }
+                }
+            },
+            controls,
+        )
         state.value = "Connected"
         sky.update()
     }
@@ -152,15 +199,18 @@ internal class MuseLink(private val sky: Sky) {
             if (!ready) return@launch
             if (!quotaShown) {
                 quotaShown = true
-                dev.freedive.CloudVoice.quotaNotice?.invoke("Muse is rate limited. I’ll use the next available service.")
+                dev.freedive.CloudVoice.quotaNotice?.invoke(
+                    "Muse is rate limited. I’ll use the next available service."
+                )
             }
             stop()
             state.value = "Rate limited"
-            cooldown = scope.launch {
-                delay(60_000)
-                cooldown = null
-                if (sky.ui != null || sky.session?.listening == true) sync()
-            }
+            cooldown =
+                scope.launch {
+                    delay(60_000)
+                    cooldown = null
+                    if (sky.ui != null || sky.session?.listening == true) sync()
+                }
         }
     }
 
@@ -174,11 +224,35 @@ internal class MuseLink(private val sky: Sky) {
         sky.update()
     }
 
+    private var idleCheck: Job? = null
+
+    fun stopWhenIdle() {
+        if (idleCheck?.isActive == true || runner == null) return
+        idleCheck =
+            scope.launch {
+                delay(600)
+                while (sky.ui == null && sky.session?.listening != true && sky.unlocked) {
+                    if (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.floating) return@launch
+                    if (
+                        !sky.engine.working &&
+                            (android.os.Build.VERSION.SDK_INT < 31 || !BluControl.busy)
+                    ) {
+                        stop()
+                        return@launch
+                    }
+                    delay(1000)
+                }
+            }
+    }
+
     fun stop() {
         cooldown?.cancel()
         cooldown = null
         if (runner == null && lease == null) return
-        synchronized(gate) { epoch++; connection = null }
+        synchronized(gate) {
+            epoch++
+            connection = null
+        }
         runner?.cancel()
         runner = null
         deactivate(if (preferred) "Offline" else "Paused")
@@ -198,10 +272,26 @@ internal class MuseLink(private val sky: Sky) {
             pending = result
             scope.launch {
                 delay(3000)
-                if (pending === result) { pending = null; result.answer.cancel() }
+                if (pending === result) {
+                    pending = null
+                    result.answer.cancel()
+                }
             }
             result.transcript
         }
+    }
+
+    suspend fun interpret(prompt: String): String? {
+        val client = current() ?: return null
+        val link = connection ?: return null
+        val session = link.session ?: return null
+        val owner = lease ?: return null
+        val result =
+            withContext(Dispatchers.IO) {
+                MuseConversation(session, link.record.nodeId, UUID.randomUUID(), owner, ::limit)
+                    .ask(prompt)
+            }
+        return result.takeIf { client === live.value && sky.unlocked }
     }
 
     suspend fun answer(text: String, spoken: Boolean): String? {
@@ -209,16 +299,24 @@ internal class MuseLink(private val sky: Sky) {
         val earlier = pending
         pending = null
         val words = earlier?.transcript?.let { Commands.tapRequest(it, sky.wake) }
-        val reply = if (spoken && words != null && ChatIntent.words(words).trimEnd('.', '!', '?').equals(
-            ChatIntent.words(text).trimEnd('.', '!', '?'), true)) {
-            try { earlier.answer.await() } catch (_: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                null
+        val reply =
+            if (
+                spoken &&
+                    words != null &&
+                    ChatIntent.words(words)
+                        .trimEnd('.', '!', '?')
+                        .equals(ChatIntent.words(text).trimEnd('.', '!', '?'), true)
+            ) {
+                try {
+                    earlier.answer.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+            } else {
+                earlier?.answer?.cancel()
+                withContext(Dispatchers.IO) { client.ask(text) }
             }
-        } else {
-            earlier?.answer?.cancel()
-            withContext(Dispatchers.IO) { client.ask(text) }
-        }
         return reply?.takeIf { sky.unlocked && client === live.value }
     }
 
@@ -233,7 +331,9 @@ internal class MuseLink(private val sky: Sky) {
                     size += read
                 }
                 return if (size in 1..PairingFile.MAX_BYTES) buffer.copyOf(size) else null
-            } finally { buffer.fill(0) }
+            } finally {
+                buffer.fill(0)
+            }
         }
     }
 }

@@ -1,6 +1,5 @@
 package dev.mufasaxz.skydive
 
-import android.os.Build
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import dev.freedive.BluControl
@@ -30,11 +29,15 @@ internal class BluChat(private val muse: MuseLink? = null) {
         pending = null
     }
 
-    fun ask(scope: CoroutineScope, question: String, spoken: Boolean = false, done: (String) -> Unit) {
+    fun ask(
+        scope: CoroutineScope,
+        question: String,
+        spoken: Boolean = false,
+        done: (String) -> Unit,
+    ) {
         stop()
         shareableReply = false
-        val client =
-            if (BluControl.keyModelName != null) ChatRequest() else null
+        val client = if (BluControl.keyModelName != null) ChatRequest() else null
         if (connection?.stillConnected() == false || (connection == null) != (client == null))
             history.clear()
         connection = client
@@ -46,7 +49,8 @@ internal class BluChat(private val muse: MuseLink? = null) {
                 var failure: String? = null
                 val words = ChatIntent.words(question)
                 val basic = ChatIntent.shortReply(words) ?: localAnswer(Commands.request(words))
-                val preferred = if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
+                val preferred =
+                    if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
                 ensureActive()
                 val online =
                     if (!preferred.isNullOrBlank()) preferred

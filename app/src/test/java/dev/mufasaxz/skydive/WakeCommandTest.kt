@@ -50,6 +50,20 @@ class WakeCommandTest {
     }
 
     @Test
+    fun destinationFirstAndBrowserFollowUpsReachOnlineRecognition() {
+        for (prefix in
+            listOf(
+                "on phone two open chrome",
+                "on my other phone play music",
+                "restore tabs",
+                "close chrome",
+                "dusre phone pe camera kholo",
+            )) {
+            assertTrue(prefix, request(frame("hey blue $prefix")) is WakeCommand.Speech)
+        }
+    }
+
+    @Test
     fun onlyACommandCanUseTheOneShotGreetingWindow() {
         val next = frame("please search for a laptop", "[unk]")
         assertNull(request(next))

@@ -19,6 +19,15 @@ class HomeIntegrationTest {
         assertNull(speechIntent("fr-FR").getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS))
     }
 
+    @Test fun networkRecognitionKeepsEnglishAndAllowsSpokenHindi() {
+        val request = speechIntent("en-IN", true)
+        assertFalse(request.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+        assertEquals("en-IN", request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertEquals(listOf("en-IN", "hi-IN"), request.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES))
+        assertEquals("gemini-flash", AgentRouterSetup.select(listOf("tts", "gemini-flash", "gpt-audio")))
+        assertNull(AgentRouterSetup.select(listOf("gpt-audio", "imagen")))
+    }
+
     @Test fun customHomeSketchUsesOnlyTheGoal() {
         val turn = AgentTurn("Draw a lighthouse", null, listOf("private action"),
             listOf("private app"), image = "private image", standalone = true,

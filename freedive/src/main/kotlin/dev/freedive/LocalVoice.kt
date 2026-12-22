@@ -12,11 +12,18 @@ import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
-internal fun speechIntent(languageTag: String?) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+internal fun speechIntent(languageTag: String?, network: Boolean = false) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     languageTag?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !network)
+    if (network && Build.VERSION.SDK_INT >= 34 && languageTag?.startsWith("en-") == true) {
+        val allowed = arrayListOf(languageTag, "hi-IN")
+        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+        putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed)
+        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+        putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, allowed)
+    }
     if (languageTag?.startsWith("en-", ignoreCase = true) == true) {
         // Leave time for a pause between the chat name and the message.
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1250L)
@@ -121,11 +128,13 @@ class LocalVoice internal constructor(
     private val hasEngine: () -> Boolean = { true },
     private val openInput: () -> VoiceInput?
 ) {
-    constructor(context: Context) : this(
+    constructor(context: Context, network: Boolean = false) : this(
         context::getString,
-        { Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
+        { if (network) SpeechRecognizer.isRecognitionAvailable(context)
+            else Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         {
-            if (Build.VERSION.SDK_INT >= 31) {
+            if (network) AndroidVoiceInput(SpeechRecognizer.createSpeechRecognizer(context), context, true)
+            else if (Build.VERSION.SDK_INT >= 31) {
                 AndroidVoiceInput(SpeechRecognizer.createOnDeviceSpeechRecognizer(context), context)
             } else null
         }
@@ -309,7 +318,8 @@ class LocalVoice internal constructor(
 
 private class AndroidVoiceInput(
     private val recognizer: SpeechRecognizer,
-    private val context: Context
+    private val context: Context,
+    private val network: Boolean = false
 ) : VoiceInput {
     private companion object {
         const val CAPTURE_TIMEOUT_MS = 12_000L
@@ -322,7 +332,7 @@ private class AndroidVoiceInput(
     private var focus:SpeechFocus?=null
 
     override fun checkLocale(languageTag: String?, result: (SpeechSupport) -> Unit) {
-        if (Build.VERSION.SDK_INT < 33) {
+        if (network || Build.VERSION.SDK_INT < 33) {
             result(SpeechSupport.LEGACY)
             return
         }
@@ -410,7 +420,7 @@ private class AndroidVoiceInput(
 
         timer.postDelayed(captureTimeout, CAPTURE_TIMEOUT_MS)
         listenRequested = true
-        recognizer.startListening(speechIntent(languageTag))
+        recognizer.startListening(speechIntent(languageTag, network))
     }
 
     override fun cancel() {

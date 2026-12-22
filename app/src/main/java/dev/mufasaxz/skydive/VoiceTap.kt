@@ -22,7 +22,7 @@ internal class VoiceTap(
             stop()
             done(null, "Listening stopped because another app needs the microphone.")
         }
-    private val client = CloudVoice()
+    private val client = VoiceRoute(sky)
     private var job: Job? = null
 
     fun stop() {
@@ -118,23 +118,47 @@ internal class VoiceTap(
         val data = ShortArray(256000)
         var size = 0
         val gate = SpeechBoundary()
+        var frames = SpeechFrames.open(sky.assets)
         try {
             mic.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             withContext(Dispatchers.Main) { listener?.ready() ?: sky.show("Listening…") }
+            var last = android.os.SystemClock.elapsedRealtime()
             while (size < data.size) {
                 currentCoroutineContext().ensureActive()
-                val n = mic.read(data, size, minOf(640, data.size - size))
-                check(n > 0 && sky.unlocked && client.validRecording())
+                val n =
+                    mic.read(
+                        data,
+                        size,
+                        minOf(640, data.size - size),
+                        AudioRecord.READ_NON_BLOCKING,
+                    )
+                val now = android.os.SystemClock.elapsedRealtime()
+                check(n >= 0 && client.validRecording())
+                if (n == 0) {
+                    check(now - last < 2300)
+                    delay(18)
+                    continue
+                }
+                last = now
                 var energy = 0L
                 for (i in size until size + n) energy += data[i] * data[i]
                 val rms = sqrt(energy.toDouble() / n)
                 val level = (rms / 1800).toFloat().coerceIn(0f, 1f)
                 sky.level = level
                 if (listener != null) withContext(Dispatchers.Main) { listener.level(level) }
+                val fallback = gate.end(rms, n)
+                val end =
+                    try {
+                        frames?.end(data, size, n) ?: fallback
+                    } catch (_: Exception) {
+                        frames?.close()
+                        frames = null
+                        fallback
+                    }
                 size += n
-                if (gate.end(rms, n)) {
-                    check(gate.speech)
+                if (end) {
+                    check(frames?.speech ?: gate.speech)
                     return data.copyOf(size)
                 }
             }
@@ -142,6 +166,7 @@ internal class VoiceTap(
         } finally {
             mic.release()
             data.fill(0)
+            frames?.close()
         }
     }
 }
