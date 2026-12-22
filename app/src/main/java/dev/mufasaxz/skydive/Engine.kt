@@ -454,7 +454,10 @@ class Engine(private val sky: Sky) {
                 if (fromPeer && it.radio == "phone") return status("Disconnect on this phone.")
                 return radio(it)
             }
+        val deviceAction = DeviceControls.parse(text)
         if (!sky.guide) {
+            if (deviceAction is DeviceControls.Level)
+                return DeviceControls.perform(sky, deviceAction, ::launch)
             if (!fromPeer)
                 CallArtMode.parse(text)?.let { mode ->
                     val call = screen ?: return status("Enable screen assistance first.")
@@ -976,7 +979,7 @@ class Engine(private val sky: Sky) {
                 }
             }
         }
-        DeviceControls.parse(text)?.let { action ->
+        deviceAction?.let { action ->
             return DeviceControls.perform(sky, action, ::launch)
         }
         val step = generation
@@ -1303,15 +1306,6 @@ class Engine(private val sky: Sky) {
             return navigate(chat.pkg, saved.app) {
                 status(finishMessage(chat, saved.window, saved.app))
             }
-        }
-        if (s in listOf("volume up", "volume down", "turn up the volume", "turn down the volume")) {
-            val audio = sky.getSystemService(android.media.AudioManager::class.java)
-            audio.adjustStreamVolume(
-                android.media.AudioManager.STREAM_MUSIC,
-                if (s.contains("up")) 1 else -1,
-                android.media.AudioManager.FLAG_SHOW_UI,
-            )
-            return status("Done. Media volume adjusted.")
         }
         if (
             s in

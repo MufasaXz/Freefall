@@ -2,6 +2,7 @@
     <!-- All FreeDive components are disabled by resource on Android 10 and 11. -->
     <uses-sdk tools:overrideLibrary="dev.freedive"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>

@@ -21,7 +21,22 @@ object DeviceControls {
 
     data class Torch(val on: Boolean) : Action
 
-    data class Percent(val kind: String, val value: Int) : Action
+    sealed interface Level : Action {
+        val kind: String
+
+        fun target(current: Int, low: Int, high: Int): Int =
+            when (this) {
+                is Percent -> ((value * high + 50) / 100).coerceIn(low, high)
+                is Adjust -> {
+                    val units = maxOf(1, ((high - low) * kotlin.math.abs(delta) + 50) / 100)
+                    (current + if (delta > 0) units else -units).coerceIn(low, high)
+                }
+            }
+    }
+
+    data class Percent(override val kind: String, val value: Int) : Level
+
+    data class Adjust(override val kind: String, val delta: Int) : Level
 
     data class Timer(val seconds: Int) : Action
 
@@ -101,6 +116,68 @@ object DeviceControls {
         return (tens.indexOf(words.first()) + 2) * 10 + units
     }
 
+    private const val level =
+        """(?:screen brightness|display brightness|brightness|media volume|music volume|call volume|in call volume|phone volume|volume)"""
+    private const val quantity = """(?:[0-9]{1,3}|[a-z]+(?:[- ][a-z]+)??)"""
+    private val levels =
+        Regex(
+            """(?:(increase|raise|lower|decrease|reduce|turn up|turn down|set|change|turn|put|adjust|bring up|bring down) )?(?:the |my )?($level)(?: (up|down))?(?: (by|to|at))?(?: ($quantity)(?: ?%| percent)?)?"""
+        )
+
+    private fun parseLevel(text: String): Level? {
+        val raw =
+            when (text) {
+                "louder",
+                "a little louder",
+                "make it louder",
+                "turn it up" -> "volume up"
+                "quieter",
+                "a little quieter",
+                "make it quieter",
+                "turn it down",
+                "make it softer" -> "volume down"
+                "dim the screen",
+                "dim screen",
+                "make it dimmer",
+                "make the screen dimmer" -> "brightness down"
+                "brighten the screen",
+                "make it brighter",
+                "make the screen brighter" -> "brightness up"
+                else -> text
+            }
+        val (action, name, direction, unit, amount) =
+            levels.matchEntire(raw)?.destructured ?: return null
+        val kind =
+            when {
+                name == "volume" || name == "phone volume" -> "auto volume"
+                name.contains("brightness") -> "brightness"
+                name.contains("call") -> "call volume"
+                else -> "volume"
+            }
+        val up = action in setOf("increase", "raise", "turn up", "bring up") || direction == "up"
+        val down =
+            action in setOf("decrease", "reduce", "lower", "turn down", "bring down") ||
+                direction == "down"
+        if (up && down) return null
+        val value =
+            when (amount) {
+                "" -> null
+                "full",
+                "maximum",
+                "max" -> 100
+                "minimum",
+                "min" -> 0
+                else -> number(amount)?.takeIf { it in 0..100 } ?: return null
+            }
+        if (unit in setOf("to", "at") || !up && !down)
+            return if (value == null || unit == "by") null else Percent(kind, value)
+        if (
+            unit == "by" && value == null || value == 0 || amount in setOf("full", "maximum", "max")
+        )
+            return null
+        return Adjust(kind, (if (up) 1 else -1) * (value ?: 10))
+    }
+
     fun parse(text: String): Action? {
         AlarmRequest.parse(text)?.let {
             return it
@@ -139,18 +216,9 @@ object DeviceControls {
         playback[s]?.let {
             return Playback(it)
         }
-        Regex(
-                """(?:set |change |turn )?(?:the )?(media volume|volume|brightness|screen brightness)(?: to)? (\d{1,3}|[a-z-]+(?: [a-z]+)?)(?:%| percent)?"""
-            )
-            .matchEntire(s)
-            ?.let {
-                val n = number(it.groupValues[2].removeSuffix(" percent")) ?: return null
-                if (n <= 100)
-                    return Percent(
-                        if (it.groupValues[1].contains("volume")) "volume" else "brightness",
-                        n,
-                    )
-            }
+        parseLevel(s.trimEnd('!', '.', '?'))?.let {
+            return it
+        }
         Regex(
                 """(?:start|set) (?:a )?(?:timer (?:for )?)?(\d{1,4}|[a-z-]+(?: [a-z]+)?) (second|minute|hour)s?(?: timer)?"""
             )
@@ -236,33 +304,54 @@ object DeviceControls {
                         else "Use the Android switch to turn $label ${action.desired}.",
                     )
                 }
-                is Percent ->
-                    if (action.kind == "volume") {
-                        val stream = AudioManager.STREAM_MUSIC
+                is Level -> {
+                    val kind = action.kind
+                    if (kind != "brightness") {
+                        val call =
+                            kind == "call volume" ||
+                                kind == "auto volume" &&
+                                    audio.mode in
+                                        setOf(
+                                            AudioManager.MODE_IN_CALL,
+                                            AudioManager.MODE_IN_COMMUNICATION,
+                                        )
+                        val stream =
+                            if (call) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
                         val maximum = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
-                        audio.setStreamVolume(
-                            stream,
-                            (action.value * maximum + 50) / 100,
-                            AudioManager.FLAG_SHOW_UI,
-                        )
-                        sky.speak(
-                            "Media volume is ${audio.getStreamVolume(stream)*100/maximum} percent."
-                        )
+                        val actual =
+                            action.target(
+                                audio.getStreamVolume(stream),
+                                audio.getStreamMinVolume(stream),
+                                maximum,
+                            )
+                        audio.setStreamVolume(stream, actual, AudioManager.FLAG_SHOW_UI)
+                        val message =
+                            "${if (call) "Call" else "Media"} volume is ${audio.getStreamVolume(stream)*100/maximum} percent."
+                        if (call) sky.show(message) else sky.speak(message)
                     } else if (Settings.System.canWrite(sky)) {
+                        val resolver = sky.contentResolver
+                        val current =
+                            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                        val value = action.target(current, 5, 255)
                         val ok =
                             Settings.System.putInt(
-                                sky.contentResolver,
+                                resolver,
                                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
                             ) &&
                                 Settings.System.putInt(
-                                    sky.contentResolver,
+                                    resolver,
                                     Settings.System.SCREEN_BRIGHTNESS,
-                                    (255 * action.value / 100).coerceAtLeast(5),
+                                    value,
                                 )
+                        val actual =
+                            Settings.System.getInt(
+                                resolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                current,
+                            )
                         sky.speak(
-                            if (ok)
-                                "Manual brightness set to ${action.value.coerceAtLeast(2)} percent."
+                            if (ok) "Manual brightness set to ${(actual*100+127)/255} percent."
                             else "Android declined the brightness change."
                         )
                     } else
@@ -273,6 +362,7 @@ object DeviceControls {
                             ),
                             "Allow modify system settings for brightness, then repeat your request.",
                         )
+                }
                 is AlarmRequest -> {
                     val problem = action.problem()
                     if (problem != null) sky.speak(problem)
