@@ -65,6 +65,12 @@ class WakeCommandTest {
                 "on phone two open chrome",
                 "on my other phone play music",
                 "restore tabs",
+                "decline the call",
+                "hold the call",
+                "mute",
+                "turn on speaker",
+                "lower my brightness",
+                "increase volume",
                 "close chrome",
                 "dusre phone pe camera kholo",
             )) {
