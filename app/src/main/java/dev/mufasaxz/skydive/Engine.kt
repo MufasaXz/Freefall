@@ -83,6 +83,7 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        sky.recent.stopRetry()
         remoteOwner = null
         val stop = stopRemoteModel
         stopRemoteModel = null
@@ -301,9 +302,24 @@ class Engine(private val sky: Sky) {
         if (!sky.unlocked || input.isBlank()) return
         val ui = sky.ui?.takeIf { it.chatting && source == null }
         val turn = ui?.chatTurn
-        val words = if (source == null) ChatIntent.words(input) else input.take(1500)
-        if (source == null && screen?.answerMatch(words) == true) return
-        dispatch(words, source, voiceFirst, input.trim().take(1500), requestId)
+        val literal = if (source == null) ChatIntent.words(input) else input.take(1500)
+        if (source == null && screen?.answerMatch(literal) == true) return
+        val repeat = source == null && !sky.guide && sky.recent.isRetry(literal)
+        val words =
+            if (repeat) sky.recent.retry() ?: return status("No recent task to retry.") else literal
+        if (
+            source == null &&
+                ChatIntent.task(words) &&
+                FollowUp.parse(words)?.kind != FollowUp.Kind.REPEAT
+        )
+            sky.recent.newTask()
+        dispatch(
+            words,
+            source,
+            if (repeat) null else voiceFirst,
+            if (repeat) words else input.trim().take(1500),
+            requestId,
+        )
         // An explicit action returns to the existing Home controls. Follow-ups keep their thread.
         if (ui != null && ui.chatTurn == turn && Commands.clean(words) !in Commands.stop)
             ui.closeChat()
@@ -586,6 +602,10 @@ class Engine(private val sky: Sky) {
                 sky.session?.pause()
                 sky.ui?.endSpeech()
                 return launch(intent, "Opening $name.", quiet = true)
+            }
+            WebQuery.parse(input)?.let {
+                if (!fromPeer) sky.recent.rememberAction(input)
+                return webSearch(it, fromPeer)
             }
             BrowserTask.parse(text)?.let {
                 return browser(it)
@@ -1031,16 +1051,18 @@ class Engine(private val sky: Sky) {
                 return switchApps(it)
             }
             val namedRequest = Requests.parse(text)
-            if (namedRequest is Request.Chat)
+            if (namedRequest is Request.Chat) {
+                if (!fromPeer && voiceFirst == null) sky.recent.rememberUnsent(text, namedRequest)
                 return message(
                     namedRequest,
                     voiceFirst,
                     direct =
                         (!fromPeer || !sky.reviews && sky.prefs.contains("review")) &&
-                            Regex("""(?i)\bsend\b""").containsMatchIn(original) &&
+                            Regex("""(?i)\b(?:send|post)\b""").containsMatchIn(original) &&
                             !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""")
                                 .containsMatchIn(original),
                 )
+            }
             if (namedRequest != null) return execute(namedRequest)
             SocialApps.lookup(text)?.let { (label, query) ->
                 val pkg =
@@ -1126,9 +1148,12 @@ class Engine(private val sky: Sky) {
                             Intent(Intent.ACTION_SEARCH)
                                 .setPackage(pkg)
                                 .putExtra(SearchManager.QUERY, query)
-                        if (intent.resolveActivity(sky.packageManager) == null)
+                        if (
+                            pkg in SocialApps.chats ||
+                                intent.resolveActivity(sky.packageManager) == null
+                        )
                             return navigate(pkg, app) {
-                                search(query)
+                                search(query, chat = pkg in SocialApps.chats)
                                 status("I entered your search in $app.")
                             }
                         if (!Dictation.requiresReview(query, sky.reviews, null))
@@ -1264,10 +1289,7 @@ class Engine(private val sky: Sky) {
                     else -> arg()
                 }
             if (s.startsWith("search")) {
-                val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, value)
-                if (!fromPeer && !Dictation.requiresReview(value, sky.reviews, null))
-                    return launch(i)
-                return guard("Search the web?", value) { launch(i) }
+                return webSearch(WebQuery(value), fromPeer)
             }
             return open(value)
         }
@@ -2200,6 +2222,18 @@ class Engine(private val sky: Sky) {
             }
     }
 
+    private fun webSearch(query: WebQuery, remote: Boolean) {
+        val intent = query.intent()
+        if (query.chrome && intent.resolveActivity(sky.packageManager) == null)
+            intent.setPackage(null)
+        if (
+            !Dictation.requiresReview(query.text, sky.reviews, null) &&
+                (!remote || sky.prefs.contains("review"))
+        )
+            return launch(intent)
+        return guard("Search the web?", query.text) { launch(intent) }
+    }
+
     private fun google(route: GoogleRoute) {
         val url =
             android.net.Uri.parse("https://www.google.com/search")
@@ -2761,7 +2795,7 @@ class Engine(private val sky: Sky) {
                                 matchedName,
                             )) &&
                         request.pkg in SocialApps.chats
-                status(finishMessage(request, window, app, routine))
+                status(finishMessage(request, window, app, routine) { sky.recent.stopRetry() })
             } else
                 status(
                     if (request.body.isEmpty()) "Opened ${request.recipient}."

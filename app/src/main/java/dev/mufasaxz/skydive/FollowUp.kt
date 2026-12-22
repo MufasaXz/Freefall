@@ -174,12 +174,47 @@ internal class RecentOutput(private val clock: () -> Long = SystemClock::elapsed
     private val timer = android.os.Handler(android.os.Looper.getMainLooper())
     private val expire = Runnable { forget() }
     private val expireAction = Runnable { previous = null }
+    // Local retry only. Never include an unsent message in a paired phone's action history.
+    private var pending: Pair<Long, String>? = null
+    private val expireRetry = Runnable { pending = null }
+    private val repeat =
+        Regex(
+            """(?i)^(?:(?:do|retry|repeat|run|resume|continue|try again with) (?:the |my )?(?:previous|last|same) (?:task|request|command|action)(?: again)?|try again|do (?:it|that) again|retry)[.!?]*$"""
+        )
+
+    fun isRetry(text: String) = repeat.matches(text.trim())
+
+    fun retry(): String? = pending?.takeIf { clock() - it.first in 0..lifetime }?.second ?: action()
+
+    fun stopRetry() {
+        timer.removeCallbacks(expireRetry)
+        pending = null
+    }
+
+    fun newTask() {
+        stopRetry()
+        timer.removeCallbacks(expireAction)
+        previous = null
+    }
+
+    fun rememberUnsent(text: String, request: Request.Chat) {
+        newTask()
+        if (
+            !request.send ||
+                request.body.isBlank() ||
+                !ChatIntent.safe(text) ||
+                Dictation.requiresReview(request.body, false, null) ||
+                text.length > 512
+        )
+            return
+        pending = clock() to text
+        timer.postDelayed(expireRetry, lifetime)
+    }
 
     @Synchronized
     fun clear() {
         forget()
-        timer.removeCallbacks(expireAction)
-        previous = null
+        newTask()
     }
 
     @Synchronized
