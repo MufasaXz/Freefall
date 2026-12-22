@@ -64,6 +64,38 @@ class DrawingTest {
     }
 
     @Test
+    fun firstRunCanDrawFromTheKeyboardWithoutOptionalPermissions() {
+        val controller = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = controller.get()
+        val sky = ui.application as Sky
+        fun buttons() = views(ui.window.decorView).filterIsInstance<android.widget.TextView>()
+        fun click(label: String) = buttons().first { it.text.startsWith(label) }.performClick()
+        click("Get started")
+        click("Continue")
+        click("Continue without")
+        val editor = buttons().filterIsInstance<EditText>().single()
+        editor.requestFocus()
+        editor.setText("Draw a cat on my screen")
+        editor.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
+        assertTrue(editor.text.isEmpty())
+        assertNull(sky.session)
+        assertNull(sky.screen)
+        val cat = views(ui.window.decorView).filterIsInstance<Edge>().single()
+        assertNotNull(cat.illustration)
+        assertEquals(
+            PathMeasure(Markings.illustration("cat"), false).length,
+            PathMeasure(cat.illustration, false).length,
+            0.01f,
+        )
+        click("Clear")
+        assertFalse(views(ui.window.decorView).any { it is Edge })
+        editor.setText("Draw a whale")
+        views(ui.window.decorView).first { it.contentDescription == "Send request" }.performClick()
+        assertTrue(views(ui.window.decorView).any { it is DotSketch })
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun voiceAndKeyboardGoToCanvasOrTouchThroughOverlay() {
         val controller = Robolectric.buildActivity(Main::class.java).setup()
         val ui = controller.get()
