@@ -38,6 +38,63 @@ class BluRenderTest {
     }
 
     @Test
+    fun captureMotionSamples() {
+        val out = System.getenv("FREEFALL_MOTION_DIR") ?: return
+        val frame = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+        val c = Canvas(frame)
+        val face = context.resources.getFont(dev.freedive.R.font.pip_sans)
+        val heading =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(face, 640, false)
+            }
+        var index = 0
+        fun emit(title: String) {
+            heading.textSize = 26f
+            heading.color = 0xffbba4fe.toInt()
+            c.drawText("Freefall", 360f, 76f, heading)
+            heading.textSize = 32f
+            heading.color = Color.WHITE
+            c.drawText(title, 360f, 654f, heading)
+            File(out, "${index++}.png").outputStream().use {
+                frame.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            ShadowSystemClock.advanceBy(Duration.ofNanos(1_000_000_000L / 60))
+        }
+        for ((art, title, count) in
+            listOf(
+                Triple(ActivityArt.SEND, "Sharing with two phones", 159),
+                Triple(ActivityArt.RECEIVE, "Receiving a file", 159),
+                Triple(ActivityArt.PAINT, "Painting", 288),
+            )) {
+            val hero = BluIntro(context, false)
+            hero.work(art, if (art == ActivityArt.SEND) 2 else 1, 0)
+            hero.layout(0, 0, 680, 420)
+            for (i in 0 until count) {
+                hero.timeline = { i / 60f }
+                frame.eraseColor(0xff100e1d.toInt())
+                c.save()
+                c.translate(20f, 150f)
+                hero.draw(c)
+                c.restore()
+                emit(title)
+            }
+        }
+        val board = LessonBoard(context, requireNotNull(Study.local("solve 2x + 3 = 11")))
+        board.measure(View.MeasureSpec.makeMeasureSpec(614, View.MeasureSpec.EXACTLY), 0)
+        board.layout(0, 0, 614, board.measuredHeight)
+        repeat(294) {
+            frame.eraseColor(0xff100e1d.toInt())
+            c.save()
+            c.translate(53f, 360f - board.height / 2f)
+            board.draw(c)
+            c.restore()
+            emit("Blackboard")
+        }
+        frame.recycle()
+    }
+
+    @Test
     fun workScenesRenderAtPhoneAndTabletSizes() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         for (mode in ActivityArt.entries) {

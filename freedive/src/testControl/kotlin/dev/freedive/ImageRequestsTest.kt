@@ -59,6 +59,31 @@ class ImageRequestsTest {
     }
 
     @Test
+    fun imageModelFollowsTheConnectedKey() {
+        val catalog =
+            JSONObject(
+                """{"models":[{"name":"models/gemini-2.5-flash-image"},{"name":"models/gemini-nano-banana-3","deprecated":true},{"name":"models/gemini-3.1-flash-image-preview"}]}"""
+            )
+        assertEquals(
+            listOf("gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"),
+            ImageRequests.candidates(CloudVoice.Provider.GEMINI, catalog),
+        )
+        val request =
+            google.imageRequest(googleKey, hydrogen, "A kite", null, true, "gemini-2.5-flash-image")
+        assertTrue(
+            request.url.encodedPath.endsWith("/models/gemini-2.5-flash-image:generateContent")
+        )
+        assertEquals(
+            "IMAGE",
+            request
+                .json()
+                .getJSONObject("generationConfig")
+                .getJSONArray("responseModalities")
+                .getString(1),
+        )
+    }
+
+    @Test
     fun preferCurrentMultimodalModelsOverLegacyOrRetiredOnes() {
         fun models(vararg ids: String) =
             JSONArray().apply {
@@ -71,7 +96,7 @@ class ImageRequestsTest {
                 }
             }
         val choices = models("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium", hydrogen)
-        assertEquals("gemini-3.8-flash", CloudVoice.selectModel(choices, speech=true))
+        assertEquals("gemini-3.8-flash", CloudVoice.selectModel(choices, speech = true))
         assertEquals(hydrogen, CloudVoice.selectModel(choices))
         choices.getJSONObject(3).put("state", "RETIRED")
         assertEquals("gemini-helium", CloudVoice.selectModel(choices))

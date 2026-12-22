@@ -63,7 +63,16 @@ class DotSketch(c: Context) : View(c) {
     private val rows = mutableListOf<BluInk.Stroke>()
     private val notes = mutableListOf<Path>()
     private var photo: SketchLayers? = null
-    private var plates: SketchLayers? = null
+    private val pen = InkPlayback(Palette.NIGHT)
+    private val dots = FloatArray(8192)
+    private var count = 0
+    private val dotPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 1.47f
+        }
+    private val tint =
+        LinearGradient(4f, 4f, 96f, 96f, SketchLayers.spectrum, null, Shader.TileMode.CLAMP)
     private var reveal: SketchReveal? = null
     private var streaming = false
     private var started = 0L
@@ -95,13 +104,14 @@ class DotSketch(c: Context) : View(c) {
     }
 
     private fun discard() {
-        plates = null
         reveal = null
         invalidate()
     }
 
     fun load(path: Path?) {
         shape = path?.let { Path(it) }
+        count = path?.let { sampleDots(it, 2.05f, dots) } ?: 0
+        pen.load(emptyList())
         streaming = false
         photo = null
         rows.clear()
@@ -120,12 +130,14 @@ class DotSketch(c: Context) : View(c) {
         load(null)
         streaming = pending
         rows.addAll(strokes.take(128))
+        pen.load(rows)
     }
 
     fun updateInk(strokes: List<BluInk.Stroke>, finished: Boolean) {
         if (!streaming) return
         rows.clear()
         rows.addAll(strokes.take(128))
+        pen.update(rows)
         if (finished) {
             streaming = false
             colorAt = SystemClock.uptimeMillis()
@@ -138,9 +150,13 @@ class DotSketch(c: Context) : View(c) {
         when {
             notes.isNotEmpty() -> notes.removeAt(notes.lastIndex)
             streaming -> return
-            rows.isNotEmpty() -> rows.removeAt(rows.lastIndex)
+            rows.isNotEmpty() -> {
+                rows.removeAt(rows.lastIndex)
+                pen.undo()
+            }
             else -> {
                 shape = null
+                count = 0
                 photo = null
             }
         }
@@ -154,6 +170,7 @@ class DotSketch(c: Context) : View(c) {
         colorAt = 0L
         lastFill = 0f
         complete = false
+        pen.replay(started)
         invalidate()
     }
 
@@ -206,22 +223,37 @@ class DotSketch(c: Context) : View(c) {
         return true
     }
 
-    private fun prepare(): SketchLayers? {
-        if (shape == null && photo == null && rows.isEmpty()) return null
-        plates?.let {
-            return it
-        }
-        val layers = photo ?: SketchLayers.vector(shape, rows, if (streaming) 540 else 1024)
-        plates = layers
-        reveal = SketchReveal(layers)
-        return layers
-    }
-
     override fun onDraw(canvas: Canvas) {
-        val layers = prepare()
+        val now = SystemClock.uptimeMillis()
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        val layers = photo
+        if (layers == null && (rows.isNotEmpty() || count > 0)) {
+            canvas.save()
+            val side = min(width, height) * .98f
+            canvas.translate((width - side) / 2, (height - side) / 2)
+            canvas.scale(side / 100, side / 100)
+            if (rows.isNotEmpty()) {
+                pen.monochrome = monochrome
+                if (pen.draw(canvas, now, animate && !complete) && isShown)
+                    postInvalidateOnAnimation()
+            } else {
+                val duration = (count * 4L).coerceIn(800L, 5200L)
+                val progress =
+                    if (complete || !animate) 1f
+                    else ((now - started).toFloat() / duration).coerceIn(0f, 1f)
+                val end = (count / 2 * progress).toInt() * 2
+                dotPaint.color = Color.WHITE
+                dotPaint.shader = if (monochrome) null else tint
+                canvas.drawPoints(dots, 0, end, dotPaint)
+                if (end < count) {
+                    sparkles(canvas, dotPaint, dots, end, count, .76f)
+                    if (isShown) postInvalidateOnAnimation()
+                }
+            }
+            canvas.restore()
+        }
         if (layers != null) {
-            val now = SystemClock.uptimeMillis()
-            val animate = ValueAnimator.areAnimatorsEnabled()
+            if (reveal == null) reveal = SketchReveal(layers)
             val age = (now - started).coerceAtLeast(0L)
             val duration =
                 if (streaming) 6200f else (1150f + layers.complexity * 104f).coerceAtMost(6840f)
@@ -243,14 +275,7 @@ class DotSketch(c: Context) : View(c) {
             lastFill = fill
             canvas.save()
             place(canvas, width.toFloat(), height.toFloat(), layers)
-            reveal!!.draw(
-                canvas,
-                outline,
-                fill,
-                seconds,
-                streaming && animate,
-                if (monochrome) gray else null,
-            )
+            reveal!!.draw(canvas, outline, fill, seconds, if (monochrome) gray else null)
             canvas.restore()
             if (
                 isShown &&
@@ -279,10 +304,42 @@ class DotSketch(c: Context) : View(c) {
             val h = if (strokes.isEmpty()) 1536f else min(1536f, 1536f / ratio)
             canvas.save()
             canvas.translate((1536f - w) / 2f, (1536f - h) / 2f)
-            val layers =
-                image
-                    ?: if (path != null || copy.isNotEmpty()) SketchLayers.vector(path, copy, 1536)
-                    else null
+            if (image == null && (path != null || copy.isNotEmpty())) {
+                canvas.save()
+                val side = min(w, h) * .98f
+                canvas.translate((w - side) / 2, (h - side) / 2)
+                canvas.scale(side / 100, side / 100)
+                if (copy.isNotEmpty())
+                    InkPlayback(Palette.NIGHT).apply {
+                        monochrome = mono
+                        load(copy)
+                        draw(canvas, 0, false)
+                    }
+                else if (path != null) {
+                    val data = FloatArray(8192)
+                    val length = sampleDots(path, 2.05f, data)
+                    val pen =
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            strokeCap = Paint.Cap.ROUND
+                            strokeWidth = 1.47f
+                            if (!mono)
+                                shader =
+                                    LinearGradient(
+                                        4f,
+                                        4f,
+                                        96f,
+                                        96f,
+                                        SketchLayers.spectrum,
+                                        null,
+                                        Shader.TileMode.CLAMP,
+                                    )
+                        }
+                    canvas.drawPoints(data, 0, length, pen)
+                }
+                canvas.restore()
+            }
+            val layers = image
             if (layers != null) {
                 canvas.save()
                 place(canvas, w, h, layers)

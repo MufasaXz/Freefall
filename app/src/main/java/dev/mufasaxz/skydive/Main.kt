@@ -2318,6 +2318,29 @@ class Main : ComponentActivity() {
         studying = client
         studyJob =
             lifecycleScope.launch {
+                if (drawing) {
+                    val painted = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val jpg = photo?.let(ImageStudio::attachment)
+                            try {
+                                check(client.stillConnected() && sky.unlocked)
+                                val prompt = "Draw a finished, finely detailed illustration on a plain background. Keep all the requested subjects in frame with a small margin. Use rich colors, expressive lines and accurate proportions. " + question.take(1250)
+                                val bytes = client.generateImage(prompt,jpg)
+                                val bitmap = try { ImageStudio.preview(bytes).preview } finally { bytes.fill(0) }
+                                try { PhotoSketch.create(bitmap,true) } finally { bitmap.recycle() }
+                            } finally { jpg?.fill(0) }
+                        }
+                    }.getOrNull()
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (studying !== client || sky.ui !== this@Main || !sky.unlocked || page != "lesson" || !client.stillConnected()) return@launch
+                    if (painted != null) {
+                        studying = null
+                        studyJob = null
+                        sky.show("")
+                        openSketch("Illustration",null,null,false,painted)
+                        return@launch
+                    }
+                }
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         val jpg = photo?.let(ImageStudio::attachment)
@@ -2357,7 +2380,7 @@ class Main : ComponentActivity() {
 
     private fun lessonPage() {
         nav("Home") { showPage("home") }
-        title("Sketchbook")
+        title(if (waitingForDrawing && lesson == null) "Sketchbook" else "Blackboard")
         val data = lesson
         studyBloom = null
         studyStatus = null

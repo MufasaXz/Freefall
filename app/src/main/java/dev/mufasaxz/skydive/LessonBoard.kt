@@ -11,8 +11,8 @@ import kotlin.math.*
 
 /** One layout for the animated board and the full-resolution answer saved to Pictures. */
 internal class LessonBoard(context: Context, private val lesson: Lesson) : View(context) {
-    private val style = context.palette()
-    private val font = resources.getFont(dev.freedive.R.font.pip_sans)
+    private val style = Palette.NIGHT
+    private val font = resources.getFont(R.font.chalk)
     private val typeScale = resources.configuration.fontScale.coerceIn(.95f, 1.45f)
     private var page = Paper(lesson, style, font, typeScale, false)
     private var began = SystemClock.uptimeMillis()
@@ -75,7 +75,12 @@ internal class LessonBoard(context: Context, private val lesson: Lesson) : View(
         val scale: Float,
         plain: Boolean,
     ) {
-        val accent = if (plain) theme.fg else theme.accent
+        val accent = if (plain) theme.fg else 0xffffdd86.toInt()
+        private val chalk =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeCap = Paint.Cap.ROUND
+                color = if (plain) theme.fg else 0xff92e8cc.toInt()
+            }
         val brush = Paint(Paint.ANTI_ALIAS_FLAG)
         val numerals =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -105,7 +110,7 @@ internal class LessonBoard(context: Context, private val lesson: Lesson) : View(
         }
 
         val heading = lines(lesson.title, 316, 24f, true)
-        val steps = lesson.steps.map { lines(it, 270, 17f) }
+        val steps = lesson.steps.map { lines(it, 270, 20f) }
         val answer = lines(lesson.answer, 284, 21f, true, accent)
         val hasDrawing = lesson.diagram.isNotEmpty()
         val ink =
@@ -117,16 +122,20 @@ internal class LessonBoard(context: Context, private val lesson: Lesson) : View(
         val height = top + steps.sumOf { max(26, it.height) + 21 } + answer.height + 58f
 
         fun draw(c: Canvas, elapsed: Long, animate: Boolean): Boolean {
-            brush.color=theme.card
-            c.drawRoundRect(0f,0f,360f,height,24f,24f,brush)
+            brush.color = 0xff081618.toInt()
+            c.drawRoundRect(0f, 0f, 360f, height, 24f, 24f, brush)
             brush.color = theme.fg
-            brush.alpha = 15
-            for (x in 10..350 step 20) for (y in 10..height.toInt() step 20) c.drawCircle(
-                x.toFloat(),
+            brush.alpha = 11
+            brush.strokeWidth = .65f
+            for (y in 18..height.toInt() step 27) c.drawLine(
+                12f,
                 y.toFloat(),
-                .72f,
+                348f,
+                y.toFloat(),
                 brush,
             )
+            chalk.strokeWidth = 1.7f
+            c.drawLine(22f, heading.height + 30f, 136f, heading.height + 28f, chalk)
             fun show(layout: StaticLayout, x: Float, y: Float, progress: Float) {
                 if (progress <= 0f) return
                 c.save()
@@ -145,6 +154,18 @@ internal class LessonBoard(context: Context, private val lesson: Lesson) : View(
                     c.restore()
                     val right = layout.getLineRight(index)
                     val left = layout.getLineLeft(index)
+                    val tip =
+                        if (layout.getParagraphDirection(index) > 0) left + width else right - width
+                    val baseline =
+                        layout.getLineBaseline(index).toFloat() - 4f + sin(width * .31f) * 3.6f
+                    chalk.strokeWidth = 4.4f
+                    c.drawLine(tip + 1f, baseline, tip + 12f, baseline - 10f, chalk)
+                    chalk.strokeWidth = 1f
+                    for (piece in 1..5) c.drawPoint(
+                        tip - piece * 2.4f,
+                        baseline + sin(width * .16f + piece) * piece,
+                        chalk,
+                    )
                     if (layout.getParagraphDirection(index) > 0)
                         c.clipRect(left, next, left + width, layout.getLineBottom(index).toFloat())
                     else
@@ -170,7 +191,7 @@ internal class LessonBoard(context: Context, private val lesson: Lesson) : View(
             var y = top
             var start = if (hasDrawing) 620L else 130L
             for ((index, step) in steps.withIndex()) {
-                val duration = (step.text.length * 19L).coerceIn(490L, 1550L)
+                val duration = (step.text.length * 35L).coerceIn(820L, 3900L)
                 val amount =
                     if (animate) ((elapsed - start).toFloat() / duration).coerceIn(0f, 1f) else 1f
                 if (amount > 0f) {

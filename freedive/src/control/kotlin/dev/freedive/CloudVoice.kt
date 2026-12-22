@@ -36,6 +36,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     private val original = connectedSession()
     @Volatile private var replacement: CloudVoice? = null
     @Volatile private var fallbackModel: String? = null
+    @Volatile private var images: List<String> = emptyList()
     @Volatile private var speechModel: String? = null
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
@@ -151,6 +152,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
 
     fun verify(key: String): String {
         val result = execute(catalogue(key))
+        images = ImageRequests.candidates(service, result)
         val model =
             when (service) {
                 Provider.GEMINI -> {
@@ -177,6 +179,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 voiceConsent = useVoice
                 fallbackModel = this@CloudVoice.fallbackModel?.takeUnless { it == model }
                 speechModel = this@CloudVoice.speechModel
+                imageModels = this@CloudVoice.images
             }
         synchronized(ModelSession) {
             if (!backup) ModelSession.current = candidate
@@ -396,9 +399,17 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         prompt: String,
         jpeg: ByteArray?,
         generate: Boolean,
+        imageModel: String? = null,
     ): Request {
         require(if (service == Provider.GEMINI) geminiModel(model) else model in planners)
-        return ImageRequests.build(service, model, prompt, jpeg, generate) { path ->
+        return ImageRequests.build(
+            service,
+            model,
+            prompt,
+            jpeg,
+            generate,
+            imageModel = imageModel,
+        ) { path ->
             endpoint(token, path)
         }
     }
@@ -407,12 +418,34 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         if (!stillConnected() || provider != service)
             throw Failure("Connect an AI provider in Settings.")
         val config = requireNotNull(original).config
-        fun request(model: String): JSONObject {
-            val body = imageRequest(config.token, model, prompt, jpeg, generate)
+        fun request(model: String, imageId: String? = null): JSONObject {
+            val body = imageRequest(config.token, model, prompt, jpeg, generate, imageId)
             check(stillConnected())
             return execute(body, search = !generate, image = generate)
         }
-        val result = if (generate) request(config.model) else readWithModel(request = ::request)
+        // A model rejection precedes generation. Never replay a timeout, an accepted job,
+        // a quota response or a refusal on another image model.
+        val result =
+            if (generate) {
+                val candidates =
+                    original.imageModels.ifEmpty { ImageRequests.models(service) }.take(3)
+                var next = 0
+                var response: JSONObject? = null
+                while (response == null) {
+                    val id = candidates[next++]
+                    try {
+                        response = request(config.model, id)
+                    } catch (failure: Failure) {
+                        if (
+                            failure.status !in setOf(404, 415, 422) ||
+                                next >= candidates.size ||
+                                !stillConnected()
+                        )
+                            throw failure
+                    }
+                }
+                response
+            } else readWithModel { request(it) }
         check(stillConnected())
         return result
     }
