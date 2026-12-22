@@ -131,6 +131,69 @@ class SketchRevealTest {
     }
 
     @Test
+    fun exactPaintingsOnlyUseBundledReferences() {
+        fun source(words: String) =
+            DrawingArt.reference(requireNotNull(DrawingRequest.parse(words) { false }).idea)
+        assertEquals(R.drawable.art_mona_lisa, source("draw the Mona Lisa in colour"))
+        assertEquals(R.drawable.art_mona_lisa, source("paint Monalisa"))
+        assertEquals(
+            R.drawable.art_mona_lisa,
+            source("sketch a detailed portrait of the Mona Lisa in black and white"),
+        )
+        assertEquals(R.drawable.art_starry_night, source("draw The Starry Night"))
+        assertEquals(R.drawable.art_pearl_earring, source("paint Girl with a Pearl Earring"))
+        assertNull(source("draw Mona Lisa in space"))
+        assertNull(source("draw a cartoon of Mona Lisa"))
+        assertNull(source("sketch the Mona Lisa with a cat"))
+        assertNull(source("paint a starry night over Delhi"))
+    }
+
+    @Test
+    fun drawMonaLisaOfflineProducesDetailedPortraitInBothModes() {
+        sky.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .putBoolean("plainInk", false)
+            .commit()
+        val controller = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = controller.get()
+        try {
+            val root = ui.findViewById<ViewGroup>(android.R.id.content)
+            val clock = shadowOf(Looper.getMainLooper())
+            ui.submitVoice("draw Mona Lisa")
+            val until = System.nanoTime() + 10_000_000_000L
+            while (views(root).none { it is DotSketch } && System.nanoTime() < until) {
+                clock.idle()
+                Thread.sleep(5)
+            }
+            assertNull(shadowOf(ui).nextStartedActivity)
+            val pad = views(root).filterIsInstance<DotSketch>().single()
+            val image = Bitmap.createBitmap(1536, 1536, Bitmap.Config.ARGB_8888)
+            for (mode in listOf("color", "ink")) {
+                assertTrue(ui.sketchAction(mode))
+                requireNotNull(pad.snapshot())(Canvas(image))
+                // Preserve the portrait aspect ratio and detail across the face,
+                // surrounding scenery and folded hands. Flat fills fail here.
+                assertEquals(Color.BLACK, image.getPixel(115, 740))
+                for (y in listOf(350, 500, 1160)) {
+                    val samples = (445..1090 step 2).map { image.getPixel(it, y) }
+                    assertTrue("$mode at $y", samples.map(Color::green).distinct().size > 35)
+                    assertEquals(mode == "ink", samples.all { Color.red(it) == Color.blue(it) })
+                }
+                System.getenv("SKY_RENDER_DIR")?.let { dir ->
+                    File(dir, "mona-lisa-$mode.png").outputStream().use {
+                        check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                }
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun shortSubjectsNeedDetailAndSparseResultsCannotPassAsPortraits() {
         for (subject in
             listOf(
