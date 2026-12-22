@@ -24,7 +24,28 @@ object BluControl {
             else SpeechLanguage.ENGLISH
     }
 
-    fun dashboard(context: Context) = Intent(context, ControlActivity::class.java)
+    fun home(context: Context) = Intent().setClassName(context.packageName, "dev.mufasaxz.skydive.Main")
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    fun options(context: Context) = Intent(context, PipSettings::class.java)
+    val modelName get() = ModelSession.current?.config?.model
+    val connected get() = ControlService.connected != null
+    val floating get() = ControlService.connected?.showing == true
+    val overlayService: android.accessibilityservice.AccessibilityService?
+        get() = ControlService.connected?.takeIf { it.promptUnlocked() }
+    var localRequest: ((String, Boolean) -> Boolean)? = null
+
+    fun toggle(activity: android.app.Activity) {
+        val service = ControlService.connected ?: return activity.accessSettings()
+        if (!activity.promptUnlocked()) return
+        setFloating(!service.showing)
+    }
+
+    fun setFloating(show: Boolean) {
+        val service = ControlService.connected ?: return
+        if (!service.promptUnlocked() || service.showing == show) return
+        if (show) service.showHandle() else service.hide()
+    }
+
     fun tools(context: Context) = Intent(context, MainActivity::class.java)
     fun stop() {
         ControlService.connected?.hide()

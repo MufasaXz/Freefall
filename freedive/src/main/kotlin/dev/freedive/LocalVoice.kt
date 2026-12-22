@@ -16,6 +16,18 @@ internal fun speechIntent(languageTag: String?) = Intent(RecognizerIntent.ACTION
     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     languageTag?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    if (languageTag?.startsWith("en-", ignoreCase = true) == true) {
+        // Leave time for a pause between the chat name and the message.
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 950L)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val terms = arrayListOf("Skydive", "Blu", "Telegram", "WhatsApp", "YouTube", "selfie",
+                "click a pic", "group chat", "draw on my screen", "sketch", "smiley", "torch")
+            if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru"))
+            putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, terms)
+        }
+    }
 }
 
 // Query installed packs without requesting audio, starting recognition or downloading anything.
@@ -329,14 +341,20 @@ private class AndroidVoiceInput(
                 speechIntent(languageTag),
                 context.mainExecutor,
                 object : RecognitionSupportCallback {
-                    override fun onSupportResult(support: RecognitionSupport) = finish(
-                        speechSupport(
+                    override fun onSupportResult(support: RecognitionSupport) {
+                        if (finished) return
+                        val state = speechSupport(
                             languageTag,
                             support.installedOnDeviceLanguages,
                             support.pendingOnDeviceLanguages,
                             support.supportedOnDeviceLanguages
                         )
-                    )
+                        // Only a deliberate microphone request can reach this check.
+                        if (state == SpeechSupport.DOWNLOADABLE && languageTag in setOf("en-IN", "en-US") &&
+                            runCatching { recognizer.triggerModelDownload(speechIntent(languageTag)) }.isSuccess) {
+                            finish(SpeechSupport.PENDING)
+                        } else finish(state)
+                    }
 
                     override fun onError(error: Int) = finish(when (error) {
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> SpeechSupport.UNSUPPORTED

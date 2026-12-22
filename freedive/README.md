@@ -8,8 +8,8 @@ The `control` variant combines the upstream main, assistant and control sources.
 
 - Android 12 is the minimum for the embedded controller. The host keeps Android 10 support using a manifest override, a versioned `blu_controls` boolean for each component, versioned launcher shortcuts and API checks at entry points. Pure calculation, conversion and clock functions can run on Android 10.
 - `BluControl.kt` supplies private activity intents, speech profile selection, microphone handoff, stop and request submission. Skydive confirms a model handoff before calling the in-process bridge. The bridge rejects locked devices, concurrent tasks and invalid requests.
-- Blu replaces the upstream mascot in the app, launcher and overlays. Generated pen strokes have animated leading dots. The host also includes an independent offline dot canvas.
-- The two accessibility services have separate consent. The Skydive service operates the local command workflows. The Blu Control service hosts the floating assistant. Provider requests follow the screen-access choice in Blu Control.
+- Skydive Home replaces the separate dashboard. The sky bunny artwork is shared across Home, launcher and overlays. Open **Models & access** and **Phone tools** from the Home **+** menu. Generated pen strokes have animated leading dots. The host also includes an independent offline dot canvas.
+- The two accessibility services have separate consent. The Skydive service operates the local command workflows. The Blu Control service hosts the floating assistant. Provider requests follow the choices in **Models & access**. Without accessibility, `HomeRequest` supports isolated model questions and reviewable destinations. For custom art, only a validated drawing on a 100 × 100 page is returned to the host.
 - The test suite combines the upstream host tests with Skydive integration tests. Explicit word boundaries preserve the expected Unicode behavior on JDK 21.
 
 Run `./gradlew :freedive:testControlDebugUnitTest :freedive:lintControlDebug` from the repository root. The host UI tests are in `app/src/test`. See the [Skydive setup guide](../README.md) for the voice packs and build dependencies.

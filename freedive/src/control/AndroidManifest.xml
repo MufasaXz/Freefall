@@ -16,8 +16,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:networkSecurityConfig="@xml/control_network">
-        <activity android:enabled="@bool/blu_controls" android:name=".ControlActivity" android:exported="false"
-            android:theme="@style/PipTheme" android:windowSoftInputMode="adjustResize" />
         <activity android:enabled="@bool/blu_controls" android:name=".PipEntry" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" android:taskAffinity=""
             android:noHistory="true" android:excludeFromRecents="true" />

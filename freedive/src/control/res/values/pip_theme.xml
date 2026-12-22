@@ -5,13 +5,13 @@
     <color name="pip_mist">#E5EEFF</color>
     <color name="pip_stroke">#E7E4EC</color>
     <color name="pip_blue">#ABC9F2</color>
-    <style name="PipTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/pip_paper</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+    <style name="PipTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/pip_night</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:colorAccent">@color/pip_iris</item>
+        <item name="android:colorAccent">@color/pip_night_accent</item>
         <item name="android:colorPrimary">@color/pip_night</item>
         <item name="android:fontFamily">@font/pip_sans</item>
         <item name="android:forceDarkAllowed">false</item>

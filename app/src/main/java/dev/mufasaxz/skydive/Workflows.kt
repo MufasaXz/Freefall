@@ -28,25 +28,28 @@ data class Workflow(val app: String?, val actions: List<Step>) {
             if (app != null && app.length !in 1..60) return null
             val steps = parts.drop(if (app == null) 0 else 1)
             if (steps.size > 8) return null
-            val actions = steps.mapIndexed { index, word ->
-                val s =
-                    Commands.request(word.replaceFirst(Regex("(?i)^(?:select|choose) "), "tap "))
-                val command = Commands.clean(s)
-                val arg = s.substringAfter(' ', "").trim()
-                if (arg.isEmpty() || arg.length > 220) return null
-                when {
-                    command == "scroll down" || command == "scroll up" ->
-                        Scroll(command.endsWith("down"))
-                    command.startsWith("tap ") || command.startsWith("open ") -> Tap(arg)
-                    command.startsWith("search ") ->
-                        Search(arg.replaceFirst(Regex("(?i)^for "), ""))
-                    (command.startsWith("type ") || command.startsWith("enter ")) &&
-                        index == steps.lastIndex -> Type(arg)
-                    (command.startsWith("guide ") || command.startsWith("highlight ")) &&
-                        index == steps.lastIndex -> Point(arg)
-                    else -> return null
+            val actions =
+                steps.mapIndexed { index, word ->
+                    val s =
+                        Commands.request(
+                            word.replaceFirst(Regex("(?i)^(?:select|choose) "), "tap ")
+                        )
+                    val command = Commands.clean(s)
+                    val arg = s.substringAfter(' ', "").trim()
+                    if (arg.isEmpty() || arg.length > 220) return null
+                    when {
+                        command == "scroll down" || command == "scroll up" ->
+                            Scroll(command.endsWith("down"))
+                        command.startsWith("tap ") || command.startsWith("open ") -> Tap(arg)
+                        command.startsWith("search ") ->
+                            Search(arg.replaceFirst(Regex("(?i)^for "), ""))
+                        (command.startsWith("type ") || command.startsWith("enter ")) &&
+                            index == steps.lastIndex -> Type(arg)
+                        (command.startsWith("guide ") || command.startsWith("highlight ")) &&
+                            index == steps.lastIndex -> Point(arg)
+                        else -> return null
+                    }
                 }
-            }
             return Workflow(app, actions)
         }
     }
@@ -93,7 +96,7 @@ data class Capture(
                     )
             if (
                 Regex(
-                        """(?i)(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |one |my )?selfie"""
+                        """(?i)(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the |one |my )?selfie"""
                     )
                     .matches(clean)
             )
@@ -170,19 +173,20 @@ data class Destination(val app: String, val goal: String) {
         }
 
         fun options(controls: List<Control>): List<String> {
-            val available = controls.filter {
-                it.clickable &&
-                    !it.editable &&
-                    it.name.length in 2..54 &&
-                    !Goal.blocked(it.name) &&
-                    !Goal.blocked(it.id.replace('_', ' ')) &&
-                    it.name != "[scroll down]" &&
-                    !it.name.contains(
-                        Regex(
-                            """\b(pin|otp|security|passcode|checkout|card|grant|account access|turn off|turn on)\b"""
+            val available =
+                controls.filter {
+                    it.clickable &&
+                        !it.editable &&
+                        it.name.length in 2..54 &&
+                        !Goal.blocked(it.name) &&
+                        !Goal.blocked(it.id.replace('_', ' ')) &&
+                        it.name != "[scroll down]" &&
+                        !it.name.contains(
+                            Regex(
+                                """\b(pin|otp|security|passcode|checkout|card|grant|account access|turn off|turn on)\b"""
+                            )
                         )
-                    )
-            }
+                }
             return available.groupBy { it.name }.filterValues { it.size == 1 }.keys.take(35)
         }
 

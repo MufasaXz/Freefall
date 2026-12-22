@@ -143,7 +143,7 @@ class PipSettings : Activity() {
         minHeight = dp(56)
         setPadding(dp(16), dp(14), dp(16), dp(14))
         switchPadding = dp(16)
-        background = ripple(Color.WHITE, 22)
+        background = ripple(surface, 22)
         textSize = if (compact) 15f else 16f
         typeface = font
         setTextColor(primaryText)

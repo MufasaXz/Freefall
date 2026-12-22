@@ -142,7 +142,7 @@ internal class HomeScreen(
         orientation = LinearLayout.VERTICAL
         isFocusableInTouchMode = true
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(48, 45, 75), ink, ink))
+            intArrayOf(Color.rgb(32, 56, 115), ink, ink))
     }
     val root = ScrollView(context)
     val input = EditText(context).apply {
@@ -281,8 +281,9 @@ internal class HomeScreen(
                     setImageResource(R.drawable.pip_idle)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, dp(if (compact) 60 else 72), dp(48))
-                cell(heading(R.string.title, if (config.fontScale > 1.3f) 25 else 30))
-                if (columnWidth >= 340 * config.fontScale) {
+                cell(heading(if (control != null) R.string.pip_tools else R.string.title,
+                    if (config.fontScale > 1.3f) 24 else 28))
+                if (control == null && columnWidth >= 340 * config.fontScale) {
                     val edition = if (assistant && control == null) R.string.badge_assist else R.string.badge_tools
                     cell(label(edition, 11, mint).apply {
                         letterSpacing = 0.08f

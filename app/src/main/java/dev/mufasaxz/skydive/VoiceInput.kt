@@ -66,6 +66,7 @@ object VoiceInput {
         level: (Float) -> Unit,
         state: (Boolean) -> Unit,
         speaking: () -> Boolean,
+        version: () -> Int,
         heard: (Transcript, UtteranceBuffer) -> Unit,
     ) {
         check(
@@ -97,6 +98,7 @@ object VoiceInput {
                 var silenced: Boolean? = null
                 var echo = false
                 var checks = 0
+                var current = version()
                 while (currentCoroutineContext().isActive) {
                     val n = mic.read(samples, 0, samples.size)
                     check(n > 0)
@@ -114,6 +116,13 @@ object VoiceInput {
                     // Reset both decoders at playback boundaries so a reply cannot become
                     // the prefix of the next request. Stop remains available during playback.
                     val playback = withContext(Dispatchers.Main) { speaking() }
+                    if (current != version()) {
+                        // Drop the frame that crossed an explicit start/stop boundary.
+                        current = version()
+                        decoder.reset()
+                        audio.clear()
+                        continue
+                    }
                     if (playback != echo) {
                         decoder.reset()
                         audio.clear()
@@ -122,7 +131,9 @@ object VoiceInput {
                     audio.add(samples, n)
                     val frame = decoder.accept(samples, n)
                     if (frame != null && silenced == false)
-                        withContext(Dispatchers.Main) { heard(frame, audio) }
+                        withContext(Dispatchers.Main) {
+                            if (current == version()) heard(frame, audio)
+                        }
                     if (frame?.partial == false) audio.clear()
                 }
             } finally {

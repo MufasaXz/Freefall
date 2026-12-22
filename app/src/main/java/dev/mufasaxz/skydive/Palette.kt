@@ -42,15 +42,15 @@ enum class Palette(
     ),
     GEMINI(
         true,
-        0xff050608,
-        0xff181b20,
-        0xfff2f4fa,
-        0xffbdc7d6,
-        0xffa4d4ff,
-        0xff002e50,
-        0xff10243c,
-        0xff4e9fff,
-        0xffe7f6ff,
+        0xff080e23,
+        0xff1b294c,
+        0xfff8f7ff,
+        0xffc4cee9,
+        0xffa8d9ff,
+        0xff102247,
+        0xff283e7a,
+        0xff69baff,
+        0xfffff3ce,
     );
 
     val base = surface.toInt()

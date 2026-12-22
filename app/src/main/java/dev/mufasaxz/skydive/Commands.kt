@@ -10,7 +10,12 @@ object Commands {
     fun request(raw: String): String {
         val stripped =
             raw.trim()
-                .replace(Regex("""(?i)^(?:(?:can|could|would|will) you |please |kindly )+"""), "")
+                .replace(
+                    Regex(
+                        """(?i)^(?:(?:(?:can|could|would|will) you(?: just)?|please|kindly|i (?:want|need) you to|help me to)[, ]+)+"""
+                    ),
+                    "",
+                )
         val text =
             if (
                 Regex("""(?i)^(?:type|reply|share|send text|write|on) """).containsMatchIn(stripped)
@@ -21,7 +26,43 @@ object Commands {
                     .containsMatchIn(stripped)
             )
                 stripped
-            else stripped.removeSuffix("?")
+            else
+                stripped
+                    .trimEnd('?', '.', '!')
+                    .replace(Regex("""(?i),? (?:for me please|for me|please|kindly)$"""), "")
+        // Accept common spoken word order without rewriting a recipient or a dictated message.
+        if (
+            !Regex(
+                    """(?i)\b(?:type|send|write|message|draft|reply|text|saying|share|search|find)\b"""
+                )
+                .containsMatchIn(text)
+        ) {
+            Regex("""(?i)^([a-z0-9 ]{2,32}?) (?:app )?open(?: please)?$""").matchEntire(text)?.let {
+                if (
+                    Apps.canonical(it.groupValues[1]) in
+                        setOf(
+                            "telegram",
+                            "whatsapp",
+                            "youtube",
+                            "gmail",
+                            "maps",
+                            "photos",
+                            "camera",
+                            "settings",
+                            "instagram",
+                            "phonepe",
+                            "googlepay",
+                            "googleplaystore",
+                        )
+                )
+                    return "open " + it.groupValues[1]
+            }
+            Regex("""(?i)^open (?:the |my )?(.{1,45}?) (?:app|application)$""")
+                .matchEntire(text)
+                ?.let {
+                    return "open " + it.groupValues[1]
+                }
+        }
         if (
             Regex(
                     """(?i)^click (?:a |the |my |one )?(?:picture|pic|photo|photograph|snapshot|selfie|image)(?: |$)"""
@@ -34,6 +75,13 @@ object Commands {
                 "^(?:show me where to (?:tap|click)|show me where|where is|point out|highlight) (?:the )?" to
                     "highlight ",
                 "^(?:open app switcher)$" to "recent apps",
+                "^(?:show me|check|tell me|what is) (?:the |my )?battery(?: level| percentage| status)?$" to
+                    "battery level",
+                "^show (?:me )?(?:my |the )?(?:photos|gallery)$" to "open photos",
+                "^(?:open|start) (?:the |my )?camera (?:and |then )?click (?:a |one )?pick$" to
+                    "open camera and click a pic",
+                "^(?:clear|remove|erase|hide) (?:the |my )?(?:sketch|drawing|dots|doodle|screen drawing|art)$" to
+                    "clear",
                 "^(?:launch|bring up|start|go to(?! (?:the )?home)|take me to|open up|open) (?:(?:the|my) )?" to
                     "open ",
                 "^(?:press|tap on|click on|tap|click) (?:the )?" to "tap ",
@@ -108,13 +156,22 @@ object Commands {
     // Short unstressed "hey" can transcribe as "a". Only repair it if the
     // independent keyword recognizer heard the same name with "hey".
     fun verifiedPrefix(second: String?, name: String, key: String): String? {
-        val keyword = clean(key)
+        val keyword = clean(key).removePrefix("[unk] ")
         return when {
             acceptsBlu(name) && (keyword == "hey blue" || keyword.startsWith("hey blue ")) ->
                 second?.replaceFirst(Regex("""(?i)^a (blu|blue)\b"""), "Hey $1")
             isDefaultWake(name) &&
-                (keyword == "hey sky dive" || keyword.startsWith("hey sky dive ")) ->
-                second?.replaceFirst(Regex("""(?i)^a (sky ?dive)\b"""), "Hey $1")
+                (keyword == "hey sky dive" ||
+                    keyword.startsWith("hey sky dive ") ||
+                    keyword.startsWith("sky dive [unk]")) ->
+                second
+                    ?.replaceFirst(Regex("""(?i)^a (sky ?dive)\b"""), "Hey $1")
+                    ?.replaceFirst(
+                        Regex(
+                            """(?i)^(?:(?:a|hey) sky ?dives|his kai dive|skydai)[., ]+(?=(?:(?:can you|please) )?(?:draw|sketch) )"""
+                        ),
+                        "Hey Skydive ",
+                    )
             else -> second
         }
     }
@@ -122,11 +179,15 @@ object Commands {
     // A tentative wake only requests a second local pass.
     fun verifyWake(phrase: String, name: String, key: String): Boolean {
         val words = clean(phrase)
+        // A clipped general transcript can still have an unambiguous keyword.
+        // This only asks the second decoder to verify the wake and command together.
+        val cue = clean(key).removePrefix("[unk] ")
+        if (acceptsBlu(name) && (cue == "hey blue" || cue.startsWith("hey blue "))) return true
+        if (isDefaultWake(name) && cue.startsWith("hey sky dive ") && !words.contains("sky diving"))
+            return true
         if (
             acceptsBlu(name) &&
-                (clean(key) == "hey blue" ||
-                    clean(key).startsWith("hey blue [unk]") ||
-                    words == "hey blew" ||
+                (words == "hey blew" ||
                     Regex(
                             """^(?:hey|a|they) (?:blu|blue|blew) (?:open|up|launch|take|click|draw|type|read|send|search|show|play|set|turn|find|what) .+"""
                         )
@@ -140,7 +201,7 @@ object Commands {
         return Regex("""^(?:sky dive|sky div|ski div|ski dive) \[unk]""")
             .containsMatchIn(keyword) &&
             Regex(
-                    """^(?:hey )?(?!sky diving )\S+(?: \S+){0,2} (?:turn|switch|set|open|opened|launch|take|click|search|find|send|type|share|show|draw|what|read) .+"""
+                    """^(?:hey )?(?!sky diving )\S+(?: \S+){0,2} (?:turn|switch|set|open|opened|launch|take|click|search|find|send|type|share|show|draw|sketch|what|read) .+"""
                 )
                 .matches(clean(phrase))
     }
@@ -223,6 +284,27 @@ object Commands {
                     "open ",
                 )
             )
+        // A confirmed wake or microphone tap may recover a harmless drawing from
+        // e.g. “to me a cat on the screen”. Never reinterpret an app action or text.
+        if (
+            DrawingRequest.parse(b)?.writing == false &&
+                !Regex(
+                        """(?i)\b(?:not|no|never|instead|don['’]?t|cancel|stop|open|tap|send|type|share|write|search|delete|call|take|click|switch|turn)\b"""
+                    )
+                    .containsMatchIn(a) &&
+                (a.isBlank() ||
+                    DrawingRequest.parse(a) != null ||
+                    a.contains("screen") ||
+                    a.startsWith("door ") ||
+                    a.startsWith("straw ") ||
+                    named &&
+                        a.split(' ').size <= 3 &&
+                        DeviceControls.parse(a) == null &&
+                        Requests.parse(a) == null &&
+                        Dictation.parse(a) == null &&
+                        !sensitive(a))
+        )
+            return b
         val draft = Dictation.parse(a)
         // If the two passes disagree on a near-homophone, keep the review mandatory.
         val correction = Dictation.parse(b)
@@ -453,7 +535,7 @@ object Commands {
 
     private val otherPhone =
         Regex(
-            """(?i)^(?:(?:on|ask|tell) (?:my |the )?other (?:phone|device)(?: to|,)? (.+)|(.+) on (?:my |the )?other (?:phone|device))$"""
+            """(?i)^(?:(?:on|ask|tell) (?:my |the )?other (?:phone|device|mobile(?: phone)?)(?: to|,)? (.+)|(.+) on (?:my |the )?other (?:phone|device|mobile(?: phone)?))$"""
         )
 
     fun otherRequest(raw: String): String? {

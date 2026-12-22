@@ -159,7 +159,7 @@ open class MainActivity : Activity() {
             }
             control?.setOnClickListener {
                 clearPreview(R.string.preview_first)
-                startActivity(Intent().setClassName(packageName, "dev.freedive.ControlActivity"))
+                startActivity(BluControl.home(this@MainActivity))
             }
             preview.setOnClickListener { preview(direct = quick.isChecked) }
             confirm.setOnClickListener { dispatch() }

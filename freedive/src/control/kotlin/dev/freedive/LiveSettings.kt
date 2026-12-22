@@ -84,7 +84,7 @@ class LiveSettings : Activity() {
     private fun ControlViews.card(body: LinearLayout.() -> Unit) = column().apply {
         val inset = dp(if (compact) 14 else 18)
         setPadding(inset, inset, inset, inset)
-        background = shape(Color.WHITE, 22)
+        background = shape(surface, 22)
         body()
     }
 

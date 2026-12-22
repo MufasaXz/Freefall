@@ -41,13 +41,13 @@ internal fun Activity.preparePipWindow() {
 
 internal class ControlViews(val context: Context) {
     private val activity = context is Activity
-    val ink = context.getColor(if (activity) R.color.pip_paper else R.color.pip_night)
-    val mint = context.getColor(if (activity) R.color.pip_iris else R.color.pip_night_accent)
-    val muted = context.getColor(if (activity) R.color.pip_subtle else R.color.pip_night_muted)
-    val surface = context.getColor(if (activity) R.color.pip_mist else R.color.pip_night_surface)
-    val rose = if (activity) Color.rgb(174, 50, 67) else context.getColor(R.color.pip_night_rose)
-    val primaryText = context.getColor(if (activity) R.color.pip_night else R.color.pip_paper)
-    val stroke = context.getColor(if (activity) R.color.pip_stroke else R.color.pip_night_stroke)
+    val ink = context.getColor(R.color.pip_night)
+    val mint = context.getColor(R.color.pip_night_accent)
+    val muted = context.getColor(R.color.pip_night_muted)
+    val surface = context.getColor(R.color.pip_night_surface)
+    val rose = context.getColor(R.color.pip_night_rose)
+    val primaryText = context.getColor(R.color.pip_paper)
+    val stroke = context.getColor(R.color.pip_night_stroke)
     val font by lazy { context.resources.getFont(R.font.pip_sans) }
     val strong by lazy { Typeface.create(font, 650, false) }
     val config = context.resources.configuration
@@ -114,7 +114,7 @@ internal class ControlViews(val context: Context) {
         stateListAnimator = null
         elevation = 0f
         background = ripple(color, if (activity) 22 else 15)
-        setTextColor(if (color == surface) mint else if (activity) Color.WHITE else ink)
+        setTextColor(if (color == surface) mint else if (Color.luminance(color) > .45f) ink else primaryText)
         filterTouchesWhenObscured = true
         isSaveEnabled = false
     }
@@ -137,7 +137,7 @@ internal class ControlViews(val context: Context) {
     fun LinearLayout.header(name: Int, back: () -> Unit) {
         val bar = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(iconButton(R.drawable.pip_back, R.string.pip_back, Color.WHITE).apply {
+            addView(iconButton(R.drawable.pip_back, R.string.pip_back, surface).apply {
                 setOnClickListener { back() }
             })
             addView(title(name, if (compact) 22 else 26), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
@@ -158,7 +158,7 @@ internal class ControlViews(val context: Context) {
     }
 
     fun option(name: Int, detail: Int, icon: Int, arrow: Int, id: Int = View.NO_ID) =
-        button(name, id, Color.WHITE).apply {
+        button(name, id, surface).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(primaryText)
             typeface = font
@@ -169,6 +169,7 @@ internal class ControlViews(val context: Context) {
             text = itemText(name, context.getText(detail))
             compoundDrawablePadding = dp(if (compact) 10 else 14)
             setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, arrow, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(mint)
         }
     fun field(hint: Int, id: Int) = EditText(context).apply {
         this.id = id
@@ -183,7 +184,7 @@ internal class ControlViews(val context: Context) {
         setHintTextColor(muted)
         minHeight = dp(52)
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = shape(if (activity) Color.WHITE else surface).apply { setStroke(dp(1), stroke) }
+        background = shape(surface).apply { setStroke(dp(1), stroke) }
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
         isSaveEnabled = false
@@ -203,7 +204,7 @@ internal class ControlViews(val context: Context) {
     }
 
     fun page(maxWidth: Int = 540, body: LinearLayout.() -> Unit) = ScrollView(context).apply {
-        setBackgroundColor(ink)
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xff172957.toInt(), ink, ink))
         isFillViewport = true
         isFocusableInTouchMode = true
         setOnApplyWindowInsetsListener { view, insets ->
