@@ -60,6 +60,8 @@ internal class ModelSession(
     private val transport: ModelTransport = ModelTransport()
 ) {
     // Freefall Home explains automatic request routing on its Connect page.
+    @Volatile internal var backup: ModelSession? = null
+    internal var quotaReported = false
     @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
     @Volatile internal var fallbackModel: String? = null
@@ -84,7 +86,7 @@ internal class ModelSession(
     @Volatile var requests = 0
         private set
 
-    fun newRequest() = PlannerClient(config, transport, fallbackModel).also { requests++ }
+    fun newRequest() = PlannerClient(config, transport, fallbackModel, onQuota = { Quota.promote(this) }).also { requests++ }
 
     fun liveRequest(offer: String): okhttp3.Call {
         check(current === this && access != ScreenAccess.GOAL)
@@ -115,6 +117,7 @@ internal class ModelSession(
                 if (previous === value) return
                 field = value
                 if (previous != null) LiveCallService.revoke(previous)
+                previous?.backup = null
                 previous?.earlyPlanning = false
                 previous?.cancelRealtime()
                 previous?.transport?.close()
@@ -193,6 +196,7 @@ class ModelSettings : Activity() {
         ControlService.connected?.hide()
         preparePipWindow()
         val previous = ModelSession.current
+        if (intent.action == "dev.freedive.CHOOSE_PROVIDER") return providers()
         if (intent.action == LiveSettings.CHOOSE_PLANNER) {
             return configure(ModelProvider.OPENAI, previous?.takeIf { it.config.provider == ModelProvider.OPENAI })
         }

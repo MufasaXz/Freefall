@@ -46,7 +46,9 @@ internal class BluChat {
                 val online =
                     if (client != null && safe)
                         try {
-                            withContext(Dispatchers.IO) { client.reply(instruction) }
+                            withContext(Dispatchers.IO) {
+                                client.reply(instruction, newPrompt = prompt(question, emptyList()))
+                            }
                         } catch (e: Exception) {
                             ensureActive()
                             failure =
@@ -55,6 +57,7 @@ internal class BluChat {
                             null
                         }
                     else null
+                if (client?.switched == true) history.clear()
                 val response = online ?: basic ?: onDevice(instruction)
                 ensureActive()
                 if (active !== client) return@launch

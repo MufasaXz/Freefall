@@ -49,6 +49,19 @@ class Sky : Application() {
             .apply { if (Commands.isDefaultWake(wake)) putString("wake", "Freefall") }
             .apply()
         if (Build.VERSION.SDK_INT >= 31) {
+            dev.freedive.CloudVoice.quotaNotice = { note ->
+                mainExecutor.execute {
+                    if (unlocked) {
+                        android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_LONG)
+                            .show()
+                        if (!dev.freedive.BluControl.usingMicrophone) {
+                            if (session?.listening == true) session?.talk(note)
+                            else ui?.localNotice(note)
+                        }
+                        ui?.connectionChanged()
+                    }
+                }
+            }
             dev.freedive.BluControl.setEnglish(indianEnglish)
             dev.freedive.BluControl.localRequest = { raw, spoken ->
                 val text = Commands.request(raw)

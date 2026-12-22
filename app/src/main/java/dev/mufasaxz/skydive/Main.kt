@@ -39,6 +39,7 @@ class Main : ComponentActivity() {
     private lateinit var content: LinearLayout
     private var reveal = emptyList<View>()
     private var page = ""
+    private var aiFromSettings = false
     private var status: TextView? = null
     private var art: BluIntro? = null
     private var connectShortcut: TextView? = null
@@ -763,6 +764,7 @@ class Main : ComponentActivity() {
             isAppearanceLightStatusBars = !colors.dark
             isAppearanceLightNavigationBars = !colors.dark
         }
+        aiFromSettings = savedInstanceState?.getBoolean("aiFromSettings") == true
         selectedAI =
             if (savedInstanceState?.getBoolean("openAI") == true) CloudVoice.Provider.OPENAI
             else CloudVoice.Provider.GEMINI
@@ -836,7 +838,8 @@ class Main : ComponentActivity() {
                                 closeChat()
                             } else moveTaskToBack(true)
                         "welcome" -> moveTaskToBack(true)
-                        "ai" -> showPage(if (prefs.getBoolean("setup", false)) "home" else "access")
+                        "backup" -> showPage("ai")
+                        "ai" -> showPage(aiParent())
                         "setup" -> showPage("welcome")
                         "controls" -> showPage("access")
                         "access" ->
@@ -866,6 +869,7 @@ class Main : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("aiFromSettings", aiFromSettings)
         outState.putBoolean("openAI", selectedAI == CloudVoice.Provider.OPENAI)
         outState.putBoolean("nearbyTab", nearbyTab)
         outState.putBoolean("setupVoice", setupVoice)
@@ -1023,6 +1027,7 @@ class Main : ComponentActivity() {
             sketchNote = null
         }
         closeChat()
+        if (next == "ai" && page !in setOf("", "ai", "backup")) aiFromSettings = page == "models"
         val deviceUpdate = page == "devices" && next == "devices"
         if (page == "devices" && next != "devices") {
             sky.session?.mesh?.cancelPairing(notify = false)
@@ -1047,7 +1052,8 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !intro && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (next in setOf("devices", "ai")) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (next in setOf("devices", "ai", "backup"))
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
         connectShortcut = null
@@ -1104,7 +1110,8 @@ class Main : ComponentActivity() {
                     }
                 }
             }
-            "ai" -> aiSetup()
+            "ai",
+            "backup" -> aiSetup()
             "devices" -> devices()
             "help" -> help()
             "sketch" -> sketchPage()
@@ -2207,22 +2214,52 @@ class Main : ComponentActivity() {
 
     private var selectedAI = CloudVoice.Provider.GEMINI
 
+    private fun aiParent() =
+        when {
+            aiFromSettings -> "models"
+            prefs.getBoolean("setup", false) -> "home"
+            else -> "access"
+        }
+
+    internal fun localNotice(note: String) {
+        prepareSpeech()
+        oneShot?.say(note)
+    }
+
+    internal fun connectionChanged() {
+        if (page in setOf("ai", "models", "backup")) showPage(if (page == "backup") "ai" else page)
+        else refresh()
+    }
+
     private fun aiSetup() {
-        fun back() = showPage(if (prefs.getBoolean("setup", false)) "home" else "access")
+        val backup = page == "backup" && CloudVoice.connected
+        fun back() = showPage(if (backup) "ai" else aiParent())
         nav("Back") { back() }
         if (!aiAvailable) {
             text("Available on Android 12 and above.")
             return
         }
-        val provider = CloudVoice.provider ?: selectedAI
+        val provider = if (backup) selectedAI else CloudVoice.provider ?: selectedAI
         val name = provider.label
         val google = provider == CloudVoice.Provider.GEMINI
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
             "$company receives voice commands after a mic tap or wake phrase, plus guidance and replies for speech. Wake detection stays on your phone. API fees may apply."
-        if (CloudVoice.connected) {
+        if (CloudVoice.connected && !backup) {
             title("$name is connected")
             text("${BluControl.modelName}  ·  This session", 16, accent)
+            val spare = CloudVoice.backupProvider
+            if (spare == null) {
+                button("Add backup key") {
+                    selectedAI = provider
+                    showPage("backup")
+                }
+            } else {
+                button("Backup · ${spare.label}   /   Remove") {
+                    CloudVoice.removeBackup()
+                    showPage("ai")
+                }
+            }
             tag("VOICE")
             text(disclosure)
             button(
@@ -2258,8 +2295,13 @@ class Main : ComponentActivity() {
             }
             return
         }
-        title("Connect AI")
-        text("Choose a provider for chat and tasks.", 16)
+        title(if (backup) "Add backup key" else "Connect AI")
+        text(
+            if (backup)
+                "When quota runs out, Blu switches once and retries the request with this key. Screen access resets."
+            else "Choose a provider for chat and tasks.",
+            16,
+        )
         val providers = LinearLayout(this).apply { isBaselineAligned = false }
         CloudVoice.Provider.entries.forEach { choice ->
             val chosen = choice == provider
@@ -2272,7 +2314,7 @@ class Main : ComponentActivity() {
                     setOnClickListener {
                         if (!chosen) {
                             selectedAI = choice
-                            showPage("ai")
+                            showPage(page)
                         }
                     }
                 },
@@ -2321,7 +2363,7 @@ class Main : ComponentActivity() {
         text(disclosure, 14, gap = 0)
         space()
         text(
-            "$company receives your request, up to four recent chat turns and photos you send. Your key stays in memory for this session.",
+            "$company receives requests and photos you send. Chat can include four turns from this connection. Keys stay in memory for this session.",
             14,
         )
         val notice =
@@ -2349,13 +2391,13 @@ class Main : ComponentActivity() {
                             verification !== client ||
                                 !sky.unlocked ||
                                 sky.ui !== this ||
-                                page != "ai"
+                                page !in setOf("ai", "backup")
                         )
                             return@runOnUiThread
                         verification = null
                         result
-                            .onSuccess { model ->
-                                client.connect(key, model, useVoice)
+                            .mapCatching { model -> client.connect(key, model, useVoice, backup) }
+                            .onSuccess {
                                 sky.show("")
                                 back()
                             }
