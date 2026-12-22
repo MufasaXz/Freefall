@@ -75,7 +75,7 @@ class Sky : Application() {
             dev.mufasaxz.freefall.control.BluControl.setEnglish(indianEnglish)
             dev.mufasaxz.freefall.control.BluControl.privatePrompt = ConnectionRequest::sensitive
             dev.mufasaxz.freefall.control.BluControl.localRequest = { raw, spoken ->
-                val text = Commands.request(raw)
+                val text = Commands.request(ChatIntent.words(raw))
                 val drawing = DrawingRequest.parse(text)
                 // Home and floating Blu share the same pen and connected drawing model.
                 val localArt =
@@ -96,8 +96,9 @@ class Sky : Application() {
                         WebQuery.parse(raw) != null ||
                         recent.isRetry(raw) ||
                         screen != null &&
-                            (KeyboardRequest.only(Commands.clean(raw)) ||
-                                KeyboardRequest.text(raw) != null) ||
+                            (KeyboardRequest.only(Commands.clean(text)) ||
+                                KeyboardRequest.text(text) != null ||
+                                text.startsWith("type ", ignoreCase = true)) ||
                         MediaShare.parse(text) != null ||
                         MessageAddress.draft(text) != null ||
                         FollowUp.parse(text) != null ||

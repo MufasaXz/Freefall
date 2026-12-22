@@ -121,6 +121,23 @@ class VerifiedFieldTest {
     }
 
     @Test
+    fun enterWaitsForAnExactDraftAndTheOriginalEditor() {
+        page("")
+        update = false
+        sky.engine.run("type hello and press enter")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals(1, attempts)
+        assertTrue(sky.status, sky.status.contains("couldn’t verify"))
+
+        page("before")
+        sky.engine.run("type hello and press enter")
+        page("edited")
+        confirm()
+        assertEquals(1, attempts)
+        assertTrue(sky.status, sky.status.contains("changed"))
+    }
+
+    @Test
     fun neverTypesIntoPasswordVariations() {
         page("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
         sky.engine.run("type Hello world")

@@ -265,12 +265,22 @@ class ConversationFlowTest {
             }
             seal.invoke(box, true)
             shadowOf(screen).setRootInActiveWindow(box)
-            sky.engine.run("type hello Blu and press enter")
+            val floating = requireNotNull(dev.mufasaxz.freefall.control.BluControl.localRequest)
+            assertTrue(
+                floating("Hey Blu, please type on the keyboard hello Blu and press Enter.", true)
+            )
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
             assertEquals(sky.status, "hello Blu", box.text.toString())
             assertEquals(sky.status, 1, submitted)
             sky.engine.run("press enter")
             assertEquals(2, submitted)
+            assertTrue(floating("Hey Blu, hit the return key on the keyboard", true))
+            assertEquals(3, submitted)
+            assertEquals(
+                "Pixel 10",
+                KeyboardRequest.text("type \"Pixel 10\", then hit Enter on the keyboard"),
+            )
+            assertNull(KeyboardRequest.text("type hello, don't ever press Enter"))
             assertNull(KeyboardRequest.text("type hello and do not press enter"))
         } finally {
             host.destroy()
