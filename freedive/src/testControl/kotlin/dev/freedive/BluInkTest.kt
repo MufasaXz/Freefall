@@ -132,7 +132,7 @@ class BluInkTest {
             session.fallbackModel = "gemini-3.1-flash-lite"
             val result = BluInk().draw("a line")
             val models = bodies.map { it.getString("model") }
-            if (status == 404) {
+            if (status == 404 || status == 503) {
                 assertEquals(1, result?.size)
                 assertEquals(listOf(CloudVoice.HYDROGEN, session.fallbackModel), models)
             } else {
