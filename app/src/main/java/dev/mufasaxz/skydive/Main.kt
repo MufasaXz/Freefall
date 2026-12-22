@@ -2929,7 +2929,7 @@ class Main : ComponentActivity() {
             behavior.setting(
                 R.drawable.shield,
                 "Review routine actions",
-                "Always review sensitive actions.",
+                "Off allows short, explicit sends to exact matches. Sensitive actions still pause.",
                 "review",
             )
             return

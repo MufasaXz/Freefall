@@ -27,11 +27,15 @@ class ConversationFlowTest {
         searchFirst: Boolean = false,
         telegramWidgets: Boolean = false,
         existing: String = "",
+        review: Boolean = true,
+        spoken: String? = null,
+        expectDirect: Boolean = false,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
         val sky = screen.application as Sky
         sky.screen = screen
+        sky.prefs.edit().putBoolean("review", review).apply()
         val clock = shadowOf(Looper.getMainLooper())
         var opened = 0
         var sent = 0
@@ -149,7 +153,7 @@ class ConversationFlowTest {
                         thread()
                     },
                 )
-            sky.engine.run(request)
+            sky.engine.run(request, voiceFirst = spoken)
             clock.idleFor(Duration.ofSeconds(8))
             if (near) {
                 assertTrue(sky.status, screen.reviewing)
@@ -168,9 +172,15 @@ class ConversationFlowTest {
             }
             assertEquals(
                 sky.status,
-                if (readOnly) "" else if (searchFirst) "hey" else "hello",
+                if (readOnly) ""
+                else if (searchFirst) "hey" else if (spoken != null) "Hello" else "hello",
                 draft,
             )
+            if (expectDirect) {
+                assertEquals(sky.status, 1, sent)
+                assertFalse(screen.reviewing)
+                return
+            }
             assertEquals(0, sent)
             if (readOnly) assertTrue(sky.status, sky.status.contains("read-only"))
             else assertEquals(sky.status, !near, screen.reviewing)
@@ -189,6 +199,32 @@ class ConversationFlowTest {
     @Test
     fun matchingWhatsAppTitleIsCheckedBeforeDrafting() =
         conversation(Apps.WA, "open whatsapp app and write hello to bhai", "Bhaiya", true)
+
+    @Test
+    fun clearNamedSendCanFinishHandsFree() {
+        val request = "open telegram and send hello message in Repo channel"
+        conversation(
+            Apps.TG,
+            request,
+            "Repo",
+            false,
+            review = false,
+            spoken = request,
+            expectDirect = true,
+        )
+    }
+
+    @Test
+    fun conflictingWordsStillRequireReview() {
+        conversation(
+            Apps.TG,
+            "open telegram and send hello message in Repo channel",
+            "Repo",
+            false,
+            review = false,
+            spoken = "open telegram and send goodbye message in Repo channel",
+        )
+    }
 
     @Test
     fun telegramEntersChannelThenReviewsMessage() =

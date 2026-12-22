@@ -885,9 +885,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return Request.Chat(pkg, title, dictation.body, dictation.send)
     }
 
-    suspend fun finishMessage(chat: Request.Chat, window: Int, app: String): String {
+    suspend fun finishMessage(
+        chat: Request.Chat,
+        window: Int,
+        app: String,
+        routine: Boolean = false,
+    ): String {
         waitFor("Check the current conversation and draft.") { it.sendButton(chat, window) ?: -1 }
-        review("Send in $app to ${chat.recipient}?", chat.body)
+        if (reviews || !routine) review("Send in $app to ${chat.recipient}?", chat.body)
         // The send button may appear a few frames after ACTION_SET_TEXT.
         val (p, i) =
             waitFor(
