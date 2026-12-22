@@ -1566,13 +1566,9 @@ class Engine(private val sky: Sky) {
                 sky.ui?.moveTaskToBack(true)
             } else status("Finish the current task, then try again.")
         }
-        if (
-            CloudVoice.connected &&
-                !sky.reviews &&
-                !Goal.blocked(question) &&
-                !Dictation.requiresReview(question, false, null)
-        )
-            return submit()
+        // Connect AI is the session-wide choice of model. Keep action reviews at
+        // the actual destination, rather than asking to select that model again.
+        if (CloudVoice.connected && !Goal.blocked(question)) return submit()
         guard(
             "Ask $name?",
             "$question\n\nYour chosen model will receive this request. $note",

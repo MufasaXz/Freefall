@@ -45,7 +45,6 @@ class BluInk {
                 emptyList(),
                 standalone = true,
                 artOnly = true,
-                alternateArtModel = model.fallbackModel,
             )
         val rows = mutableListOf<InkStroke>()
         val strokes = mutableListOf<Stroke>()

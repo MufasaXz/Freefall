@@ -144,6 +144,17 @@ class BluInkTest {
     }
 
     @Test
+    fun plannerUsesTheSameConnectedFallbackWhenThePrimaryIsUnavailable() {
+        connect(ModelProvider.GEMINI, events("""{"answer":"Blue."}"""), firstStatus = 404)
+        val session = requireNotNull(ModelSession.current)
+        session.fallbackModel = "gemini-3.8-flash"
+        val turn = AgentTurn("What color is the sky", null, emptyList(), emptyList(), standalone = true)
+        val result = session.newRequest().next(turn)
+        assertEquals("Blue.", (result.action as? AgentAction.Answer)?.text)
+        assertEquals(listOf(CloudVoice.HYDROGEN, session.fallbackModel), bodies.map { it.getString("model") })
+    }
+
+    @Test
     fun cancellationOrDisconnectionDropsTheRestOfTheStream() {
         val reply = events("""{"draw":[[4,2,8,8,90,90]""", ",[3,5,10,50,20,30]]}")
         for (disconnect in listOf(false, true)) {
