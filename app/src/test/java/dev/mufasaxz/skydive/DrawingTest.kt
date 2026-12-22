@@ -98,6 +98,43 @@ class DrawingTest {
     }
 
     @Test
+    fun aSceneIsNotMistakenForAnAppAndTheKittenWorksOnBothSurfaces() {
+        val request = DrawingRequest.parse("draw a kitten on a windowsill") { false }
+        assertEquals("kitten on a windowsill", request?.idea)
+        assertNull(request?.destination)
+        assertEquals(
+            "Telegram",
+            DrawingRequest.parse("draw a sleepy kitten on Telegram") { it == "Telegram" }
+                ?.destination,
+        )
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = host.get()
+        val sky = ui.application as Sky
+        sky.prefs.edit().putBoolean("setup", true).apply()
+        host.newIntent(android.content.Intent().putExtra("page", "home"))
+        ui.submitVoice("draw a sleeping kitten with a pink heart")
+        val page = views(ui.window.decorView).filterIsInstance<DotSketch>().single()
+        assertTrue(page.contentDescription.contains("strokes"))
+        assertNotNull(page.export())
+        ui.onBackPressedDispatcher.onBackPressed()
+        sky.engine.run("draw a kitten on the screen")
+        assertTrue(sky.drawing.visible)
+        assertTrue(views(ui.window.decorView).any { it is Edge })
+        sky.engine.run("clear")
+        assertFalse(sky.drawing.visible)
+        val rows = SketchExamples.kitten()
+        ui.sketch("kitten", strokes = rows.take(2), streaming = true)
+        fun save() =
+            views(ui.window.decorView).filterIsInstance<android.widget.TextView>().single {
+                it.text == "Save PNG"
+            }
+        assertFalse(save().isEnabled)
+        ui.updateSketch(rows, true)
+        assertTrue(save().isEnabled)
+        host.pause().stop().destroy()
+    }
+
+    @Test
     fun externalDrawingSurvivesActivityPauseAndStopsOnClear() {
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         val host = Robolectric.buildActivity(Main::class.java).setup()

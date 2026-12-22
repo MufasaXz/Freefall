@@ -25,7 +25,14 @@ internal data class DrawingRequest(
         private val negation =
             Regex("""(?i)\b(?:never|do not|don['’]?t|cancel|stop|instead of)\b""")
 
-        fun parse(raw: String): DrawingRequest? {
+        private val cat =
+            Regex(
+                """(?i)^(?:(?:sleeping|sleepy|napping|curled up|cute|tiny|little) )*(?:kitten|kitty|cat)(?: (?:with|and) (?:a )?(?:pink |red |little )?heart)?$"""
+            )
+
+        fun kitten(idea: String) = cat.matches(idea) && idea != "cat"
+
+        fun parse(raw: String, installedApp: ((String) -> Boolean)? = null): DrawingRequest? {
             var value = raw.trim().trimEnd('.', '?', '!', ',').replace(polite, "")
             if (value.isEmpty() || value.length > 180 || negation.containsMatchIn(value))
                 return null
@@ -55,6 +62,9 @@ internal data class DrawingRequest(
                         .matchEntire(value)
                 if (
                     target != null &&
+                        (installedApp == null ||
+                            value.endsWith(" app", true) ||
+                            installedApp(target.groupValues[2])) &&
                         !Regex("""(?i)\b(?:then|send|delete|and|tap)\b""")
                             .containsMatchIn(target.groupValues[2])
                 ) {
