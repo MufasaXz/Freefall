@@ -413,6 +413,10 @@ class Engine(private val sky: Sky) {
                     return sendToPhone(it, mesh)
                 }
             }
+            NamedDownload.parse(input)?.let {
+                cancel()
+                return media(it.share)
+            }
             MediaShare.parse(text)?.let { request ->
                 cancel()
                 return media(request)
@@ -1976,6 +1980,20 @@ class Engine(private val sky: Sky) {
     }
 
     private fun open(name: String) {
+        if (
+            Apps.key(name) in
+                setOf(
+                    "downloads",
+                    "download",
+                    "downloadsfolder",
+                    "filesandgotodownloads",
+                    "filesandopendownloads",
+                )
+        )
+            return launch(
+                Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
+                "Opening Downloads.",
+            )
         if (name.equals("video camera", true) || name.equals("camera in video mode", true))
             return launch(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA), "Opening video camera.")
         if (name.equals("camera", true))
@@ -2317,6 +2335,7 @@ class Engine(private val sky: Sky) {
         val destination: FollowUp,
         val links: Map<String, Mesh.Link>,
         val address: String?,
+        val filename: String? = null,
     ) {
         val id = java.util.UUID.randomUUID().toString()
         var owner: String? = null
@@ -2389,7 +2408,32 @@ class Engine(private val sky: Sky) {
             return status("Name one recipient.")
         fun prepare(number: String?) {
             if (!sky.unlocked) return
-            val file = PendingFile(request.type, destination, links, number)
+            val file = PendingFile(request.type, destination, links, number, request.filename)
+            request.filename?.let { wanted ->
+                pendingFile = file
+                sky.show("Looking for $wanted in Downloads…")
+                sequence =
+                    scope.launch {
+                        val found =
+                            withContext(Dispatchers.IO) {
+                                NamedDownload.find(sky.contentResolver, wanted)
+                            }
+                        if (
+                            pendingFile !== file ||
+                                !sky.unlocked ||
+                                sky.guide ||
+                                targets(destination) != links
+                        )
+                            return@launch
+                        if (found != null) picked(file.id, found)
+                        else {
+                            sky.picker =
+                                Sky.Picker(null, "*/*", null, shareId = file.id, download = wanted)
+                            sky.ui?.checkPicker() ?: sky.bringUp()
+                        }
+                    }
+                return
+            }
             if (request.visible && request.type == "image/*" && sky.ui != null) {
                 sky.ui?.keepSketch()
                 val selected = sky.ui?.selectedImage
@@ -2514,8 +2558,27 @@ class Engine(private val sky: Sky) {
 
     internal fun picked(id: String, uri: android.net.Uri?) {
         val file = pendingFile?.takeIf { it.id == id } ?: return status("File request expired.")
-        pendingFile = null
-        if (uri != null && sky.unlocked) deliver(file, uri)
+        if (uri == null || !sky.unlocked) {
+            pendingFile = null
+            return
+        }
+        val wanted = file.filename
+        if (wanted == null) {
+            pendingFile = null
+            return deliver(file, uri)
+        }
+        sequence =
+            scope.launch {
+                val matched =
+                    withContext(Dispatchers.IO) {
+                        NamedDownload.matches(sky.contentResolver, wanted, uri)
+                    }
+                if (pendingFile !== file) return@launch
+                pendingFile = null
+                if (!matched) return@launch status("That file doesn’t match $wanted. Nothing sent.")
+                if (sky.unlocked && !sky.guide && targets(file.destination) == file.links)
+                    deliver(file, uri)
+            }
     }
 
     private fun deliver(file: PendingFile, uri: android.net.Uri) {

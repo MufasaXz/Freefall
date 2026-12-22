@@ -4,7 +4,12 @@ import android.content.Intent
 import android.net.Uri
 
 /** Resolve the user's explicit destination independently of the item and of any model output. */
-internal data class MediaShare(val type: String, val destination: FollowUp, val visible: Boolean) {
+internal data class MediaShare(
+    val type: String,
+    val destination: FollowUp,
+    val visible: Boolean,
+    val filename: String? = null,
+) {
     companion object {
         private const val kind =
             """(?:photo|pic|picture|image|img|video|clip|movie|file|document|pdf|audio|recording|song)"""

@@ -660,7 +660,12 @@ class Main : ComponentActivity() {
         fileLease = target?.let { sky.session?.mesh?.peers?.get(it)?.lease }
         shareId = pending.shareId
         picking = true
-        runCatching { files.launch(arrayOf(type)) }
+        runCatching {
+            if (pending.download != null) {
+                Toast.makeText(this, "Choose ${pending.download} in Downloads", Toast.LENGTH_LONG).show()
+                downloadsPicker.launch(NamedDownload.picker())
+            } else files.launch(arrayOf(type))
+        }
             .onFailure {
                 picking = false
                 sky.show("No file picker available.")
@@ -820,6 +825,14 @@ class Main : ComponentActivity() {
         popup.show()
         popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
     }
+
+    private val downloadsPicker =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            picking = false
+            val id = shareId ?: return@registerForActivityResult
+            shareId = null
+            sky.engine.picked(id, result.data?.data?.takeIf { result.resultCode == RESULT_OK })
+        }
 
     private val files =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
