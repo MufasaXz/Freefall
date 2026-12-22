@@ -224,6 +224,9 @@ class Engine(private val sky: Sky) {
         if (!fromPeer) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (sky.ui?.handleAttachment(text) == true) return
+            (WhatsAppCall.parse(input) ?: WhatsAppCall.parse(text))?.let {
+                return whatsappCall(it, voiceFirst)
+            }
             Instagram.parse(text)?.let {
                 return instagram(it)
             }
@@ -1076,6 +1079,33 @@ class Engine(private val sky: Sky) {
         sky.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
+    }
+
+    private fun whatsappCall(request: WhatsAppCall, spoken: String?) {
+        if (request.end) {
+            val pkg = root?.packageName?.toString()
+            if (pkg !in setOf(Apps.WA, Apps.BUSINESS))
+                return status("Open the WhatsApp call, then say “Hang up”.")
+            return navigate(requireNotNull(pkg), "WhatsApp") { status(call(request)) }
+        }
+        val prior =
+            lastConversation?.takeIf {
+                it.pkg in setOf(Apps.WA, Apps.BUSINESS) &&
+                    root?.packageName?.toString() == it.pkg &&
+                    root?.windowId == it.window &&
+                    android.os.SystemClock.elapsedRealtime() - it.at in 0..90000
+            }
+        if (request.name.isBlank() && prior == null) return status("Who should I call on WhatsApp?")
+        val target = if (request.name.isBlank()) request.copy(name = prior!!.title) else request
+        val pkg = if (request.name.isBlank()) prior!!.pkg else Apps.WA
+        val uncertain = spoken != null && WhatsAppCall.parse(ChatIntent.words(spoken)) != request
+        navigate(pkg, "WhatsApp") {
+            val (window, title) =
+                chat(Request.Chat(pkg, target.name), current = request.name.isBlank())
+            if (!title.equals(target.name, true))
+                return@navigate status("Check the name and say the full contact to call.")
+            status(call(target, window, uncertain))
+        }
     }
 
     private fun instagram(profile: Instagram) {
