@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- All FreeDive components are disabled by resource on Android 10 and 11. -->
-    <uses-sdk tools:overrideLibrary="dev.freedive"/>
+    <!-- All Blu Control components are disabled by resource on Android 10 and 11. -->
+    <uses-sdk tools:overrideLibrary="dev.mufasaxz.freefall.control"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>

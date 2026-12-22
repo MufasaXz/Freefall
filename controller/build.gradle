@@ -1,0 +1,35 @@
+plugins { id 'com.android.library' }
+
+android {
+    namespace 'dev.mufasaxz.freefall.control'
+    compileSdk 36
+    defaultConfig {
+        minSdk 31
+        buildConfigField 'String', 'APPLICATION_ID', '"dev.mufasaxz.skydive"'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig = true }
+    flavorDimensions += 'interaction'
+    productFlavors {
+        control { dimension 'interaction' }
+    }
+    sourceSets {
+        control {
+            kotlin.srcDir 'src/assistant/kotlin'
+            res.srcDir 'src/assistant/res'
+        }
+        testControl.kotlin.srcDir 'src/testAssistant/kotlin'
+    }
+    testOptions { unitTests.includeAndroidResources = true }
+}
+dependencies {
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'com.google.mlkit:genai-prompt:1.0.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    implementation 'io.github.webrtc-sdk:android:150.7871.10'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}

@@ -1,6 +1,6 @@
 # Freefall for Android
 
-Freefall 1.0 (build 13) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
+Freefall 1.0 (build 14) is a voice and screen assistant for one to three Android phones. It updates earlier installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
@@ -53,7 +53,7 @@ Select **+** and ask “What plant is this?” or “Remove the background”. A
 
 <p align="center"><img src="gemini.png" width="225" alt="Google AI Studio key and microphone preference"> <img src="openai.png" width="225" alt="OpenAI session key and optional voice"> <img src="listening.png" width="225" alt="Listening wave on Home"></p>
 
-Home integrates [Freedive](../freedive/README.md). Open **Settings → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **Settings → AI & models → More providers** includes OpenRouter, Anthropic, DeepSeek, ChatGPT sign-in and compatible servers. These models can handle individual chat questions and drawing prompts. Speech, photo and web features depend on the provider. **Models & access** includes optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
+Home includes [Blu Control](../controller/README.md). Open **Settings → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **Settings → AI & models → More providers** includes OpenRouter, Anthropic, DeepSeek, ChatGPT sign-in and compatible servers. These models can handle individual chat questions and drawing prompts. Speech, photo and web features depend on the provider. **Models & access** includes optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
 
 Freefall requests Gemini Nano when Android reports a download is available. Google determines device eligibility. Check **Settings → AI & models → Gemini Nano** to retry. For public questions, “Ask online” sends a text query to English Wikipedia and “Ask Google” opens Google AI Mode in a browser, subject to availability.
 
@@ -82,7 +82,7 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Highlight Search” | Shows a target in the current app. Try “Guide mode” for instructions. |
 | “Open YouTube and search for piano lessons” | Opens YouTube or the browser. An explicit channel handle can open a channel directly. |
 
-**Settings → Phone tools → Review routine actions** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn Review on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
+**Settings → Phone tools → Preview before acting** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn Review on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
 
 CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x”, “Open the picture” after capture or “Record a video for ten seconds”. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
 
@@ -159,7 +159,7 @@ With exactly one peer connected, use “my other phone” in a request. When two
 
 To move a short note, keep Freefall open on the source phone and say “Copy text from Phone 2 and paste it into Chrome on Phone 1” on the destination. The source chooses and reviews the text. The request expires after 90 seconds. The destination reviews the text and the empty field before pasting. The form stays unsubmitted. Passwords, one-time codes and authentication prompts belong on the original phone.
 
-Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. Turning off **Review routine actions** on the receiving phone lets it start supported commands directly. The owner can set a link to review each request. Transfers, video and some private actions can still require approval. Check the result in the destination app.
+Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. Turning off **Preview before acting** on the receiving phone lets it start supported commands directly. The owner can set a link to review each request. Transfers, video and some private actions can still require approval. Check the result in the destination app.
 
 Try “Click a picture on Phone 2”, then “Send that picture back”. Blu remembers that capture for up to five minutes on the same unlocked link. “Open Gallery on Phone 2 and send the latest three photos back” uses the newest photos Android lets Freefall read. The limit is ten. If you allow selected photos only, Blu stays within that selection.
 
@@ -197,10 +197,10 @@ Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash 
 
 ```sh
 ./scripts/model.sh
-./gradlew :app:testDebugUnitTest :freedive:testControlDebugUnitTest :muse:testDebugUnitTest :muse:lintDebug :app:lintDebug :freedive:lintControlDebug :app:assembleDebug
+./gradlew :app:testDebugUnitTest :controller:testControlDebugUnitTest :muse:testDebugUnitTest :muse:lintDebug :app:lintDebug :controller:lintControlDebug :app:assembleDebug
 ```
 
-For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. The key alias is skydive. Run `./gradlew :app:assembleRelease`. Keep signing files outside Git.
+For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. Use FREEFALL_KEY_ALIAS to select the signing key if the alias differs from freefall. Run `./gradlew :app:assembleRelease`. Keep signing files outside Git.
 
 ### Verification
 
@@ -210,8 +210,4 @@ Set `SKY_RENDER_DIR` to an existing directory to export PNG screenshots from `Bl
 
 Earlier desktop replays used synthetic speech with both English profiles. Of 24 Freefall and Blu command runs, 23 yielded a usable request. The India profile missed the wake cue for a selfie request. Both profiles ignored all three unrelated clips. These samples do not establish real-world accuracy. Test a live microphone, camera hardware, signed-in apps, provider access and paired devices before relying on a specific workflow.
 
-The controller builds on [Freedive](../freedive/README.md). [Freedive’s beta](https://github.com/LarryWg/freedive/tree/ea63e3d014383e37894c43fbda9b9b1d4efbc623) informed list ordering and verification. Freefall adapts Freedive’s validated stroke format and streaming parser for Sketchbook and overlays. See the [MIT license](../freedive/LICENSE). [Droid’s task pages](https://github.com/AlexanderDetkov/droid/blob/38bc2769c256e64c738b68fa899b092338e04504/docs/how-it-works.md) inspired the native price card. [SkyPhone](https://github.com/qybaihe/skyphone/tree/61993f4bf1bc6bc2f003dc6e464571f59941f582) informed window coordinate mapping and app resolution. These features run through Android’s public APIs and do not require root or wireless debugging.
-
-[MuseDive for Android](../muse/README.md) supplies the Apache 2.0 Muse pairing and voice-note implementation. [Silero VAD](https://github.com/snakers4/silero-vad) detects speech during mic taps under its [MIT license](../app/src/main/assets/licenses/silero-vad.txt). The provider picker uses [LobeHub icons](../app/src/main/assets/licenses/lobehub.txt) and service marks from Muse and AgentRouter. [Mobilerun Portal](https://github.com/droidrun/mobilerun-portal/tree/be03a6744bcf61be8f8e818081832c86a383b0a0) and [Skydive for iOS](https://github.com/JuanQuenga/skydive-ios/tree/10456012c84261a648005dc594c07bde4c5a5370) informed screen navigation and task feedback. The shipped client runs on Android.
-
-Other interaction references include [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/). See [library integration and licensing](../freedive/README.md) for the upstream Freedive attribution.
+The app ships the controller’s MIT license, Muse pairing notices and font and library licenses in its assets.
