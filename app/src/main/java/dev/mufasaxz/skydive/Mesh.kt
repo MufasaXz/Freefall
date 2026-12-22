@@ -625,6 +625,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                             override fun onEndpointLost(id: String) {
                                 // Disappearing from the scan list is expected during a connection.
                                 if (!current(version)) return
+                                if (id == requested) return
                                 if (endpoints.remove(id) != null && !connecting)
                                     update(
                                         if (endpoints.isEmpty()) "Scanning for nearby phones…"
@@ -649,17 +650,20 @@ class Mesh(private val session: Session, private val sky: Sky) {
         if (mode != Mode.DISCOVERING || connecting || !sky.unlocked) return
         val version = attempt
         requested = id
-        update("Connecting to $name…")
         val chosen = introduction(pairName(sky.name, listOf(name)))
         val listener = connections(version, chosen)
         lifecycle = listener
-        timeout(version, 35000, "No response. Make both phones visible and try again.")
+        timeout(version, 16000, "No response. Make both phones visible and scan again.")
         runCatching {
-                nearby().stopDiscovery()
-                nearby().requestConnection(chosen, id, listener).addOnFailureListener {
-                    if (current(version))
+                // Start the handshake while the discovered endpoint is still live. Rebuilding
+                // the device list or shutting down discovery first can delay the radio request.
+                val api = nearby()
+                api.requestConnection(chosen, id, listener).addOnFailureListener {
+                    if (current(version) && pending.isEmpty())
                         cancelPairing("Couldn’t reach $name. Move closer and scan again.")
                 }
+                api.stopDiscovery()
+                if (current(version) && pending.isEmpty()) update("Connecting to $name…")
             }
             .onFailure { failNearby(version) }
     }
@@ -686,6 +690,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     return
                 }
                 pending[id] = info.endpointName
+                if (hosting) runCatching { nearby().stopAdvertising() }
                 timeout(version, 45000, "Pairing timed out. Try again with both phones unlocked.")
                 ui.confirmPhone(
                     null,
