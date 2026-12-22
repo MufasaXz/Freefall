@@ -7,7 +7,12 @@ import org.json.*
 data class WebFindings(val lines: List<Line>, val suggestions: List<String>) {
     data class Source(val url: String, val host: String)
 
-    data class Line(val text: String, val sources: List<Source>)
+    data class Line(
+        val text: String,
+        val sources: List<Source>,
+        // Gemini marks the claim itself. OpenAI marks a trailing link on the same line.
+        val claims: Map<Source, List<String>>? = null,
+    )
 
     companion object {
         fun source(url: String): Source? {
@@ -47,7 +52,7 @@ data class WebFindings(val lines: List<Line>, val suggestions: List<String>) {
                     val text = part.optString("text")
                     if (text.length !in 1..12000) continue
                     val annotations = part.optJSONArray("annotations") ?: continue
-                    val cited = mutableMapOf<Int, MutableSet<Source>>()
+                    val cited = mutableMapOf<Int, MutableMap<Source, MutableList<String>>>()
                     for (n in 0 until minOf(annotations.length(), 80)) {
                         val item = annotations.optJSONObject(n) ?: continue
                         if (item.optString("type") != "url_citation") continue
@@ -57,12 +62,19 @@ data class WebFindings(val lines: List<Line>, val suggestions: List<String>) {
                         val link = source(item.optString("url")) ?: continue
                         // Google annotates the claim. Responses often annotates a trailing
                         // citation.
-                        val row = text.take(start).count { it == '\n' }
-                        if ('\n' in text.substring(start, end).trim()) continue
-                        cited.getOrPut(row) { linkedSetOf() }.add(link)
+                        val claim = text.substring(start, end)
+                        if (claim.isBlank() || '\n' in claim.trim() || '\r' in claim.trim())
+                            continue
+                        val first = start + claim.indexOfFirst { !it.isWhitespace() }
+                        val row = text.take(first).lines().lastIndex
+                        cited
+                            .getOrPut(row) { linkedMapOf() }
+                            .getOrPut(link) { mutableListOf() }
+                            .add(claim.trim())
                     }
                     for ((row, words) in text.lines().withIndex()) {
-                        val links = cited[row]?.take(6) ?: continue
+                        val claims = cited[row] ?: continue
+                        val links = claims.keys.take(6)
                         val clean =
                             words
                                 .replace(Regex("""\[[^]\n]*]\(https?://[^)\n]+\)"""), "")
@@ -70,7 +82,8 @@ data class WebFindings(val lines: List<Line>, val suggestions: List<String>) {
                                 .replace("**", "")
                                 .replace("()", "")
                                 .trim(' ', '-', '*', '•', '#')
-                        if (clean.length in 3..600) lines.add(Line(clean, links))
+                        if (clean.length in 3..600)
+                            lines.add(Line(clean, links, if (google) claims else null))
                     }
                 }
             }

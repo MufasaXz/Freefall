@@ -10,12 +10,16 @@ internal enum class Shop(val title: String, val pkg: String) {
     MYNTRA("Myntra", "com.myntra.android"),
     MEESHO("Meesho", "com.meesho.supply");
 
-    fun search(query: String): Intent {
+    fun search(query: String, country: String = "IN"): Intent {
         val encoded = Uri.encode(query.trim())
         val url =
             when (this) {
-                GOOGLE -> "https://www.google.com/search?tbm=shop&q=$encoded"
-                AMAZON -> "https://www.amazon.in/s?k=$encoded"
+                GOOGLE -> Market(country).google(query.trim(), true)
+                AMAZON ->
+                    Market(country)
+                        .stores
+                        .firstOrNull { it.domain.startsWith("amazon.") }
+                        ?.url(query) ?: "https://www.amazon.com/s?k=$encoded"
                 FLIPKART -> "https://www.flipkart.com/search?q=$encoded"
                 MYNTRA -> "https://www.myntra.com/" + Uri.encode(query.trim().replace(" ", "-"))
                 MEESHO -> "https://www.meesho.com/search?q=$encoded"
@@ -171,6 +175,9 @@ internal object Offers {
         Regex(
             """(?i)\b(?:sponsored|ad|emi|monthly|shipping|cashback|coupon|delivery|fee|save|mrp|out of stock|sold out|starting at|from|unavailable|subtotal|discount|exchange|per month)\b"""
         )
+
+    internal fun isListing(raw: String) = raw.length in 5..360 && !skip.containsMatchIn(raw)
+
     private val words = Regex("""[\p{L}\p{N}]+""")
 
     private fun terms(value: String) =
@@ -187,7 +194,7 @@ internal object Offers {
             .groupBy { page.controls[it].row ?: it }
             .mapNotNull { (_, ids) ->
                 val raw = ids.map { page.controls[it].label.trim() }.distinct().joinToString(" ")
-                if (raw.length !in 5..360 || skip.containsMatchIn(raw)) return@mapNotNull null
+                if (!isListing(raw)) return@mapNotNull null
                 val match = price.findAll(raw).singleOrNull() ?: return@mapNotNull null
                 val title = raw.removeRange(match.range).trim(' ', '.', ',', '|', '-')
                 if (title.count(Char::isLetter) < 3 || !terms(title).containsAll(required))

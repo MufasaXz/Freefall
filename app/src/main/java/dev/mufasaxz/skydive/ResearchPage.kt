@@ -94,6 +94,7 @@ class ResearchPage : PanelActivity() {
     private fun search() {
         if (!connected) return retry("Reconnect AI in Settings.")
         loaded = true
+        clearWidgets()
         results.removeAllViews()
         val cloud = CloudVoice()
         service = cloud
@@ -130,11 +131,12 @@ class ResearchPage : PanelActivity() {
 
     internal fun showResults(data: WebFindings) {
         results.removeAllViews()
-        val listings = if (request.advice) emptyList() else market.prices(data)
+        val listings = if (request.advice) emptyList() else market.prices(data, request.query)
         val cards =
             if (listings.isNotEmpty()) {
                 status.text =
-                    "${listings.size} cited • Lowest first. Check the variant and final price."
+                    if (listings.size == 1) "One matching listing. Check the final price."
+                    else "${listings.size} stores · Lowest first. Check the variant."
                 listings.map { entry ->
                     WebFindings.Line(
                         "${entry.store.name}   ·   ${entry.offer.display}\n${entry.offer.title}",
@@ -157,8 +159,7 @@ class ResearchPage : PanelActivity() {
                     }
                 data.lines.filter { line ->
                     request.advice ||
-                        !Regex("""[₹£€$]|\b(?:rs|inr|usd)\b""", RegexOption.IGNORE_CASE)
-                            .containsMatchIn(line.text)
+                        !Market.includesPrice(line.text) && line.text.none(Char::isDigit)
                 }
             }
         if (cards.isEmpty()) retry("No matching sources. Try a direct search.")
@@ -240,12 +241,17 @@ class ResearchPage : PanelActivity() {
         super.onStop()
     }
 
-    override fun onDestroy() {
-        service?.cancel()
+    private fun clearWidgets() {
         widgets.forEach {
             (it.parent as? ViewGroup)?.removeView(it)
             it.destroy()
         }
+        widgets.clear()
+    }
+
+    override fun onDestroy() {
+        service?.cancel()
+        clearWidgets()
         super.onDestroy()
     }
 }
