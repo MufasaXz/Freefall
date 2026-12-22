@@ -326,6 +326,7 @@ class BluRenderTest {
         canvas.scale(.75f, .75f)
         fun frames(count: Int) {
             repeat(count) {
+                ShadowSystemClock.advanceBy(Duration.ofNanos(1_000_000_000L / 60))
                 root.draw(canvas)
                 File(directory, "%04d.png".format(java.util.Locale.ROOT, index++))
                     .outputStream()
@@ -337,6 +338,21 @@ class BluRenderTest {
             art.performClick()
             frames((move.seconds * 60f).toInt() + 14)
         }
+        val input = all(root).filterIsInstance<android.widget.EditText>().single()
+        input.setText("Draw a sleeping kitten")
+        frames(58)
+        all(root).first { it.contentDescription == "Send request" }.performClick()
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 720, 1536)
+        all(root).forEach {
+            it.animate().cancel()
+            it.alpha = 1f
+            it.translationY = 0f
+        }
+        frames(573)
         host.pause().stop().destroy()
     }
 
@@ -493,6 +509,7 @@ class BluRenderTest {
                 it.alpha = 1f
                 it.translationY = 0f
             }
+            all(root).forEach { it.scaleX = 1f }
             all(root).filterIsInstance<BluIntro>().forEach { it.timeline = { 1.1f } }
             render("step${index+1}", 720, 1536, root::draw)
             assertNotNull(
