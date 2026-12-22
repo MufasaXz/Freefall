@@ -913,22 +913,151 @@ class Main : ComponentActivity() {
         }
     }
 
-    private var phoneReview: Pair<Mesh.Link, AlertDialog>? = null
+    private class RequestPage(
+        val link: Mesh.Link?,
+        val mode: Boolean,
+        val overlay: View,
+        val reject: () -> Unit,
+    )
 
-    internal fun dismissPhone(link: Mesh.Link) {
-        phoneReview?.takeIf { it.first === link }?.second?.dismiss()
+    private var requestPage: RequestPage? = null
+
+    private fun hideRequest(notify: Boolean = false) {
+        val entry = requestPage ?: return
+        requestPage = null
+        (entry.overlay.parent as? ViewGroup)?.removeView(entry.overlay)
+        scroll.visibility = View.VISIBLE
+        if (
+            attachment == null &&
+                page !in setOf("devices", "ai", "backup", "lesson", "muse", "router")
+        )
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (notify) entry.reject()
+    }
+
+    internal fun dismissPhone(link: Mesh.Link?) {
+        val active = requestPage ?: return
+        if (!active.mode && active.link === link) hideRequest()
     }
 
     internal fun confirmPhone(
-        link: Mesh.Link,
+        link: Mesh.Link?,
         title: String,
         body: String,
         reject: () -> Unit,
         accept: () -> Unit,
+    ) = decision(link, title, body, reject, accept, false)
+
+    private fun chooseMode() {
+        decision(
+            null,
+            "How can I help?",
+            "Choose who taps the screen.",
+            {},
+            { sky.engine.run("guide mode") },
+            true,
+        )
+    }
+
+    private fun decision(
+        link: Mesh.Link?,
+        title: String,
+        body: String,
+        reject: () -> Unit,
+        accept: () -> Unit,
+        mode: Boolean,
     ) {
-        val popup = reviewDialog(title, body, reject, accept) ?: return reject()
-        phoneReview = link to popup
-        popup.setOnDismissListener { if (phoneReview?.second === popup) phoneReview = null }
+        if (isFinishing || isDestroyed || !sky.unlocked || requestPage != null) return reject()
+        val host = scroll.parent as? FrameLayout ?: return reject()
+        currentFocus?.let {
+            getSystemService(InputMethodManager::class.java)
+                .hideSoftInputFromWindow(it.windowToken, 0)
+            it.clearFocus()
+        }
+        val sheet =
+            ScrollView(this).apply {
+                isFillViewport = true
+                filterTouchesWhenObscured = true
+            }
+        val panel =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                val pad = maxOf(dp(23), (resources.displayMetrics.widthPixels - dp(490)) / 2)
+                setPadding(pad, dp(30), pad, dp(30))
+            }
+        sheet.addView(panel)
+        val entry = RequestPage(link, mode, sheet, reject)
+        requestPage = entry
+        fun finish(allow: Boolean) {
+            if (requestPage !== entry) return
+            val valid =
+                sky.ui === this &&
+                    sky.unlocked &&
+                    (link == null || sky.session?.mesh?.peers?.containsValue(link) == true)
+            hideRequest()
+            if (allow && valid) accept()
+            else if (mode && valid) sky.engine.run("drive mode") else reject()
+        }
+        panel.addView(
+            BluIntro(this, false).apply {
+                if (mode) lesson = 1
+                else
+                    work(
+                        if (title.startsWith("Receive") || title.startsWith("Copy"))
+                            ActivityArt.RECEIVE
+                        else ActivityArt.PAIR
+                    )
+                isClickable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            -1,
+            dp(if (resources.configuration.screenHeightDp > 600) 194 else 130),
+        )
+        panel.addView(
+            label(title, 26, fg, true).apply {
+                gravity = Gravity.CENTER
+                accessibilityHeading()
+            },
+            -1,
+            -2,
+        )
+        panel.addView(
+            label(body, 16, muted).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(14), dp(10), dp(20))
+                setLineSpacing(dp(3).toFloat(), 1f)
+            },
+            -1,
+            -2,
+        )
+        for (allow in listOf(true, false)) {
+            val text =
+                if (mode) if (allow) "Guide me   ·   I’ll tap" else "Do it for me   ·   Blu taps"
+                else if (allow) "Allow" else "Decline"
+            val primary = if (mode) sky.guide == allow else allow
+            panel.addView(
+                label(text, 16, if (primary) night else fg, true).apply {
+                    background = glass(26, primary)
+                    gravity = Gravity.CENTER
+                    minHeight = dp(55)
+                    isFocusable = true
+                    filterTouchesWhenObscured = true
+                    setOnClickListener { finish(allow) }
+                    if (!mode) tag = if (allow) "phone.allow" else "phone.decline"
+                },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) },
+            )
+        }
+        if (!mode) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        scroll.visibility = View.GONE
+        host.addView(sheet, -1, -1)
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            panel.alpha = 0f
+            panel.translationY = dp(16).toFloat()
+            panel.animate().translationY(0f).alpha(1f).setDuration(285).start()
+        }
+        if (!mode) main.postDelayed({ if (requestPage === entry) hideRequest(true) }, 40000L)
     }
 
     fun confirm(title: String, body: String, reject: () -> Unit = {}, accept: () -> Unit) {
@@ -1043,6 +1172,7 @@ class Main : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (requestPage != null) return hideRequest(true)
                     when (page) {
                         "home" ->
                             if (chatting) {
@@ -1164,6 +1294,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onPause() {
+        hideRequest(true)
         startingVoice = false
         if (sky.ui === this) sky.engine.cancelInk()
         art?.endPlay()
@@ -1258,7 +1389,7 @@ class Main : ComponentActivity() {
                 thinking -> "Thinking…"
                 sky.transfer != null -> "On ${sky.transfer?.name}"
                 acting -> "Working…"
-                example != null && !waiting -> if (sky.guide) "Guide mode" else "Drive mode"
+                example != null && !waiting -> if (sky.guide) "Guide mode" else "Do it for me"
                 waiting -> "Listening…"
                 ready -> "Say “Hey ${sky.wake}”"
                 live -> "Getting ready…"
@@ -1293,7 +1424,7 @@ class Main : ComponentActivity() {
         nanoLabel?.text = sky.engine.nanoState
         meter?.refresh()
         voiceLabel?.text = if (live) "End session" else "Enable hands-free voice"
-        modeLabel?.text = if (sky.guide) "Guide" else "Drive"
+        modeLabel?.text = if (sky.guide) "Guiding" else "Guide"
         val send = !editor?.text.isNullOrBlank()
         composer?.active = send
         mic?.setImageResource(
@@ -1352,7 +1483,10 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !intro && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (next in setOf("devices", "ai", "backup", "lesson", "muse", "router"))
+        if (
+            requestPage != null ||
+                next in setOf("devices", "ai", "backup", "lesson", "muse", "router")
+        )
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
@@ -1956,16 +2090,7 @@ class Main : ComponentActivity() {
                     gravity = Gravity.CENTER
                     background = glass(24)
                     isFocusable = true
-                    setOnClickListener {
-                        AlertDialog.Builder(this@Main)
-                            .setTitle("How should Blu help?")
-                            .setItems(
-                                arrayOf("Drive   ·   Do it for me", "Guide   ·   Show me how")
-                            ) { _, i ->
-                                sky.engine.run(if (i == 0) "drive mode" else "guide mode")
-                            }
-                            .show()
-                    }
+                    setOnClickListener { chooseMode() }
                 }
             modeLabel = mode
             row.addView(mode, LinearLayout.LayoutParams(dp(74), dp(48)).apply { marginEnd = dp(8) })
@@ -2516,7 +2641,7 @@ class Main : ComponentActivity() {
             if (guide) "I’ll point to controls. You tap." else "I’ll follow your instructions."
         val voice =
             if (guide) "Guide mode. I’ll show you where to tap. Try asking, $sample."
-            else "Drive mode. Ask me to do something, like, $sample."
+            else "Ask me to do something, like, $sample."
         heard(sample)
         example = sample
         sky.show(tip)
@@ -4262,7 +4387,7 @@ class Main : ComponentActivity() {
         if (Commands.isDefaultWake(sky.wake)) text("You can also say “Hey Blu”.")
         tag("DRIVE & GUIDE")
         text(
-            "Tap Drive on Home to switch to Guide. Say “Highlight Search” to see a target. In Drive, say “stop” or tap Stop to take over."
+            "Tap Guide on Home to choose who taps. Say “Highlight Search” to see a target. Say “stop” to take over."
         )
         text("Say “Show numbers”, then “Tap three”. Use “Hide numbers” to clear them.")
         text("Open Telegram, search for Study, open it, and read the latest post.")
