@@ -27,7 +27,8 @@ class BluInkTest {
         content: String,
         stream: Boolean = true,
         firstStatus: Int = 200,
-    ) {
+        install: Boolean = true,
+    ): ModelSession {
         val model = if (provider == ModelProvider.GEMINI) CloudVoice.HYDROGEN else "gpt-5.4-mini"
         val config = PlannerConfig(provider.url, model, "test-key", provider = provider)
         val client =
@@ -49,8 +50,10 @@ class BluInkTest {
                         .build()
                 }
                 .build()
-        ModelSession.current =
-            ModelSession(config, null, ModelTransport(client)).apply { homeRequests = true }
+        return ModelSession(config, null, ModelTransport(client)).apply {
+            homeRequests = true
+            if (install) ModelSession.current = this
+        }
     }
 
     private fun events(vararg chunks: String) = buildString {
@@ -152,6 +155,16 @@ class BluInkTest {
         val result = session.newRequest().next(turn)
         assertEquals("Blue.", (result.action as? AgentAction.Answer)?.text)
         assertEquals(listOf(CloudVoice.HYDROGEN, session.fallbackModel), bodies.map { it.getString("model") })
+    }
+
+    @Test
+    fun drawingCanSwitchProvidersOnlyAfterAnExplicitQuotaRejection() {
+        val session = connect(ModelProvider.GEMINI, """{"error":{"status":"RESOURCE_EXHAUSTED","message":"daily quota exceeded"}}""", false, 429)
+        val spare = connect(ModelProvider.OPENAI, events("""{"draw":[[4,2,8,8,90,90]]}"""), install = false)
+        session.backup = spare
+        assertEquals(1, BluInk().draw("a diagonal line")?.size)
+        assertSame(spare, ModelSession.current)
+        assertEquals(listOf(CloudVoice.HYDROGEN, "gpt-5.4-mini"), bodies.map { it.getString("model") })
     }
 
     @Test
