@@ -80,7 +80,26 @@ class BluFigure(private val context: Context) {
             drawEyes(canvas, pose.openRight)
             canvas.restore()
         }
-        part(canvas, smile)
+        if (pose.pout > 0.02f) {
+            if (pose.pout < .45f) part(canvas, smile)
+            paint.color = 0xff352047.toInt()
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = 2.8f
+            val h = pose.pout
+            paint.alpha = (h * 246).toInt()
+            canvas.drawLine(47f, 46f - h * 4, 64f, 48f + h * 3, paint)
+            canvas.drawLine(96f, 48f + h * 3, 113f, 46f - h * 4, paint)
+            if (h >= .45f) {
+                shape.rewind()
+                shape.moveTo(74f, 70f)
+                shape.quadTo(80f, 70f - 7 * h, 86f, 70f)
+                paint.strokeWidth = 2.2f
+                canvas.drawPath(shape, paint)
+            }
+            paint.style = Paint.Style.FILL
+            paint.alpha = 255
+        } else part(canvas, smile)
         if (pose.grin > .02f) {
             val height = 4 + 10 * pose.grin
             shape.rewind()
@@ -130,8 +149,8 @@ class BluFigure(private val context: Context) {
         shape.rewind()
         // Two half-ellipses share a tangent at the widest point. The palm keeps
         // one continuous rounded silhouette as the arm stretches or turns.
-        val reach = (length * .82f).coerceAtLeast(6f)
-        val widest = -reach * .21f
+        val reach = (length * .82f).coerceAtLeast(4.4f)
+        val widest = -(reach - 4.4f) * .26f
         val radiusX = 13.8f
         val top = -reach - 9.4f
         val tip = 13.8f
