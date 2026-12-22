@@ -106,20 +106,22 @@ internal fun AccessibilityService.enterText(
 // Entry point for the host service. Never retry ACTION_SET_TEXT or change focus here.
 @RequiresApi(33)
 fun AccessibilityService.tryEmptyEditor(
-    node: Node, value: String, running: () -> Boolean, valid: () -> Boolean
+    node: Node, value: String, knownPlaceholder: Boolean = false, running: () -> Boolean, valid: () -> Boolean
 ): Boolean {
-    if (value.isEmpty() || !running() || !valid() || !emptyEditor(node.text, node.hintText, node.isShowingHintText)) return false
+    if (value.isEmpty() || !running() || !valid()) return false
     val editor = inputFor(node, false) ?: return false
-    return commitIfStillEmpty(node, value, editor, running, valid)
+    val prompt = node.text?.toString()?.takeIf { knownPlaceholder && node.textSelectionStart == 0 && node.textSelectionEnd == 0 }
+    return commitIfStillEmpty(node, value, editor, running, valid, prompt)
 }
 
 @RequiresApi(33)
 private fun AccessibilityService.commitIfStillEmpty(
-    node: Node, value: String, editor: Editor, running: () -> Boolean, valid: () -> Boolean
+    node: Node, value: String, editor: Editor, running: () -> Boolean, valid: () -> Boolean, prompt: String? = null
 ): Boolean {
     val around = editor.connection.getSurroundingText(1, 1, 0) ?: return false
     if (around.text.isNotEmpty() || around.selectionStart != 0 || around.selectionEnd != 0 ||
-        !running() || !valid() || !emptyEditor(node.text, node.hintText, node.isShowingHintText) ||
+        !running() || !valid() || (!emptyEditor(node.text, node.hintText, node.isShowingHintText) &&
+            (prompt == null || node.text?.toString() != prompt || node.textSelectionStart != 0 || node.textSelectionEnd != 0)) ||
         inputFor(node, false)?.info !== editor.info || !running() ||
         inputMethod?.currentInputEditorInfo !== editor.info) return false
     editor.connection.commitText(value, 1, null)

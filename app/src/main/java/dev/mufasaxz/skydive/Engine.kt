@@ -264,6 +264,7 @@ class Engine(private val sky: Sky) {
         val ui = sky.ui?.takeIf { it.chatting && source == null }
         val turn = ui?.chatTurn
         val words = if (source == null) ChatIntent.words(input) else input.take(1500)
+        if (source == null && screen?.answerMatch(words) == true) return
         dispatch(words, source, voiceFirst, input.trim().take(1500))
         // An explicit action returns to the existing Home controls. Follow-ups keep their thread.
         if (ui != null && ui.chatTurn == turn && Commands.clean(words) !in Commands.stop)
@@ -2249,7 +2250,7 @@ class Engine(private val sky: Sky) {
         }
         if (body.length > 4000)
             return status("That draft is too long for one message. Ask Blu to shorten it.")
-        message(Request.Chat(pkg, to, body, send = true), null)
+        message(Request.Chat(pkg, to, body, send = true), null, direct = true, recent = true)
     }
 
     fun selectShareTarget(pkg: String, name: String, image: Boolean) {
@@ -2296,6 +2297,7 @@ class Engine(private val sky: Sky) {
         first: String?,
         current: Boolean = false,
         direct: Boolean = false,
+        recent: Boolean = false,
     ) {
         val app =
             when (command.pkg) {
@@ -2358,9 +2360,17 @@ class Engine(private val sky: Sky) {
                 val routine =
                     direct &&
                         requested.recipient.equals(matchedName, true) &&
-                        !Dictation.requiresReview(request.body, sky.reviews, first, matchedName) &&
-                        request.body.length <= 100 &&
-                        request.body.none(Char::isDigit) &&
+                        (if (recent)
+                            !sky.reviews &&
+                                ChatIntent.safe(request.body) &&
+                                !Commands.sensitive(request.body)
+                        else
+                            !Dictation.requiresReview(
+                                request.body,
+                                sky.reviews,
+                                first,
+                                matchedName,
+                            )) &&
                         request.pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)
                 status(finishMessage(request, window, app, routine))
             } else

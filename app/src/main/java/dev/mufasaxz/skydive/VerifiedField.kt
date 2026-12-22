@@ -120,10 +120,15 @@ internal fun Node.setTextAction(value: String) =
     )
 
 /** The IME can block while consulting the app. Never wait for it on the UI thread. */
-internal suspend fun Screen.retryKeyboard(field: Node, value: String): Boolean {
+internal suspend fun Screen.retryKeyboard(
+    field: Node,
+    value: String,
+    knownPlaceholder: Boolean = false,
+): Boolean {
     if (
         Build.VERSION.SDK_INT < 33 ||
             !field.isFocused ||
+            inputMethod == null ||
             Goal.blocked(field.hintText?.toString().orEmpty())
     )
         return false
@@ -138,6 +143,7 @@ internal suspend fun Screen.retryKeyboard(field: Node, value: String): Boolean {
             tryEmptyEditor(
                 field,
                 value,
+                knownPlaceholder,
                 { job.isActive && sky.unlocked && !sky.guide && sky.screen === this@retryKeyboard },
             ) {
                 val current = root()
