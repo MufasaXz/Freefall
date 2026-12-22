@@ -6,7 +6,12 @@
     <string name="sign_in_another">Use another ChatGPT account</string>
     <string name="sign_in_openrouter">Continue with OpenRouter</string>
     <string name="sign_in_waiting">Waiting for browser sign-in…</string>
-    <string name="sign_in_return">Return to Freefall to finish signing in. You can close this tab.</string>
+    <string name="sign_in_return">Freefall received your sign-in code. Return to Freefall to check account access.</string>
+    <string name="sign_in_browser_cancelled">Sign-in was cancelled. Return to Freefall to try again.</string>
+    <string name="sign_in_interrupted">Return to Freefall and try signing in again.</string>
+    <string name="sign_in_code_expired">This code expired before Freefall could connect. Start a fresh sign-in.</string>
+    <string name="sign_in_catalog_access">You signed in, but ChatGPT did not accept plan access. Continue with ChatGPT to review permissions for this account.</string>
+    <string name="sign_in_catalog_restricted">Signed in. ChatGPT has restricted model access for this account, workspace or region.</string>
     <string name="sign_in_ready">Signed in. Pick a model to use for this session.</string>
     <string name="sign_in_again">Access expired or was denied. Sign in again or choose another model.</string>
     <string name="sign_in_limit">Usage limit reached. Wait before retrying or check your provider’s credits and limits.</string>

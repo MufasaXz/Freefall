@@ -215,7 +215,10 @@ class ModelSettings : Activity() {
         ControlService.connected?.hide()
         preparePipWindow()
         val previous = ModelSession.current
-        if (intent.action == "dev.freedive.CHATGPT_LOGIN") return signIn(ModelProvider.CHATGPT)
+        if (intent.action == "dev.freedive.CHATGPT_LOGIN") {
+            onReturn = { signIn(ModelProvider.CHATGPT) }
+            return
+        }
         if (intent.action == "dev.freedive.CHOOSE_PROVIDER") return providers()
         if (intent.action == LiveSettings.CHOOSE_PLANNER) {
             return configure(ModelProvider.OPENAI, previous?.takeIf { it.config.provider == ModelProvider.OPENAI })
@@ -234,7 +237,7 @@ class ModelSettings : Activity() {
             section(R.string.sign_in_title)
             line(option(R.string.sign_in_chatgpt, R.string.sign_in_plan, R.drawable.model_chat,
                 R.drawable.model_external, R.id.login_chatgpt).apply {
-                setOnClickListener { signIn(ModelProvider.CHATGPT) }
+                setOnClickListener { signIn(ModelProvider.CHATGPT, consent = problem == R.string.sign_in_scope) }
             }, 12)
             val registrations = getSharedPreferences("model_registration", MODE_PRIVATE)
             if (registrations.contains("client") || registrations.contains("pending_client")) {
@@ -603,7 +606,8 @@ class ModelSettings : Activity() {
         providers(message)
     }
 
-    private fun signIn(provider: ModelProvider, newAccount: Boolean = false): Unit = with(ControlViews(this)) {
+    private fun signIn(provider: ModelProvider, newAccount: Boolean = false,
+                       consent: Boolean = false, retryExpired: Boolean = true): Unit = with(ControlViews(this)) {
         val attempt = ProviderLogin(provider, this@ModelSettings, newAccount)
         login = attempt
         setContentView(page {
@@ -622,9 +626,10 @@ class ModelSettings : Activity() {
         worker.execute {
             try {
                 val account = BrowserSignIn(provider).use { browser ->
-                    val uri = attempt.authorize(browser.callback)
+                    val uri = attempt.authorize(browser.callback, consent)
                     runOnUiThread {
                         if (login !== attempt || !resumed) {
+                            if (login === attempt) loginFailed(R.string.sign_in_interrupted)
                             browser.close()
                             return@runOnUiThread
                         }
@@ -636,7 +641,8 @@ class ModelSettings : Activity() {
                             loginFailed(R.string.sign_in_failed)
                         }
                     }
-                    val result = browser.await(attempt.state, getString(R.string.sign_in_return))
+                    val result = browser.await(attempt.state, getString(R.string.sign_in_return),
+                        getString(R.string.sign_in_browser_cancelled))
                     browser.close()
                     if (result == null || listener !== browser) null else attempt.exchange(browser.callback, result)
                 }
@@ -649,8 +655,20 @@ class ModelSettings : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    if (login === attempt) loginFailed(when (error) {
-                        is PlanPermissionMissing -> R.string.sign_in_scope
+                    if (login !== attempt) return@runOnUiThread
+                    if (error is ExpiredCode && retryExpired) {
+                        // Never replay a code. Wait for the user to return before opening another tab.
+                        cancelLogin()
+                        onReturn = { signIn(provider, retryExpired = false) }
+                        if (resumed) returned()
+                        return@runOnUiThread
+                    }
+                    loginFailed(when (error) {
+                        is ExpiredCode -> R.string.sign_in_code_expired
+                        is PlanPermissionMissing -> {
+                            attempt.rememberRegistration()
+                            R.string.sign_in_scope
+                        }
                         is ProviderFailure -> error.reason.messageId()
                         is java.net.SocketTimeoutException -> R.string.sign_in_timeout
                         else -> R.string.sign_in_failed
@@ -676,7 +694,7 @@ class ModelSettings : Activity() {
             isGone = true
             setOnClickListener {
                 cancelLookup()
-                signIn(provider)
+                signIn(provider, consent = chat)
             }
         }
         val list = button(R.string.model_list, R.id.model_list, mint).apply {
@@ -699,7 +717,11 @@ class ModelSettings : Activity() {
                         if (catalog.models.isEmpty()) {
                             transport.close()
                             status.setTextColor(rose)
-                            status.setText(catalog.error?.messageId() ?: R.string.sign_in_no_models)
+                            status.setText(when {
+                                chat && catalog.error == PlannerError.SIGN_IN -> R.string.sign_in_catalog_access
+                                chat && catalog.error == PlannerError.RESTRICTED -> R.string.sign_in_catalog_restricted
+                                else -> catalog.error?.messageId() ?: R.string.sign_in_no_models
+                            })
                             return@runOnUiThread
                         }
                         status.setTextColor(mint)

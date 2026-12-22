@@ -47,7 +47,7 @@ private fun https(endpoint: String, body: String? = null, json: Boolean = false)
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use { it.write(bytes) }
         }
-        if (connection.responseCode != 200) throw ProviderFailure(connection.providerError(account = true))
+        if (connection.responseCode != 200) throw ProviderFailure(connection.providerError(account = true), connection.responseCode)
         return connection.inputStream.use { input ->
             val bytes = input.boundedBytes(MAX_BYTES) ?: throw ProviderFailure(PlannerError.HTTP)
             bytes.decodeToString(throwOnInvalidSequence = true)
@@ -89,6 +89,7 @@ internal fun verifyIdentity(jwt: String, keys: JSONObject, client: String, nonce
     return digest(claims.required("sub"))
 }
 
+internal class ExpiredCode : RuntimeException()
 internal class PlanPermissionMissing : RuntimeException()
 
 // Credentials live only in the selected session. A registration is not a bearer token.
@@ -178,11 +179,11 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
         }
     }
 
-    fun authorize(callback: String): Uri {
+    fun authorize(callback: String, consent: Boolean = false): Uri {
         val common = arrayOf("state" to state, "code_challenge" to digest(verifier), "code_challenge_method" to "S256")
         val url = when (provider) {
             ModelProvider.OPENROUTER -> "https://openrouter.ai/auth?" +
-                form(*common, "callback_url" to callback, "key_label" to "Freedive", "expiration" to "1-hour")
+                form(*common, "callback_url" to callback, "key_label" to "Freefall", "expiration" to "1-hour")
             ModelProvider.CHATGPT -> {
                 val host = store.getString("host", null) ?: "urn:uuid:${UUID.randomUUID()}".also {
                     store.edit(commit = true) { putString("host", it) }
@@ -191,7 +192,8 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
                     "response_type" to "code", "redirect_uri" to callback, "nonce" to nonce,
                     "scope" to "openid profile email offline_access resource.invoke $PLAN_SCOPE",
                     "client_id" to (previous ?: DYNAMIC), "resource" to RESOURCE, "ext_agent_host_id" to host
-                ) + if (previous == null) "&agent_name_hint=Freedive" else ""
+                ) + (if (previous == null) "&agent_name_hint=Freefall" else "") +
+                    (if (consent && previous != null) "&prompt=consent" else "")
             }
             else -> error("Unsupported provider")
         }
@@ -215,14 +217,18 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
             return ProviderAccount.openRouter(checkedObject(reply).required("key"))
         }
         val client = issuedClient(result)
-        val reply = checkedObject(https(TOKEN, form("grant_type" to "authorization_code",
-            "code" to result.code, "code_verifier" to verifier, "client_id" to client,
-            "redirect_uri" to callback, "resource" to RESOURCE)))
+        val reply = try {
+            checkedObject(https(TOKEN, form("grant_type" to "authorization_code",
+                "code" to result.code, "code_verifier" to verifier, "client_id" to client,
+                "redirect_uri" to callback, "resource" to RESOURCE)))
+        } catch (e: ProviderFailure) {
+            if (e.reason == PlannerError.SIGN_IN && e.status == 400) throw ExpiredCode()
+            throw e
+        }
         val jwks = checkedObject(https("$ISSUER/.well-known/jwks.json"))
         val identity = verifyIdentity(reply.required("id_token"), jwks, client, nonce)
         if (knownClient == client) require(store.getString("subject_hash", null) == identity)
-        val account = ProviderAccount.chatGpt(client, reply)
         registration = client to identity
-        return account
+        return ProviderAccount.chatGpt(client, reply)
     }
 }
