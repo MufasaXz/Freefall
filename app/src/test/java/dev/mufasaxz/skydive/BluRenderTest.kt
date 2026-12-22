@@ -1103,10 +1103,16 @@ class BluRenderTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         frame("canvas")
         assertNotNull(find("Save PNG"))
-        find("Kitten").performClick()
+        assertFalse(
+            all(root).filterIsInstance<TextView>().any {
+                it.text in setOf("Kitten", "Blank", "Replay", "Clear", "Sketchbook")
+            }
+        )
+        ui.sketch("kitten", strokes = SketchExamples.kitten())
         ShadowSystemClock.advanceBy(Duration.ofSeconds(12))
         frame("kitten-canvas")
-        find("Ink only").performClick()
+        find("Ink").performClick()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1250))
         frame("kitten-mono")
         assertTrue(all(root).filterIsInstance<DotSketch>().single().monochrome)
         find("Color").performClick()
