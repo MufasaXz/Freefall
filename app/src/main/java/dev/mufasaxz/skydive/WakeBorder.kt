@@ -6,6 +6,7 @@ import android.graphics.*
 import android.provider.Settings
 import android.view.*
 import android.widget.FrameLayout
+import dev.freedive.BluInk
 import kotlin.math.*
 
 /** One touch-through indicator, moved between the app and the system as visibility changes. */
@@ -166,6 +167,7 @@ internal class ScreenDrawing(private val sky: Sky) {
     val visible
         get() = remove != null
 
+    private var drawing: Edge? = null
     private val clearLater = Runnable { clear() }
     private val lock =
         object : android.content.BroadcastReceiver() {
@@ -174,6 +176,7 @@ internal class ScreenDrawing(private val sky: Sky) {
 
     fun clear() {
         val close = remove ?: return
+        drawing = null
         remove = null
         handler.removeCallbacks(clearLater)
         sky.unregisterReceiver(lock)
@@ -193,7 +196,25 @@ internal class ScreenDrawing(private val sky: Sky) {
             else null)
             ?: sky.takeIf { Settings.canDrawOverlays(it) }
 
-    fun show(path: Path? = null, words: String? = null, outside: Boolean = false): Boolean {
+    fun appendInk(strokes: List<BluInk.Stroke>) = updateInk(strokes, append = true)
+
+    fun updateInk(strokes: List<BluInk.Stroke>, append: Boolean = false): Boolean {
+        if (!sky.unlocked) {
+            clear()
+            return false
+        }
+        if (drawing?.updateInk(strokes, append) != true) return false
+        handler.removeCallbacks(clearLater)
+        handler.postDelayed(clearLater, 14000L)
+        return true
+    }
+
+    fun show(
+        path: Path? = null,
+        words: String? = null,
+        outside: Boolean = false,
+        strokes: List<BluInk.Stroke>? = null,
+    ): Boolean {
         clear()
         if (!sky.unlocked) return false
         val target: Context = sky.ui?.takeUnless { outside } ?: overlayHost() ?: return false
@@ -214,10 +235,12 @@ internal class ScreenDrawing(private val sky: Sky) {
                         )
                 }
                 illustration = path
+                strokes?.let(::loadInk)
                 ink = words
                 started = android.os.SystemClock.uptimeMillis()
             }
         remove = attachIndicator(target, picture) ?: return false
+        drawing = picture
         sky.registerReceiver(
             lock,
             android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
