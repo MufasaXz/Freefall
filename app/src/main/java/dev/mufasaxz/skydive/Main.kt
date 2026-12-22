@@ -3942,6 +3942,12 @@ class Main : ComponentActivity() {
             behavior.setting(R.drawable.wave, "Voice & listening", accentLabel()) {
                 showPage("listening")
             }
+            behavior.setting(
+                R.drawable.shield,
+                "Preview before acting",
+                "Show a preview for routine actions on this phone and paired phones. Blu still checks unclear targets.",
+                "review",
+            )
             behavior.setting(R.drawable.phones, "Phone tools", "Pairing and screen tools") {
                 showPage("tools")
             }
@@ -4071,12 +4077,6 @@ class Main : ComponentActivity() {
             behavior.setting(R.drawable.paint, "Circle to Search") {
                 VisualSearch.open(sky, Shopping(visual = true), null)
             }
-            behavior.setting(
-                R.drawable.shield,
-                "Review routine actions",
-                "Turning this off lets paired phones run routine tasks while unlocked. Unclear targets and sensitive requests still pause.",
-                "review",
-            )
             return
         }
         title("Android controls")
@@ -4170,7 +4170,7 @@ class Main : ComponentActivity() {
                 val actions =
                     arrayOf(
                         "Ask Blu on $name",
-                        if (sky.reviews) "Review routine actions is on"
+                        if (sky.reviews) "Preview before acting is on"
                         else if (quick) "Turn off quick commands" else "Allow quick commands",
                         "Disconnect",
                         "Rename on this phone",
@@ -4202,9 +4202,9 @@ class Main : ComponentActivity() {
                             1 -> {
                                 if (sky.reviews) {
                                     AlertDialog.Builder(this)
-                                        .setTitle("Review routine actions")
+                                        .setTitle("Preview before acting")
                                         .setMessage(
-                                            "To allow quick commands, turn off Review routine actions in Settings → Phone tools."
+                                            "To allow quick commands, turn off Preview before acting in Settings."
                                         )
                                         .setPositiveButton("OK", null)
                                         .show()
@@ -4235,7 +4235,7 @@ class Main : ComponentActivity() {
                                     }
                                     sky.reviews ->
                                         sky.show(
-                                            "Review routine actions is on. I’ll ask before saving files."
+                                            "Preview before acting is on. I’ll ask before saving files."
                                         )
                                     else ->
                                         confirm(

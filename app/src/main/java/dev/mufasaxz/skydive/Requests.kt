@@ -387,7 +387,7 @@ object Requests {
         val explicitSend = Dictation.dispatch.containsMatchIn(action)
         val direct =
             match(
-                """(send|write|type|draft|text|msg|message) (.{1,400}) (to|in|into) (.{1,80})""",
+                """(send|post|write|type|draft|text|msg|message) (.{1,400}) (to|in|into) (.{1,80})""",
                 action.replace(Dictation.dispatch, ""),
             )
         if (
@@ -420,7 +420,8 @@ object Requests {
                 pkg,
                 recipient,
                 body,
-                explicitSend || direct[1].lowercase() in setOf("send", "text", "msg", "message"),
+                explicitSend ||
+                    direct[1].lowercase() in setOf("send", "post", "text", "msg", "message"),
             )
         }
         // "Open Telegram and Repo channel and type hello" omits the second "open".
@@ -452,7 +453,7 @@ object Requests {
             ) ?: return null
         val parts =
             match(
-                """(.{1,80}?),? (?:$join (send|type|draft|write|say|message|msg)(?: (?:them|him|her))?(?: (?:a |the |this )?(?:message|text|msg))?(?: saying)?|(?:saying|that says|which says|says))[,:]? (.{1,600})""",
+                """(.{1,80}?),? (?:$join (send|post|type|draft|write|say|message|msg)(?: (?:them|him|her))?(?: (?:a |the |this )?(?:message|text|msg))?(?: saying)?|(?:saying|that says|which says|says))[,:]? (.{1,600})""",
                 request[1],
             )
         val recipient = cleanRecipient(parts?.get(1) ?: request[1])
@@ -480,7 +481,7 @@ object Requests {
         if (after && body.isBlank()) return null
         val send =
             after ||
-                parts?.get(2)?.lowercase() in setOf("send", "msg", "message") ||
+                parts?.get(2)?.lowercase() in setOf("send", "post", "msg", "message") ||
                 action.startsWith("msg ", true) ||
                 action.startsWith("send ", true) ||
                 action.startsWith("message ", true) ||

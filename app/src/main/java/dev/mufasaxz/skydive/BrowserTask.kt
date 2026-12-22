@@ -4,6 +4,50 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Browser
 
+internal data class WebQuery(val text: String, val chrome: Boolean = false) {
+    fun intent() =
+        Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/search")
+                    .buildUpon()
+                    .appendQueryParameter("q", text)
+                    .build(),
+            )
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .apply { if (chrome) setPackage(BrowserTask.CHROME) }
+
+    companion object {
+        private const val target =
+            """(?:google(?: chrome)?|chrome|(?:the )?web|(?:the )?internet)"""
+        private val prefix =
+            Regex(
+                """(?i)^(?:(?:open|launch) ($target)(?: app)?[, ]+(?:and then |then |and )?(?:search|look up|find)|search (?:on|in|using) ($target)|search (google|chrome))(?: for)? (.+)$"""
+            )
+        private val suffix = Regex("""(?i)^search (?:for )?(.+?) (?:on|in|using) ($target)$""")
+
+        fun parse(words: String): WebQuery? {
+            if (words.length !in 5..550 || GoogleRoute.parse(words) != null) return null
+            val lead = prefix.matchEntire(words)?.groupValues
+            val tail = suffix.matchEntire(words)?.groupValues
+            val site =
+                lead?.drop(1)?.take(3)?.firstOrNull { it.isNotEmpty() }
+                    ?: tail?.get(2)
+                    ?: return null
+            val query = (lead?.last() ?: tail?.get(1) ?: return null).trim()
+            if (
+                query.isEmpty() ||
+                    !ChatIntent.safe(query) ||
+                    Regex(
+                            """(?i)\b(?:and then|then|and (?:tap|open|click|send|share|order|buy|play))\b"""
+                        )
+                        .containsMatchIn(query)
+            )
+                return null
+            return WebQuery(query, site.contains("chrome", true))
+        }
+    }
+}
+
 /** Use explicit Android browser intents to keep app links in Chrome. */
 internal data class BrowserTask(val mode: Mode, val sites: List<Site> = emptyList()) {
     enum class Mode {

@@ -32,6 +32,10 @@ class ConversationFlowTest {
         expectDirect: Boolean = false,
         previousReply: String? = null,
         retry: Boolean = false,
+        expected: String? = null,
+        moving: Boolean = false,
+        previousChat: Boolean = false,
+        resume: Boolean = false,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -162,8 +166,28 @@ class ConversationFlowTest {
                         thread()
                     },
                 )
+            fun list(y: Int) {
+                page(
+                    item("Other", 200, "contact_name") { fail("Wrong row") },
+                    item(name, y, "contact_name") {
+                        opened++
+                        thread()
+                    },
+                )
+            }
+            if (moving) android.os.Handler(Looper.getMainLooper()).postDelayed({ list(535) }, 65L)
+            if (previousChat)
+                page(
+                    item("Back", 0) { list(400) },
+                    item("Other", 0, "chat_title"),
+                    item("", 700, "entry").apply {
+                        isEditable = true
+                        hintText = "Message"
+                    },
+                )
             if (previousReply != null) sky.recent.text(previousReply)
-            sky.engine.run(request, voiceFirst = spoken)
+            if (resume) sky.recent.rememberUnsent(request, Requests.parse(request) as Request.Chat)
+            sky.engine.run(if (resume) "do the previous task" else request, voiceFirst = spoken)
             clock.idleFor(Duration.ofSeconds(8))
             if (near) {
                 assertTrue(sky.status, screen.reviewing)
@@ -182,7 +206,8 @@ class ConversationFlowTest {
             }
             assertEquals(
                 sky.status,
-                if (readOnly) ""
+                if (expected != null) expected
+                else if (readOnly) ""
                 else if (previousReply != null) previousReply
                 else if (searchFirst) "hey" else if (spoken != null) "Hello" else "hello",
                 draft,
@@ -190,6 +215,7 @@ class ConversationFlowTest {
             if (expectDirect) {
                 assertEquals(sky.status, 1, sent)
                 assertFalse(screen.reviewing)
+                assertNull(sky.recent.retry())
                 return
             }
             assertEquals(0, sent)
@@ -205,6 +231,60 @@ class ConversationFlowTest {
         } finally {
             host.destroy()
         }
+    }
+
+    @Test
+    fun movedRowIsReacquiredByName() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hii message to bhaiya",
+            "Bhaiya",
+            false,
+            review = false,
+            expectDirect = true,
+            expected = "hii",
+            moving = true,
+        )
+
+    @Test
+    fun previousTaskReturnsToTelegramList() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hi message to repo channel",
+            "REPO",
+            false,
+            review = false,
+            expectDirect = true,
+            expected = "hi",
+            previousChat = true,
+            resume = true,
+        )
+
+    @Test
+    fun explicitPostInWritableChannel() =
+        conversation(
+            Apps.TG,
+            "open telegram and post hello to repo channel",
+            "REPO",
+            false,
+            review = false,
+            expectDirect = true,
+            expected = "hello",
+        )
+
+    @Test
+    fun browserReceivesTheActualQuery() {
+        for (request in
+            listOf(
+                "search on web for C++ & kotlin",
+                "open Google and search C++ & kotlin",
+                "search for C++ & kotlin on google",
+            )) {
+            val uri = requireNotNull(WebQuery.parse(request)).intent().data!!
+            assertEquals("C++ & kotlin", uri.getQueryParameter("q"))
+            assertEquals("www.google.com", uri.host)
+        }
+        assertNull(WebQuery.parse("search for apples on google and open first result"))
     }
 
     @Test

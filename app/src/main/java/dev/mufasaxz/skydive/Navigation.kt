@@ -469,10 +469,19 @@ class Page(val window: Int, val controls: List<Control>) {
         return unique {
             !it.editable &&
                 it.clickable &&
-                ((it.name in setOf("send", "send message", "send text message") &&
+                ((it.name in
+                    setOf("send", "send message", "send text message", "send post", "publish") &&
                     it.id.isBlank()) ||
                     (it.id in setOf("send", "send_button", "send_message", "send_btn") &&
-                        it.name in setOf("", "send", "send message", "send text message")))
+                        it.name in
+                            setOf(
+                                "",
+                                "send",
+                                "send message",
+                                "send text message",
+                                "send post",
+                                "publish",
+                            )))
         }
     }
 
@@ -606,7 +615,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         )
     }
 
-    class Changed(msg: String) : Exception(msg)
+    open class Changed(msg: String) : Exception(msg)
+
+    private class BeforeTap : Changed("The control moved before I could use it.")
 
     private suspend fun waitFor(reason: String, find: (Page) -> Int): Pair<Page, Int> {
         val deadline = android.os.SystemClock.elapsedRealtime() + 7250L
@@ -632,6 +643,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         index: Int,
         text: String? = null,
         recover: Boolean = false,
+        beforeTap: () -> Unit = {},
     ) {
         currentCoroutineContext().ensureActive()
         if (sky.guide) throw Changed("Guide mode is on.")
@@ -654,13 +666,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 node.isSelected != page.controls[index].selected ||
                 node.isPassword
         )
-            throw Changed("That control changed. I stopped.")
+            throw BeforeTap()
         screen.acted()
         var ok =
             if (text == null) {
                 val clickable = actionNode(node)
                 val expected = page.controls[index].row?.let { nodes[it] }
-                if (expected != null && clickable != expected) throw Changed("The row changed.")
+                if (expected != null && clickable != expected) throw BeforeTap()
+                if (clickable != null) beforeTap()
                 clickable?.performAction(Node.ACTION_CLICK) == true
             } else {
                 if (
@@ -844,6 +857,57 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (!ok) throw Changed("This version of the app didn’t accept that action.")
     }
 
+    // Reacquire by meaning while an app opens or the keyboard moves a row. Only a
+    // failure BEFORE performAction is retried. In particular, never submit a second Send.
+    private suspend fun stableAction(
+        window: Int,
+        reason: String,
+        text: String? = null,
+        recover: Boolean = false,
+        beforeTap: () -> Unit = {},
+        select: (Page) -> Int?,
+    ) {
+        var prior: android.graphics.Rect? = null
+        repeat(14) {
+            delay(if (it < 5) 42L else 88L)
+            if (!sky.unlocked || sky.guide || sky.screen !== screen) throw Changed(reason)
+            val page = snapshot() ?: return@repeat
+            if (page.window != window) throw Changed(reason)
+            val row = select(page)
+            if (row == null) {
+                prior = null
+                return@repeat
+            }
+            val bounds = nodes[row].rect()
+            if (prior == bounds && !bounds.isEmpty) {
+                try {
+                    act(page, row, text, recover, beforeTap)
+                    return
+                } catch (_: BeforeTap) {
+                    prior = null
+                    return@repeat
+                }
+            }
+            prior = bounds
+        }
+        throw Changed(reason)
+    }
+
+    private fun Page.backFromChat(): Int? = uniqueRow {
+        it.top &&
+            it.clickable &&
+            !it.editable &&
+            (it.name in
+                setOf("navigate up", "back", "go back", "back to chats", "back to chat list") ||
+                it.id in setOf("back_button", "back", "up", "action_bar_back"))
+    }
+
+    private suspend fun leaveChat(page: Page) {
+        stableAction(page.window, "Return to the conversation list and try again.") {
+            if (it.controls.any { c -> c.composer }) it.backFromChat() else null
+        }
+    }
+
     suspend fun search(query: String, chat: Boolean = false): Int {
         var returned = false
         if (chat) {
@@ -857,13 +921,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     else -1
                 }
             if (page.controls.any { it.composer }) {
-                val up =
-                    page.unique {
-                        it.top &&
-                            it.clickable &&
-                            it.name in listOf("navigate up", "back", "go back")
-                    } ?: throw Changed("Return to the chat list and try again.")
-                act(page, up)
+                leaveChat(page)
                 returned = true
             }
         }
@@ -877,7 +935,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         ?: -1
             }
         val initial = page.controls[i]
-        if (!initial.editable) act(page, i, recover = true)
+        if (!initial.editable)
+            stableAction(page.window, "Search moved. Open the search box.", recover = true) {
+                it.uniqueRow { c -> c.searchButton && !c.editable }
+            }
         else if (initial.value.isEmpty()) {
             val editor = nodes[i]
             if (
@@ -905,7 +966,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (!input.controls[field].value.equals(query, true)) {
             if (input.controls[field].value.isNotEmpty())
                 throw Changed("Clear the existing search first. I left it unchanged.")
-            act(input, field, query)
+            stableAction(input.window, "The search box changed.", text = query) { p ->
+                p.unique {
+                    it.editable &&
+                        !it.composer &&
+                        it.value.isEmpty() &&
+                        (it.search || it.top && page.controls[i].searchButton)
+                }
+            }
         }
         if (!chat && android.os.Build.VERSION.SDK_INT >= 30) {
             val (updated, j) = waitFor("Search field changed.") { it.queryField(query) ?: -1 }
@@ -1280,19 +1348,25 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     suspend fun chat(chat: Request.Chat, current: Boolean = false): Pair<Int, String> {
         val query = chat.recipient
         var name = query
-        val start =
-            if (current) snapshot()
-            else
-                waitFor("I couldn’t reach the conversation list.") { p ->
-                        if (
-                            p.inChat(query) ||
-                                p.controls.any { it.search || it.composer || it.searchButton } ||
-                                p.suggestChat(query, false) != null
-                        )
-                            0
-                        else -1
-                    }
-                    .first
+        suspend fun ready(exited: Boolean) =
+            waitFor("I couldn’t reach the conversation list.") { p ->
+                    if (exited && p.controls.any { it.composer }) return@waitFor -1
+                    if (
+                        p.inChat(query) ||
+                            p.controls.any { it.search || it.composer || it.searchButton } ||
+                            p.suggestChat(query, false) != null
+                    )
+                        0
+                    else -1
+                }
+                .first
+        var start = if (current) snapshot() else ready(false)
+        if (
+            !current && start?.inChat(query) != true && start?.controls?.any { it.composer } == true
+        ) {
+            leaveChat(start)
+            start = ready(true)
+        }
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
@@ -1321,23 +1395,22 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     )
                 }
             }
-            delay(95)
-            val fresh = snapshot() ?: throw Changed("Search closed.")
-            val row =
-                if (visible != null)
-                    fresh.suggestChat(query, false)?.takeIf { it == visible }?.index
-                else if (picked != null)
-                    fresh.suggestChat(query, true)?.takeIf { it == picked }?.index
-                else fresh.chatRow(query)
-            if (
-                fresh.window != list.window ||
-                    row == null ||
-                    fresh.controls[row].label != list.controls[i].label ||
-                    nodes[row].rect() != bounds
-            )
-                throw Changed("Search results changed. Choose the chat manually.")
             sky.show("Opening the matching conversation…")
-            act(fresh, row, recover = true)
+            stableAction(
+                list.window,
+                "I couldn’t verify one conversation for $name.",
+                recover = true,
+            ) { fresh ->
+                if (picked != null) {
+                    fresh
+                        .suggestChat(query, visible == null)
+                        ?.takeIf { it.title.equals(picked.title, true) && it.exact == picked.exact }
+                        ?.index
+                } else
+                    fresh.chatRow(query)?.takeIf { index ->
+                        fresh.controls[index].rowTitle.equals(list.controls[i].rowTitle, true)
+                    }
+            }
         }
         if (pkg in SocialApps.profiles && chat.body.isNotBlank() && snapshot()?.field(name) == null)
             profileMessage(name)
@@ -1367,7 +1440,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (page.controls[i].value.isNotEmpty())
                 throw Changed("There’s already a draft. I left it untouched.")
             sky.show("Checking the draft…")
-            act(page, i, chat.body)
+            stableAction(page.window, "The recipient or the draft changed.", text = chat.body) {
+                candidate ->
+                candidate.field(name)?.takeIf { candidate.controls[it].value.isEmpty() }
+            }
             waitFor("I couldn’t verify the draft. Check the conversation.") { p ->
                 p.field(name)?.takeIf {
                     p.window == page.window && p.controls[it].value == chat.body
@@ -1391,18 +1467,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         window: Int,
         app: String,
         routine: Boolean = false,
+        beforeSend: () -> Unit = {},
     ): String {
         waitFor("Check the current conversation and draft.") { it.sendButton(chat, window) ?: -1 }
         if (reviews || !routine) review("Send in $app to ${chat.recipient}?", chat.body)
         // The send button may appear a few frames after ACTION_SET_TEXT.
-        val (p, i) =
-            waitFor(
-                "I couldn’t verify the draft and Send button. I left the message in the chat."
-            ) { page ->
-                if (page.window != window) throw Changed("The conversation changed. I stopped.")
-                page.sendButton(chat, window) ?: -1
-            }
-        act(p, i)
+        waitFor("I couldn’t verify the draft and Send button. I left the message in the chat.") {
+            page ->
+            if (page.window != window) throw Changed("The conversation changed. I stopped.")
+            page.sendButton(chat, window) ?: -1
+        }
+        stableAction(
+            window,
+            "The draft or recipient changed. I left the message in the chat.",
+            beforeTap = beforeSend,
+        ) {
+            it.sendButton(chat, window)
+        }
         // Never repeat the tap on a timeout. A cleared field is not a delivery receipt.
         repeat(12) {
             delay(180)
