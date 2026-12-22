@@ -1902,6 +1902,8 @@ class Engine(private val sky: Sky) {
         val address: String?,
     ) {
         val id = java.util.UUID.randomUUID().toString()
+        var owner: String? = null
+        var expires = 0L
     }
 
     internal fun resumeRecipient(ui: Main) {
@@ -1985,10 +1987,112 @@ class Engine(private val sky: Sky) {
                 }
             }
             pendingFile = file
+            if (request.visible && sky.ui == null && screen != null) {
+                val owner = root?.packageName?.toString()
+                if (
+                    owner != null && owner != sky.packageName && !Commands.protectedPackage(owner)
+                ) {
+                    return fromScreen(file, owner)
+                }
+            }
             sky.picker = Sky.Picker(null, request.type, null, shareId = file.id)
             sky.ui?.checkPicker() ?: sky.bringUp()
         }
         if (pkg == FollowUp.SMS && name.isNotBlank()) recipient(name, ::prepare) else prepare(null)
+    }
+
+    private fun fromScreen(file: PendingFile, owner: String) {
+        val service = screen ?: return
+        sequence =
+            scope.launch {
+                val choose = "Choose Freefall in Share to continue."
+                try {
+                    Navigation(service, owner).shareVisible(file.type) {
+                        check(pendingFile === file && sky.unlocked)
+                        file.owner = owner
+                        file.expires = android.os.SystemClock.elapsedRealtime() + 30000L
+                        sky.show(choose)
+                    }
+                    val pm = sky.packageManager
+                    val apps =
+                        pm.queryIntentActivities(
+                                Intent(Intent.ACTION_SEND).setType(file.type),
+                                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                            )
+                            .filter { it.loadLabel(pm).toString().trim().equals("Freefall", true) }
+                    if (apps.singleOrNull()?.activityInfo?.name != ShareReceiver::class.java.name)
+                        return@launch
+                    for (delay in listOf(45L, 100L, 200L, 300L, 450L, 600L)) {
+                        service.awaitUpdate(delay)
+                        if (pendingFile !== file || !sky.unlocked) return@launch
+                        val pkg = root?.packageName?.toString() ?: continue
+                        if (
+                            pkg !in
+                                setOf(
+                                    "android",
+                                    "com.android.intentresolver",
+                                    "com.google.android.intentresolver",
+                                )
+                        )
+                            continue
+                        val system =
+                            pm.getApplicationInfo(pkg, 0).flags and
+                                android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+                        if (system) Navigation(service, pkg).chooseFreefall()
+                        return@launch
+                    }
+                } catch (e: Exception) {
+                    ensureActive()
+                    if (pendingFile !== file) return@launch
+                    if (file.owner == null) {
+                        pendingFile = null
+                        status(
+                            "Open one file or photo and ask again. You can also say “send a file” to choose it."
+                        )
+                    } else sky.show(choose)
+                }
+            }
+    }
+
+    internal fun receiveFile(owner: String, uri: android.net.Uri, done: () -> Unit): Boolean {
+        val file = pendingFile ?: return false
+        if (
+            !sky.unlocked ||
+                sky.guide ||
+                owner != file.owner ||
+                android.os.SystemClock.elapsedRealtime() >= file.expires ||
+                owner in dev.freedive.PrivateApps.get(sky) ||
+                targets(file.destination) != file.links ||
+                uri.scheme != "content" ||
+                owner == sky.packageName
+        )
+            return false
+        val type = sky.contentResolver.getType(uri)
+        if (
+            file.type != "*/*" &&
+                !android.content.ClipDescription.compareMimeTypes(type ?: return false, file.type)
+        )
+            return false
+        pendingFile = null
+        sequence?.cancel()
+        if (file.destination.app != null) {
+            deliver(file, uri)
+            done()
+            return true
+        }
+        val mesh = sky.session?.mesh ?: return false
+        val send = { mesh.files.send(uri, file.links, done) }
+        if (sky.reviews) {
+            val service = screen ?: return false
+            val step = generation
+            service.confirm(
+                "Send this file?",
+                file.links.keys.joinToString(),
+                { if (step == generation && sky.unlocked) send() else done() },
+                done,
+            )
+        } else send()
+        return true
     }
 
     internal fun picked(id: String, uri: android.net.Uri?) {

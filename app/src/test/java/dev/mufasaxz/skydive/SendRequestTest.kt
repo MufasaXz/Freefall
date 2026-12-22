@@ -10,6 +10,38 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class SendRequestTest {
     @Test
+    fun shareGrantsAreTemporaryAndScopedToOneOriginal() {
+        val uri = android.net.Uri.parse("content://org.telegram.messenger.provider/clip.mp4")
+        val intent =
+            android.content
+                .Intent(android.content.Intent.ACTION_SEND)
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        assertNull(ShareReceiver.read(intent))
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertEquals(uri, ShareReceiver.read(intent))
+        intent.clipData =
+            android.content.ClipData.newRawUri(
+                "other",
+                android.net.Uri.parse("content://other/file"),
+            )
+        assertNull(ShareReceiver.read(intent))
+        val sky = org.robolectric.RuntimeEnvironment.getApplication() as Sky
+        assertFalse(sky.engine.receiveFile(Apps.TG, uri) { fail("Unsolicited file was accepted") })
+        val video = Control("Video, 0:24", "video_thumbnail", clickable = true)
+        assertTrue(VisibleFile.matches("video/*", video))
+        assertFalse(VisibleFile.matches("image/*", video))
+        assertFalse(
+            VisibleFile.matches("*/*", Control("shirt.pdf", "message_text", clickable = true))
+        )
+        val rows = Page(1, listOf(video, video))
+        assertNull(rows.uniqueRow { VisibleFile.matches("video/*", it) })
+        val share = Control("Share", "action_share", top = true, clickable = true)
+        assertEquals(0, VisibleFile.share(Page(1, listOf(share)), false))
+        assertNull(VisibleFile.share(Page(1, listOf(share, share)), true))
+        assertNull(VisibleFile.share(Page(1, listOf(share.copy(id = "message_text"))), true))
+    }
+
+    @Test
     fun visibleItemsAndAppDestinations() {
         val file = requireNotNull(MediaShare.parse("select this file and share it to phone 3"))
         assertEquals("*/*", file.type)

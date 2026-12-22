@@ -801,6 +801,103 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         throw Changed("I couldn’t verify one result for $query. Check the results.")
     }
 
+    internal suspend fun shareVisible(type: String, arm: () -> Unit) {
+        val manual = "Open one file in the app and ask again."
+        var page = snapshot() ?: throw Changed(manual)
+        if (
+            page.controls.any {
+                it.checked == true ||
+                    it.selected &&
+                        !it.name.contains("tab") &&
+                        it.name !in setOf("chats", "updates", "calls")
+            }
+        )
+            throw Changed(manual)
+        var i = VisibleFile.share(page, false)
+        if (i == null) {
+            val item = page.uniqueRow { VisibleFile.matches(type, it) } ?: throw Changed(manual)
+            val node = nodes[item]
+            val row =
+                generateSequence(node) { it.parent }
+                    .take(5)
+                    .firstOrNull {
+                        it.isLongClickable &&
+                            it.isVisibleToUser &&
+                            it.isEnabled &&
+                            it.packageName?.toString() == pkg &&
+                            !it.isPassword
+                    }
+            if (row != null) {
+                val bounds = node.rect()
+                if (
+                    !sky.unlocked ||
+                        sky.guide ||
+                        screen.root()?.windowId != page.window ||
+                        !node.refresh() ||
+                        node.rect() != bounds ||
+                        node.label() != page.controls[item].label ||
+                        !node.isVisibleToUser ||
+                        !row.refresh() ||
+                        !row.isLongClickable ||
+                        row.windowId != page.window ||
+                        row.packageName?.toString() != pkg ||
+                        !row.isVisibleToUser ||
+                        row.isPassword ||
+                        !row.isEnabled ||
+                        generateSequence(node) { it.parent }.take(5).none { it == row }
+                )
+                    throw Changed(manual)
+                screen.acted()
+                if (!row.performAction(Node.ACTION_LONG_CLICK)) throw Changed(manual)
+            } else if (page.controls[item].clickable && type in setOf("image/*", "video/*"))
+                act(page, item)
+            else throw Changed(manual)
+            val (selection, index) =
+                waitFor("Use Share and select Freefall, or open the file first.") { p ->
+                    VisibleFile.share(p, true)
+                        ?: p.uniqueRow {
+                            it.top &&
+                                it.clickable &&
+                                !it.editable &&
+                                it.name in setOf("more options", "more")
+                        }
+                        ?: -1
+                }
+            if (VisibleFile.share(selection, true) == null) {
+                act(selection, index)
+                val (menu, share) = waitFor(manual) { VisibleFile.share(it, true) ?: -1 }
+                page = menu
+                i = share
+            } else {
+                page = selection
+                i = index
+            }
+        }
+        val button = requireNotNull(i)
+        arm()
+        try {
+            act(page, button)
+        } catch (e: Changed) {
+            if (screen.root()?.packageName?.toString() == pkg) throw e
+        }
+    }
+
+    /**
+     * Match only the single activity label on the system resolver. Never tap a direct-share
+     * contact.
+     */
+    internal suspend fun chooseFreefall() {
+        val page = snapshot() ?: return
+        val i =
+            page.uniqueRow {
+                it.clickable &&
+                    !it.editable &&
+                    it.name == "freefall" &&
+                    it.id in setOf("text1", "title", "app_name", "resolver_list_item_title")
+            } ?: return
+        act(page, i)
+    }
+
     internal suspend fun sendSms(number: String, body: String): String {
         val manual = "Check the recipient and press Send in Messages."
         val (page, i) = waitFor(manual) { it.smsSend(number, body) ?: -1 }
