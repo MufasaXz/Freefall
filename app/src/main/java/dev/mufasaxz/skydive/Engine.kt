@@ -1500,7 +1500,7 @@ class Engine(private val sky: Sky) {
             }
     }
 
-    private fun handoff(request: FollowUp) {
+    private fun handoff(request: FollowUp, prepared: Boolean = false) {
         val mesh = sky.session?.mesh
         val pkg = request.app
         val peer = request.peer(mesh?.peers?.keys.orEmpty())
@@ -1522,11 +1522,37 @@ class Engine(private val sky: Sky) {
                     mesh.sendCommand(peer, command)
             }
         }
+        if (!prepared && request.kind in setOf(FollowUp.Kind.IMAGE, FollowUp.Kind.LAST))
+            sky.ui?.keepSketch()
         val result = sky.recent.get(request.kind)
         val picked =
             sky.ui?.selectedImage?.takeIf {
                 request.kind in setOf(FollowUp.Kind.IMAGE, FollowUp.Kind.LAST)
             }
+        if (!prepared && picked == null && result is RecentOutput.Result.Paper) {
+            val owner = sky.ui ?: return status("Open Freefall to share the drawing.")
+            sky.show("Preparing sketch…")
+            job =
+                scope.launch {
+                    val png =
+                        withContext(Dispatchers.Default) {
+                            runCatching { result.png() }.getOrNull()
+                        } ?: return@launch status("I couldn’t prepare the drawing.")
+                    try {
+                        if (
+                            owner !== sky.ui ||
+                                !sky.unlocked ||
+                                sky.recent.get(request.kind) !== result
+                        )
+                            return@launch
+                        sky.recent.image(sky.packageName, "image/png", png)
+                        handoff(request, prepared = true)
+                    } finally {
+                        png.fill(0)
+                    }
+                }
+            return
+        }
         val image = picked ?: (result as? RecentOutput.Result.Image)?.uri
         if (image == null && result !is RecentOutput.Result.Text)
             return status("I can’t find that recent result. Create it or attach the image first.")

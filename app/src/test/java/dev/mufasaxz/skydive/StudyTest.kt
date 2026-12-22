@@ -76,6 +76,24 @@ class StudyTest {
     }
 
     @Test
+    fun sketchShareFreezesTheFinalArtworkWithoutCapturingScreenControls() {
+        val sky = RuntimeEnvironment.getApplication() as Sky
+        val pad = DotSketch(sky)
+        pad.loadInk(SketchExamples.kitten())
+        sky.recent.drawing(pad.snapshot())
+        pad.load(null)
+        val hold = sky.recent.get(FollowUp.Kind.IMAGE) as RecentOutput.Result.Paper
+        val png = hold.png()
+        val read = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(png, 0, png.size, read)
+        assertEquals(1536, read.outWidth)
+        assertEquals(1536, read.outHeight)
+        assertEquals("image/png", read.outMimeType)
+        sky.recent.drawing(pad.snapshot())
+        assertNull(sky.recent.get(FollowUp.Kind.LAST))
+    }
+
+    @Test
     fun solutionBoardReplaysAndCanSkipToTheAnswer() {
         val sky = RuntimeEnvironment.getApplication() as Sky
         sky.prefs

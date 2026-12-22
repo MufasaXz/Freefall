@@ -1045,7 +1045,13 @@ class Main : ComponentActivity() {
             if (send) "Send request" else if (active) "Pause" else "Microphone"
     }
 
+    internal fun keepSketch() {
+        if (page == "sketch" && sky.unlocked && !streamingInk) sky.recent.drawing(sheet?.snapshot())
+    }
+
     private fun showPage(next: String) {
+        if (next == "home") keepSketch()
+        if (next == "sketch") sky.recent.forget()
         if (next != "lesson") lesson = null
         board = null
         if (next != "sketch") {

@@ -256,7 +256,9 @@ class DotSketch(c: Context) : View(c) {
     }
 
     // Copy geometry on the main thread. Encode on a worker without reading the view or screen.
-    fun export(): (() -> Boolean)? {
+    fun export(): (() -> Boolean)? = snapshot()?.let { exportPage(context, 1536, 1536, it) }
+
+    internal fun snapshot(): ((Canvas) -> Unit)? {
         prepare()
         val strokes = pen?.snapshot()
         if (strokes.isNullOrEmpty() && size == 0) return null
@@ -264,7 +266,7 @@ class DotSketch(c: Context) : View(c) {
         val mono = monochrome
         val gradientColors = if (mono) intArrayOf(theme.fg, theme.fg) else colors.copyOf()
         val data = dots.copyOf(size)
-        return exportPage(context, 1536, 1536) { canvas ->
+        return { canvas ->
             canvas.drawColor(theme.base)
             canvas.scale(1536f / 116f, 1536f / 116f)
             canvas.translate(8f, 8f)
