@@ -167,6 +167,7 @@ class Main : ComponentActivity() {
     private var permissionLabel: TextView? = null
     private var nanoLabel: TextView? = null
     private var voiceLabel: TextView? = null
+    private var meter: MicMeter? = null
     private var headline: TextView? = null
     private var editor: EditText? = null
     private var composer: Composer? = null
@@ -1034,7 +1035,8 @@ class Main : ComponentActivity() {
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance is on" else "Open Accessibility settings"
         nanoLabel?.text = sky.engine.nanoState
-        voiceLabel?.text = if (session != null) "End session" else "Enable hands-free voice"
+        meter?.refresh()
+        voiceLabel?.text = if (live) "End session" else "Enable hands-free voice"
         modeLabel?.text = if (sky.guide) "Guide" else "Drive"
         val send = !editor?.text.isNullOrBlank()
         composer?.active = send
@@ -1102,6 +1104,7 @@ class Main : ComponentActivity() {
         permissionLabel = null
         nanoLabel = null
         voiceLabel = null
+        meter = null
         mic = null
         editor = null
         composer = null
@@ -3104,6 +3107,19 @@ class Main : ComponentActivity() {
         }
         if (page == "listening") {
             title("Voice & listening")
+            val micStatus = label("", 15, fg, true)
+            val strip =
+                LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = glass(24)
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    addView(micStatus, LinearLayout.LayoutParams(0, -2, 1f))
+                    val bars = MicMeter(this@Main, micStatus)
+                    addView(bars, dp(90), dp(40))
+                    meter = bars
+                }
+            add(strip, gap = 16)
+            meter?.refresh()
             val behavior = section("SPEECH")
             val voice = behavior
             voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
@@ -3128,10 +3144,10 @@ class Main : ComponentActivity() {
             voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
             voiceLabel =
                 button("End session") {
-                    if (sky.session != null) {
+                    if (sky.session?.listening == true) {
                         sky.stopListening()
                         showPage("home")
-                    } else showPage("access")
+                    } else voice()
                 }
             return
         }
@@ -3160,9 +3176,8 @@ class Main : ComponentActivity() {
         }
         title("Android controls")
         val system = section("ANDROID")
-        system.setting(R.drawable.shield, "Permissions", "Microphone, camera and screen access") {
-            showPage("access")
-        }
+        val access = if (sky.screen == null) "Screen assistance off" else "Screen assistance on"
+        system.setting(R.drawable.shield, "Permissions", access) { showPage("access") }
         val excluded = dev.freedive.PrivateApps.get(this).size
         system.setting(
             R.drawable.shield,

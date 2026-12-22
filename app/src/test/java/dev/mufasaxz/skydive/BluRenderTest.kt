@@ -749,7 +749,15 @@ class BluRenderTest {
         fun openSetting(name: String) {
             ((find(name).parent as View).parent as View).performClick()
         }
+        openSetting("Voice & listening")
+        frame("voice-settings")
+        assertEquals(1, all(root).filterIsInstance<MicMeter>().count())
+        assertNull(app.session)
+        ui.onBackPressedDispatcher.onBackPressed()
         openSetting("Android controls")
+        frame("android-controls")
+        assertNotNull(find("Excluded apps"))
+        assertNotNull(find("Recent actions"))
         assertNotNull(find("Add Quick Settings tile"))
         ui.onBackPressedDispatcher.onBackPressed()
         openSetting("AI & models")
