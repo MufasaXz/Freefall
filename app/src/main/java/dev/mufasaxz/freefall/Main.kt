@@ -661,11 +661,16 @@ class Main : ComponentActivity() {
         shareId = pending.shareId
         picking = true
         runCatching {
-            if (pending.download != null) {
-                Toast.makeText(this, "Choose ${pending.download} in Downloads", Toast.LENGTH_LONG).show()
-                downloadsPicker.launch(NamedDownload.picker())
-            } else files.launch(arrayOf(type))
-        }
+                if (pending.download != null) {
+                    Toast.makeText(
+                            this,
+                            "Choose ${pending.download} in Downloads",
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+                    downloadsPicker.launch(NamedDownload.picker())
+                } else files.launch(arrayOf(type))
+            }
             .onFailure {
                 picking = false
                 sky.show("No file picker available.")
@@ -2319,25 +2324,47 @@ class Main : ComponentActivity() {
         studyJob =
             lifecycleScope.launch {
                 if (drawing) {
-                    val painted = runCatching {
-                        withContext(Dispatchers.IO) {
-                            val jpg = photo?.let(ImageStudio::attachment)
-                            try {
-                                check(client.stillConnected() && sky.unlocked)
-                                val prompt = "Draw a finished, finely detailed illustration on a plain background. Keep all the requested subjects in frame with a small margin. Use rich colors, expressive lines and accurate proportions. " + question.take(1250)
-                                val bytes = client.generateImage(prompt,jpg)
-                                val bitmap = try { ImageStudio.preview(bytes).preview } finally { bytes.fill(0) }
-                                try { PhotoSketch.create(bitmap,true) } finally { bitmap.recycle() }
-                            } finally { jpg?.fill(0) }
-                        }
-                    }.getOrNull()
+                    val painted =
+                        runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val jpg = photo?.let(ImageStudio::attachment)
+                                    try {
+                                        check(client.stillConnected() && sky.unlocked)
+                                        val prompt =
+                                            "Draw a finished, finely detailed illustration on a plain background. Keep all the requested subjects in frame with a small margin. Use rich colors, expressive lines and accurate proportions. " +
+                                                question.take(1250)
+                                        val bytes = client.generateImage(prompt, jpg)
+                                        val bitmap =
+                                            try {
+                                                ImageStudio.preview(bytes).preview
+                                            } finally {
+                                                bytes.fill(0)
+                                            }
+                                        try {
+                                            PhotoSketch.create(bitmap, true)
+                                        } finally {
+                                            bitmap.recycle()
+                                        }
+                                    } finally {
+                                        jpg?.fill(0)
+                                    }
+                                }
+                            }
+                            .getOrNull()
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (studying !== client || sky.ui !== this@Main || !sky.unlocked || page != "lesson" || !client.stillConnected()) return@launch
+                    if (
+                        studying !== client ||
+                            sky.ui !== this@Main ||
+                            !sky.unlocked ||
+                            page != "lesson" ||
+                            !client.stillConnected()
+                    )
+                        return@launch
                     if (painted != null) {
                         studying = null
                         studyJob = null
                         sky.show("")
-                        openSketch("Illustration",null,null,false,painted)
+                        openSketch("Illustration", null, null, false, painted)
                         return@launch
                     }
                 }
@@ -2887,9 +2914,13 @@ class Main : ComponentActivity() {
         if (Build.VERSION.SDK_INT < 31 || !sky.unlocked || sky.ui !== this) return
         stopInput()
         val request =
-            dev.mufasaxz.freefall.control.HomeRequest(this, sky::show, sketch, sky::generatedReply, sky.reviews) {
-                preview,
-                open ->
+            dev.mufasaxz.freefall.control.HomeRequest(
+                this,
+                sky::show,
+                sketch,
+                sky::generatedReply,
+                sky.reviews,
+            ) { preview, open ->
                 confirm("Open destination?", preview, accept = open)
             }
         modelRequest = request
@@ -2948,7 +2979,9 @@ class Main : ComponentActivity() {
             if (!granted(RECORD_AUDIO)) return@request sky.show("Allow microphone access to speak.")
             voice.language =
                 requireNotNull(
-                    dev.mufasaxz.freefall.control.SpeechLanguage.parse(if (sky.indianEnglish) "en-IN" else "en-US")
+                    dev.mufasaxz.freefall.control.SpeechLanguage.parse(
+                        if (sky.indianEnglish) "en-IN" else "en-US"
+                    )
                 )
             prepareSpeech()
             direct = voice
@@ -3069,8 +3102,11 @@ class Main : ComponentActivity() {
         }
         fun update() {
             val linked = connectedTo(selectedCard)
-            val routerName = if (linked && selectedCard == ProviderChoice.ROUTER) BluControl.accountName else null
-            action.text = (if (linked) "Manage " else "Connect ") + (routerName ?: selectedCard.title)
+            val routerName =
+                if (linked && selectedCard == ProviderChoice.ROUTER) BluControl.accountName
+                else null
+            action.text =
+                (if (linked) "Manage " else "Connect ") + (routerName ?: selectedCard.title)
             description.text =
                 when (selectedCard) {
                     ProviderChoice.MUSE ->
@@ -3421,7 +3457,7 @@ class Main : ComponentActivity() {
                 }
                 return
             }
-            button("Sign in to ChatGPT", true) {
+            button("Continue with ChatGPT", true) {
                 awaitingChatGpt = true
                 startActivity(BluControl.chatGpt(this))
             }
@@ -4488,15 +4524,27 @@ class Main : ComponentActivity() {
         val visible = mesh?.mode == Mesh.Mode.ADVERTISING
         val found = mesh?.found.orEmpty()
         when {
-            mesh?.connecting == true -> add(BluIntro(this,false).apply { work(ActivityArt.PAIR) },184,14)
+            mesh?.connecting == true ->
+                add(BluIntro(this, false).apply { work(ActivityArt.PAIR) }, 184, 14)
             visible || found.isNotEmpty() ->
-                add(BluIntro(this,false).apply { work(if (visible) ActivityArt.VISIBLE else ActivityArt.FOUND) },184,14)
+                add(
+                    BluIntro(this, false).apply {
+                        work(if (visible) ActivityArt.VISIBLE else ActivityArt.FOUND)
+                    },
+                    184,
+                    14,
+                )
             scanning -> add(NearbyRadar(this, true, emptyList()), 218, 14)
-            else -> add(ImageView(this).apply {
-                setImageResource(R.drawable.phones)
-                setColorFilter(accent)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, 64, 36)
+            else ->
+                add(
+                    ImageView(this).apply {
+                        setImageResource(R.drawable.phones)
+                        setColorFilter(accent)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    64,
+                    36,
+                )
         }
         center(
             when {
