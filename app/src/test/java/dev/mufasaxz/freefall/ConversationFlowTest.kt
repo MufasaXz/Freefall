@@ -38,6 +38,7 @@ class ConversationFlowTest {
         resume: Boolean = false,
         missingSelection: Boolean = false,
         lateDraft: String? = null,
+        emptyField: (Node.() -> Unit)? = null,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -96,6 +97,7 @@ class ConversationFlowTest {
                         isEditable = true
                         hintText = if (searchFirst) "Broadcast" else "Message"
                     }
+            if (draft.isEmpty()) emptyField?.invoke(box)
             shadowOf(box).setOnPerformActionListener { action, args ->
                 if (action == Node.ACTION_SET_TEXT) {
                     writes++
@@ -305,6 +307,79 @@ class ConversationFlowTest {
             host.destroy()
         }
     }
+
+    @Test
+    fun noSelectionOnAFocusedTelegramChannelIsNotADraft() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hello to Studio channel",
+            "Studio",
+            false,
+            telegramWidgets = true,
+            review = false,
+            expectDirect = true,
+            missingSelection = true,
+            emptyField = {
+                isFocused = true
+                text = "\u200eSilent Broadcast\u200f"
+            },
+        )
+
+    @Test
+    fun telegramResourceIdAndEllipsisDoNotTurnBroadcastIntoADraft() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hello to Music channel",
+            "Music",
+            false,
+            telegramWidgets = true,
+            review = false,
+            expectDirect = true,
+            emptyField = {
+                viewIdResourceName = "${Apps.TG}:id/message_edit_text"
+                text = "Broadcast…"
+                setTextSelection(0, 0)
+            },
+        )
+
+    @Test
+    fun whatsappEntryWithAnUnflaggedHintIsEmpty() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hello to Kiran",
+            "Kiran",
+            false,
+            review = false,
+            expectDirect = true,
+            emptyField = {
+                hintText = null
+                text = "Type a message…"
+                setTextSelection(0, 0)
+            },
+        )
+
+    @Test
+    fun whatsappBusinessIgnoresOnlyInvisiblePadding() =
+        conversation(
+            Apps.BUSINESS,
+            "open whatsapp business and send hello to Arun",
+            "Arun",
+            false,
+            review = false,
+            expectDirect = true,
+            emptyField = { text = " \u200b\u200e\u00a0" },
+        )
+
+    @Test
+    fun aRealMessageNamedLikeAWhatsappPromptIsLeftAlone() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hello to Kiran",
+            "Kiran",
+            false,
+            review = false,
+            existing = "Message",
+        )
 
     @Test
     fun requestedChannelPostAlreadyInDraftIsSentOnceWithoutRewriting() =
