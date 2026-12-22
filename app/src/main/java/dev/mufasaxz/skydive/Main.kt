@@ -495,19 +495,12 @@ class Main : ComponentActivity() {
                     !sky.guide &&
                     mesh.peers[name] === pending.link &&
                     SystemClock.elapsedRealtime() - pending.requestTime in 0..180000L
-            val permission =
-                if (Build.VERSION.SDK_INT >= 33) READ_MEDIA_IMAGES else READ_EXTERNAL_STORAGE
             pending.started = true
             capturePending = true
-            request(
-                if (Build.VERSION.SDK_INT >= 34) listOf(permission, READ_MEDIA_VISUAL_USER_SELECTED)
-                else listOf(permission)
-            ) {
+            request(GalleryBatch.missingAccess(::granted)) {
                 capturePending = false
                 if (!valid()) return@request
-                val limited =
-                    Build.VERSION.SDK_INT >= 34 && granted(READ_MEDIA_VISUAL_USER_SELECTED)
-                if (!granted(permission) && !limited) {
+                if (GalleryBatch.missingAccess(::granted).isNotEmpty()) {
                     sky.gallery = null
                     return@request sky.show("Allow photo access to share recent images.")
                 }
