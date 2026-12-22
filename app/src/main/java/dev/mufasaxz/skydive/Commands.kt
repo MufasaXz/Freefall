@@ -8,6 +8,63 @@ object Commands {
     }
 
     fun request(raw: String): String {
+        val source =
+            raw.trim()
+                .trimEnd('!', '?', '.')
+                .replace(Regex("""(?i)^(?:zara |jara |please )+"""), "")
+        // Whole-command patterns only. Never translate embedded dictation.
+        if (
+            !Regex("""(?i)\b(?:mat|nahi|nahin|nhi|no|not|don.t|cancel|stop|never)\b""")
+                .containsMatchIn(source)
+        ) {
+            val read =
+                Regex(
+                        """(?i)^(telegram|tg|whats ?app) (?:pe|par|mein|me) (.{1,55}?) (?:kholo|open karo) aur (?:uska |uski )?(?:latest|last|aakhri) (?:post|message) (?:padho|padh do|sunao)$"""
+                    )
+                    .matchEntire(source)
+            if (read != null)
+                return "open ${read.groupValues[1]} then open ${read.groupValues[2]} and read the latest post"
+            val web =
+                Regex(
+                        """(?i)^google (?:pe|par|mein|me) (.{1,120}?) (?:search karo|dhundo)( aur (?:pehla|first) (?:result|link) (?:kholo|open karo))?$"""
+                    )
+                    .matchEntire(source)
+            if (web != null)
+                return "open Google and search for ${web.groupValues[1]}" +
+                    if (web.groupValues[2].isNotEmpty()) " then open the first result" else ""
+            val photo =
+                Regex(
+                        """(?i)^(?:(?:back |front )?camera (?:se|khol ke) )?(?:ek )?(photo|picture|pic|selfie) (?:lo|kheencho|kheecho|khicho|le lo|click karo)(?: aur (whats ?app|telegram|tg) (?:pe|par|mein|me) (.{1,50}?) ko (?:bhejo|bhej do|send karo))?$"""
+                    )
+                    .matchEntire(source)
+            if (photo != null) {
+                val front =
+                    photo.groupValues[1].equals("selfie", true) || source.startsWith("front ", true)
+                val take = if (front) "take a selfie" else "take a photo"
+                return if (photo.groupValues[2].isBlank()) take
+                else "$take and send it to ${photo.groupValues[3]} on ${photo.groupValues[2]}"
+            }
+            val open =
+                Regex(
+                        """(?i)^([a-z0-9 ._-]{2,35}?) (?:app )?(?:khol(?:o|na| do| de)|open kar(?:o|na| do| de))$"""
+                    )
+                    .matchEntire(source)
+            if (open != null && !Regex("""(?i) (?:pe|par|mein|me) """).containsMatchIn(source))
+                return "open " + open.groupValues[1]
+            val group =
+                Regex(
+                        """(?i)^(telegram|whats ?app|tg) (?:pe|par|mein|me) (.{1,55}?) (?:khol(?:o| do)|open kar(?:o| do))$"""
+                    )
+                    .matchEntire(source)
+            if (group != null)
+                return "open ${group.groupValues[1]} then open ${group.groupValues[2]}"
+            val draw =
+                Regex(
+                        """(?i)^((?:home )?screen) (?:pe|par) (?:ek )?([a-z ]{1,40}) (?:bana(?:o| do)|draw karo)$"""
+                    )
+                    .matchEntire(source)
+            if (draw != null) return "draw ${draw.groupValues[2]} on my ${draw.groupValues[1]}"
+        }
         val stripped =
             raw.trim()
                 .replace(
@@ -57,6 +114,8 @@ object Commands {
                 )
                     return "open " + it.groupValues[1]
             }
+            if (Regex("""(?i)^open (?:the |my )?what['’]?s app$""").matches(text))
+                return "open WhatsApp"
             Regex("""(?i)^open (?:the |my )?(.{1,45}?) (?:app|application)$""")
                 .matchEntire(text)
                 ?.let {
@@ -120,12 +179,43 @@ object Commands {
         return app to query
     }
 
-    data class FileRequest(val photo: Boolean, val destination: String?, val app: String? = null)
+    data class FileRequest(
+        val photo: Boolean,
+        val destination: String?,
+        val app: String? = null,
+        val recipient: String? = null,
+    )
 
     fun fileRequest(text: String): FileRequest? {
+        val app = """(?:what['’]?s ?(?:app|aap|up)(?: business)?|wa|tele ?gram|tg)"""
+        val media =
+            """(?:a |an |the |this |one )?(photo|picture|image|pic|file|document)(?: from (?:my |the )?(?:gallery|photos|files))?"""
+        val via = """(?:on|in|using|via|through|with|to)"""
+        val receive = """(?:the |my )?(?:group |chat |contact )?(.{1,64}?)"""
+        val rules =
+            listOf(
+                """(?:send|share) $media $via ($app)(?: (?:to|with) $receive)?""" to
+                    listOf(1, 2, 3),
+                """(?:send|share) $media (?:to|with) $receive $via ($app)""" to listOf(1, 3, 2),
+                """(?:open )?($app)(?: app)?(?:,? (?:and then|then|and))? (?:send|share) $media(?: (?:to|with) $receive)?""" to
+                    listOf(2, 1, 3),
+            )
+        for ((pattern, order) in rules) {
+            val parts =
+                Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues ?: continue
+            val name = parts[order[2]].trim().replace(Regex("(?i) (?:chat|group)$"), "")
+            if (Regex("""(?i)\b(?:then|send|share|cancel|delete|open)\b""").containsMatchIn(name))
+                return null
+            return FileRequest(
+                Commands.clean(parts[order[0]]) !in setOf("file", "document"),
+                null,
+                parts[order[1]],
+                name.ifBlank { null },
+            )
+        }
         val m =
             Regex(
-                    """(?:share|send|transfer) (?:a |the )?(file|photo|picture|image)(?: to (.{1,48})| (?:using|via|with) (.{1,48}))?""",
+                    """(?:share|send|transfer) (?:a |an |the )?(file|photo|picture|image)(?: to (.{1,48})| (?:using|via|with) (.{1,48}))?""",
                     RegexOption.IGNORE_CASE,
                 )
                 .matchEntire(text) ?: return null
@@ -141,10 +231,21 @@ object Commands {
     val stop = setOf("stop", "pause", "never mind", "cancel", "take over", "stop now")
 
     private val wakeNames =
-        listOf("sky dive", "skydive", "sky devie", "skidive", "sky die", "sky div", "skye dive")
+        listOf(
+            "freefall",
+            "free fall",
+            "sky dive",
+            "skydive",
+            "sky devie",
+            "skidive",
+            "sky die",
+            "sky div",
+            "skye dive",
+        )
 
     fun isDefaultWake(name: String) =
-        clean(name) in listOf("skydive", "sky dive", "skidive", "sky devie")
+        clean(name) in
+            listOf("freefall", "free fall", "skydive", "sky dive", "skidive", "sky devie")
 
     fun acceptsBlu(name: String) = isDefaultWake(name) || clean(name) in setOf("blu", "blue")
 
@@ -157,20 +258,35 @@ object Commands {
     // independent keyword recognizer heard the same name with "hey".
     fun verifiedPrefix(second: String?, name: String, key: String): String? {
         val keyword = clean(key).removePrefix("[unk] ")
+        val once =
+            second?.trim()?.let {
+                val n = it.length / 2
+                if (
+                    n > 12 &&
+                        it.length % 2 == 1 &&
+                        it[n] == ' ' &&
+                        it[n - 1] in ".?!" &&
+                        it.take(n).equals(it.takeLast(n), true)
+                )
+                    it.take(n)
+                else it
+            }
         return when {
+            isDefaultWake(name) && keyword.startsWith("hey free fall") ->
+                once?.replaceFirst(Regex("""(?i)^(?:a|they|day|yeah) (free ?fall)\b"""), "Hey $1")
             acceptsBlu(name) && (keyword == "hey blue" || keyword.startsWith("hey blue ")) ->
-                second?.replaceFirst(Regex("""(?i)^a (blu|blue)\b"""), "Hey $1")
+                once?.replaceFirst(Regex("""(?i)^a (blu|blue)\b"""), "Hey $1")
             isDefaultWake(name) &&
                 (keyword == "hey sky dive" ||
                     keyword.startsWith("hey sky dive ") ||
                     keyword.startsWith("sky dive [unk]")) ->
-                second
+                once
                     ?.replaceFirst(Regex("""(?i)^a (sky ?dive)\b"""), "Hey $1")
                     ?.replaceFirst(
                         Regex(
-                            """(?i)^(?:(?:a|hey) sky ?dives|his kai dive|skydai)[., ]+(?=(?:(?:can you|please) )?(?:draw|sketch) )"""
+                            """(?i)^(?:(?:a|hey) sky ?dives|his kai dive|skydai|a sky)[., ]+(?=(?:(?:can you|please) )?(?:draw|sketch) )"""
                         ),
-                        "Hey Skydive ",
+                        "Hey Freefall ",
                     )
             else -> second
         }
@@ -182,6 +298,7 @@ object Commands {
         // A clipped general transcript can still have an unambiguous keyword.
         // This only asks the second decoder to verify the wake and command together.
         val cue = clean(key).removePrefix("[unk] ")
+        if (isDefaultWake(name) && cue.startsWith("hey free fall")) return true
         if (acceptsBlu(name) && (cue == "hey blue" || cue.startsWith("hey blue "))) return true
         if (isDefaultWake(name) && cue.startsWith("hey sky dive ") && !words.contains("sky diving"))
             return true
@@ -234,6 +351,7 @@ object Commands {
                 key in
                     setOf(
                         "sky dive",
+                        "free fall",
                         "sky dive eye",
                         "sky div eye",
                         "ski div",
@@ -269,7 +387,10 @@ object Commands {
         val spoken =
             heard(
                 if (named && isDefaultWake(wake))
-                    clean.replace(Regex("(?i)^(?:hey )?sky(?:div|dev|deve|dove|dime) "), "skydive ")
+                    clean.replace(
+                        Regex("(?i)^(?:hey )?sky(?:div|dev|deve|dove|dime|dived) "),
+                        "skydive ",
+                    )
                 else clean,
                 wake,
                 !named,
@@ -442,6 +563,7 @@ object Commands {
                 a.substringAfter(" ") in setOf("camera", "photos", "maps", "settings")
         )
             return first
+        if (named && b == "open photos" && a.startsWith("show me my ") && !sensitive(a)) return b
         val verb = a.substringBefore(' ')
         if (!verb.equals(b.substringBefore(' '), true)) {
             if (
@@ -543,6 +665,17 @@ object Commands {
         return match.groupValues[1].ifEmpty { match.groupValues[2] }
     }
 
+    fun returnPhoto(command: String, local: String): String {
+        val clean =
+            command.replace(
+                Regex(
+                    """(?i) (?:and then|and|then) (?:share|send)(?: it| the (?:picture|photo))? (?:to|back to) ${Regex.escape(local)}$"""
+                ),
+                " and send it back",
+            )
+        return if (Capture.parse(clean)?.returnToPeer == true) clean else command
+    }
+
     fun route(raw: String, devices: Collection<String>): Pair<String?, String> {
         val text = raw.trim()
         for (name in devices.sortedByDescending { it.length }) {
@@ -581,6 +714,20 @@ object Commands {
                 .matchEntire(text.trim()) ?: return null
         if (match.groupValues.drop(1).any { it.contains(" then ", true) }) return null
         return match.groupValues[1] to match.groupValues[2]
+    }
+
+    /** Only explicit requests for ordinary text. Both phone names must match. */
+    fun pullText(raw: String, local: String, devices: Collection<String>): Pair<String, String>? {
+        val m =
+            Regex(
+                    """(?i)^copy (?:the |some )?(?:text|clipboard text) from (.{1,24}?) (?:and then|then|and) paste(?: it)? (?:in|into) (.{1,40}?) on (.{1,24})$"""
+                )
+                .matchEntire(raw.trim()) ?: return null
+        if (!m.groupValues[3].equals(local, true)) return null
+        val peer = devices.singleOrNull { it.equals(m.groupValues[1], true) } ?: return null
+        val app = m.groupValues[2]
+        if (Goal.blocked(app) || app.contains(" then ", true)) return null
+        return peer to app
     }
 
     fun transfer(text: String, names: Collection<String>): Triple<String, String, Boolean>? {

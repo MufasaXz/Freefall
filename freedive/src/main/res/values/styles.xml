@@ -1,9 +1,9 @@
 <resources>
-    <color name="pip_night">#080E23</color>
-    <color name="pip_night_surface">#1B294C</color>
-    <color name="pip_night_accent">#A8D9FF</color>
-    <color name="pip_night_muted">#C4CEE9</color>
-    <color name="pip_night_stroke">#3C527B</color>
+    <color name="pip_night">#090A10</color>
+    <color name="pip_night_surface">#1A1A24</color>
+    <color name="pip_night_accent">#D0BAFF</color>
+    <color name="pip_night_muted">#B7B5CA</color>
+    <color name="pip_night_stroke">#383645</color>
     <color name="pip_night_rose">#FFB3AF</color>
     <style name="Freedive" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/pip_night</item>

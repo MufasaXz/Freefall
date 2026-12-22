@@ -38,7 +38,7 @@ internal class AgentStrip(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         clipChildren = false
-        background = ui.shape(service.getColor(R.color.pip_night), 30).apply {
+        background = ui.shape(ui.ink, 30).apply {
             setStroke(ui.dp(1), 0x26FFFFFF)
         }
         elevation = ui.dp(6).toFloat()
@@ -52,11 +52,11 @@ internal class AgentStrip(
         contentDescription = service.getString(R.string.stop)
         setOnClickListener { service.showHandle() }
     }
-    private val subtitle = line(12, 0xFFCFC7FF.toInt()).apply {
+    private val subtitle = line(12,ui.muted).apply {
         id = R.id.agent_state
         maxLines = 1
     }
-    private val title = line(15, Color.WHITE).apply {
+    private val title = line(15,ui.primaryText).apply {
         id = R.id.screen_progress
         typeface = ui.strong
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

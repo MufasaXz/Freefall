@@ -1,13 +1,13 @@
 <resources>
     <string name="edit">编辑</string>
-    <string name="app_name">Skydive 助手</string>
+    <string name="app_name">Freefall 助手</string>
     <string name="initial_hint">输入或说出“十八乘以四”或“打开相机”。</string>
-    <string name="guide_ready">Skydive · 已就绪</string>
-    <string name="guide_intro">Skydive · 试试“圈出应用”或“画一道波浪”。</string>
+    <string name="guide_ready">Freefall · 已就绪</string>
+    <string name="guide_intro">Freefall · 试试“圈出应用”或“画一道波浪”。</string>
     <string name="guide_empty">读不到屏幕文字。请检查屏幕内容共享设置，或换个应用。</string>
     <string name="guide_context_off">屏幕内容共享已关闭。仍可计算或换算单位。</string>
     <string name="guide_local_hint">十八乘以四</string>
-    <string name="voice_disabled">请先在 Skydive 中启用语音，或直接输入。</string>
+    <string name="voice_disabled">请先在 Freefall 中启用语音，或直接输入。</string>
     <string name="guide_help">试试“搜索在哪里？”、“5英里转公里”、“打开相机”或“倒计时5分钟”。</string>
     <string name="guide_missing">当前画面中没有完全匹配的文字。</string>
     <string name="guide_duplicate">有多个匹配项，无法确定目标。</string>

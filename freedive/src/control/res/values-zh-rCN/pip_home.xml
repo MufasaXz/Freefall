@@ -8,7 +8,7 @@
     <string name="pip_mic">对 Blu 说话</string>
     <string name="pip_back">返回</string>
     <string name="pip_setup">设置 Blu</string>
-    <string name="pip_setup_step">在无障碍设置中，选择并启用 Skydive 控制。</string>
+    <string name="pip_setup_step">在无障碍设置中，选择并启用 Freefall 控制。</string>
     <string name="pip_setup_hint">在应用上方显示 Blu</string>
     <string name="pip_no_access">仅使用模型 · 会发送你的请求</string>
     <string name="pip_manual">手动控制 · 未选择模型</string>

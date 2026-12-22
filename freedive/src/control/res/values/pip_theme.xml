@@ -1,10 +1,10 @@
 <resources>
-    <color name="pip_paper">#F5F9FF</color>
-    <color name="pip_iris">#275BC5</color>
+    <color name="pip_paper">#F8F7FF</color>
+    <color name="pip_iris">#5B419A</color>
     <color name="pip_subtle">#646276</color>
-    <color name="pip_mist">#E5EEFF</color>
+    <color name="pip_mist">#EEEAFB</color>
     <color name="pip_stroke">#E7E4EC</color>
-    <color name="pip_blue">#ABC9F2</color>
+    <color name="pip_blue">#CEC0FF</color>
     <style name="PipTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/pip_night</item>
         <item name="android:windowLightStatusBar">false</item>

@@ -23,7 +23,7 @@ private const val EXPORT_SIZE = 2048
 // Pip omits long numbers when sharing screen labels.
 internal fun drawingName(time: LocalDateTime): String {
     val stamp = time.format(DateTimeFormatter.ofPattern("MMM d 'at' HH'h'mm", Locale.US))
-    return "Skydive drawing $stamp.png"
+    return "Freefall drawing $stamp.png"
 }
 
 internal fun RectF.inkPage() = RectF(this).apply { inset(width() * 0.075f, height() * 0.075f) }
@@ -58,7 +58,7 @@ internal fun Context.saveDrawing(drawing: InkDrawing): Boolean {
     val details = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, drawingName(LocalDateTime.now()))
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Skydive")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Freefall")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
     var pending: Uri? = null

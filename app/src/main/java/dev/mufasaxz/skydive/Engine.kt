@@ -29,7 +29,24 @@ class Engine(private val sky: Sky) {
     private val items
         get() = root?.let { screen?.nodes(it) }.orEmpty()
 
+    internal var task: TaskState? = null
+        private set
+
     private var sequence: Job? = null
+        set(value) {
+            field = value
+            sky.border.sync()
+            screen?.progress()
+            value?.invokeOnCompletion {
+                sky.mainExecutor.execute {
+                    if (sequence === value) {
+                        sky.border.sync()
+                        screen?.progress()
+                    }
+                }
+            }
+        }
+
     val navigating
         get() = sequence?.isActive == true
 
@@ -37,8 +54,20 @@ class Engine(private val sky: Sky) {
         sky.speak(s)
     }
 
+    internal fun forgetOnLock() {
+        lastDraft = null
+        lastConversation = null
+        recentSearch = null
+        cancel()
+        screen?.clear()
+        sky.show("")
+    }
+
     fun cancel() {
         generation++
+        pendingDrawing = null
+        task?.phase = TaskState.Phase.STOPPED
+        task = null
         sky.drawing.clear()
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
@@ -57,7 +86,7 @@ class Engine(private val sky: Sky) {
             screen!!.confirm(title, message, safe)
         else
             sky.ui?.confirm(title, message, accept = safe)
-                ?: status("Return to Skydive to confirm.")
+                ?: status("Return to Freefall to confirm.")
     }
 
     fun confirmHeard(proposal: String) {
@@ -103,6 +132,44 @@ class Engine(private val sky: Sky) {
             sky.show("Paused.")
             return
         }
+        if (
+            !fromPeer &&
+                s in
+                    setOf(
+                        "guide mode",
+                        "drive mode",
+                        "switch to guide mode",
+                        "switch to drive mode",
+                    )
+        ) {
+            val guide = s.endsWith("guide mode")
+            if (android.os.Build.VERSION.SDK_INT >= 31) BluControl.stop()
+            sky.prefs.edit().putBoolean("guide", guide).apply()
+            return status(
+                if (guide) "Guide mode. I’ll point things out without tapping."
+                else "Drive mode. I’ll follow your requests."
+            )
+        }
+        if (sky.guide && s !in setOf("clear", "help")) {
+            if (
+                s.startsWith("tap ") ||
+                    s.startsWith("highlight ") ||
+                    s.startsWith("guide ") ||
+                    s.startsWith("find ")
+            )
+                return target(text.substringAfter(" "), false)
+            return status(Guidance.next(text))
+        }
+        task = TaskState.plan(text, source)
+        android.util.Log.d(
+            "FreefallAgent",
+            "phase=plan sub_goals=${task?.subGoals?.size} remote=$fromPeer",
+        )
+        if (voiceFirst != null)
+            android.util.Log.d(
+                "FreefallVoice",
+                "transcript=received length=${text.length} indian=${sky.indianEnglish}",
+            )
         if (!fromPeer) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (s in setOf("hello", "hi", "hey", "hi blu", "hello blu"))
@@ -127,7 +194,7 @@ class Engine(private val sky: Sky) {
                     val ui = sky.ui
                     if (ui != null) BluControl.toggle(ui)
                     else if (BluControl.connected) BluControl.setFloating(visible)
-                    else return status("Open Skydive and tap Float Blu to enable it.")
+                    else return status("Open Freefall and tap Float Blu to enable it.")
                 }
                 if (visible == BluControl.floating)
                     status(if (visible) "Blu is floating." else "Blu is hidden.")
@@ -216,7 +283,7 @@ class Engine(private val sky: Sky) {
                             ?: return status("That phone is offline.")
                     }
                 if (sky.ui == null && screen == null)
-                    return status("Enable screen assistance to choose files outside Skydive.")
+                    return status("Enable screen assistance to choose files outside Freefall.")
                 val app =
                     file.app?.let { name ->
                         appIntent(name, false)?.component?.packageName
@@ -224,22 +291,65 @@ class Engine(private val sky: Sky) {
                                 "I couldn’t identify a unique installed app for that request."
                             )
                     }
-                sky.picker = Sky.Picker(peer, if (file.photo) "image/*" else "*/*", app)
+                sky.picker =
+                    Sky.Picker(
+                        peer,
+                        if (file.photo) "image/*" else "*/*",
+                        app,
+                        recipient = file.recipient,
+                    )
                 sky.ui?.checkPicker() ?: sky.bringUp()
                 return
             }
         if (!fromPeer) {
+            if (mesh != null)
+                Commands.pullText(text, sky.name, mesh.peers.keys)?.let { (peer, app) ->
+                    if (screen == null)
+                        return status("Enable screen assistance to paste in another app.")
+                    val pkg =
+                        appIntent(app, false)?.component?.packageName
+                            ?: return status("Name one installed destination app.")
+                    if (Commands.protectedPackage(pkg) || pkg == sky.packageName)
+                        return status("Choose an unprotected destination.")
+                    val state = TaskState.plan(text, peer)
+                    task = state
+                    guard(
+                        "Request text from $peer?",
+                        "The other phone chooses the text. Review it here before pasting in $app.",
+                    ) {
+                        mesh.requestText(peer) { value ->
+                            if (task === state && sky.unlocked && sky.session?.mesh === mesh) {
+                                state.copiedText = value
+                                guard("Paste in $app?", value) {
+                                    navigate(pkg, app) {
+                                        pasteOrdinary(value)
+                                        status("Pasted into the empty field in $app.")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return
+                }
             val transfer = Commands.transfer(text, mesh?.peers?.keys.orEmpty())
             if (transfer != null && mesh != null) {
                 val (to, query, copyVisible) = transfer
                 val value =
-                    if (copyVisible)
+                    if (
+                        copyVisible &&
+                            Commands.clean(query) in
+                                setOf("clipboard", "my clipboard", "clipboard text")
+                    )
+                        sky.ui?.clipboardText()
+                            ?: return status("Open Freefall with ordinary text on your clipboard.")
+                    else if (copyVisible)
                         items
                             .map { it.label() }
                             .distinct()
                             .singleOrNull { it.contains(query, true) }
                             ?: return status("Use a unique label on screen.")
                     else query
+                if (!shareable(value)) return status("Keep private codes on the original phone.")
                 if (value.length > 3500) return status("Select a shorter passage.")
                 guard("Send text to $to?", value) { mesh.sendText(to, value) }
                 return
@@ -257,13 +367,15 @@ class Engine(private val sky: Sky) {
             if (target != null) {
                 if (mesh?.peers?.get(target) == null)
                     return status("$target is offline. Pair it again in Local devices.")
-                if (!Commands.remoteAllowed(command))
+                if (!Commands.remoteAllowed(Commands.returnPhoto(command, sky.name)))
                     return status(
                         "Try taking a photo, opening an app or changing a device setting."
                     )
                 val link = mesh.peers[target]
-                guard("Send to $target?", command) {
-                    if (mesh.peers[target] === link) mesh.sendCommand(target, command)
+                val routed = Commands.returnPhoto(command, sky.name)
+                task = TaskState.plan(routed, target)
+                guard("Send to $target?", routed) {
+                    if (mesh.peers[target] === link) mesh.sendCommand(target, routed)
                     else status("The connection changed. Try again.")
                 }
                 return
@@ -271,7 +383,7 @@ class Engine(private val sky: Sky) {
         }
         Capture.parse(text)?.let { capture ->
             if (sky.ui == null && screen == null)
-                return status("Open Skydive or enable screen assistance to use the camera.")
+                return status("Open Freefall or enable screen assistance to use the camera.")
             val app =
                 capture.via?.let { via ->
                     appIntent(via, false)?.component?.packageName
@@ -295,6 +407,48 @@ class Engine(private val sky: Sky) {
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
+        if (!fromPeer) {
+            Touch.parse(s)?.let {
+                return gesture(it)
+            }
+            if (s in setOf("keyboard enter", "press enter", "tap enter", "submit search"))
+                return enterKey()
+            if (
+                s in setOf("take screenshot", "take a screenshot", "screenshot", "capture screen")
+            ) {
+                val service = screen ?: return status("Enable screen assistance first.")
+                if (root == null) return status("This screen is protected.")
+                val window = root?.windowId
+                return guard("Take a screenshot?", "Android will save this screen on your phone.") {
+                    if (
+                        root?.windowId != window ||
+                            !service.performGlobalAction(
+                                AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
+                            )
+                    )
+                        status("Android couldn’t capture this screen.")
+                }
+            }
+            Regex(
+                    """(?i)^(?:find contact|open (?:whatsapp )?contact) (.{1,60}?)(?: on whatsapp)?$"""
+                )
+                .matchEntire(text)
+                ?.let {
+                    val name = it.groupValues[1].trim()
+                    val ui = sky.ui ?: return status("Open Freefall to look up a contact.")
+                    return ui.resolveContact(name)
+                }
+            if (s in setOf("read clipboard", "read my clipboard")) {
+                val ui = sky.ui ?: return status("Open Freefall to use your clipboard.")
+                return guard(
+                    "Read the clipboard aloud?",
+                    "Only ordinary text from this phone will be read.",
+                ) {
+                    val clip = ui.clipboardText()
+                    status(clip ?: "No shareable clipboard text.")
+                }
+            }
+        }
         DeviceControls.parse(text)?.let { action ->
             return DeviceControls.perform(sky, action, ::launch)
         }
@@ -304,12 +458,18 @@ class Engine(private val sky: Sky) {
             val link =
                 source?.let { mesh?.peers?.get(it) }
                     ?: return status("The requesting device disconnected.")
-            if (sky.ui == null && screen == null) return status("Open Skydive to use the camera.")
+            if (sky.ui == null && screen == null) return status("Open Freefall to use the camera.")
             sky.picker = Sky.Picker(null, "image/*", null, true, true, link)
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
         if (!fromPeer) {
+            GoogleRoute.parse(text)?.let {
+                return google(it)
+            }
+            AppSequence.parse(text)?.let {
+                return switchApps(it)
+            }
             val namedRequest = Requests.parse(text)
             if (namedRequest is Request.Chat) return message(namedRequest, voiceFirst)
             if (namedRequest != null) return execute(namedRequest)
@@ -667,9 +827,66 @@ class Engine(private val sky: Sky) {
         ask(text, allowModel = !fromPeer)
     }
 
+    private fun enterKey() {
+        if (android.os.Build.VERSION.SDK_INT < 30)
+            return status("Keyboard actions need Android 11.")
+        val field =
+            items.singleOrNull { it.isFocused && it.isEditable && !it.isPassword }
+                ?: return status("Focus a text field first.")
+        val window = field.windowId
+        val value = field.text?.toString()
+        guard("Press Enter?", "This could submit a form or send a message.") {
+            if (
+                root?.windowId != window ||
+                    !field.refresh() ||
+                    !field.isFocused ||
+                    field.isPassword ||
+                    !field.isVisibleToUser ||
+                    field.text?.toString() != value ||
+                    !field.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
+            )
+                status("I couldn’t press Enter in that field.")
+            else status("Enter pressed. Check the result.")
+        }
+    }
+
+    private fun gesture(touch: Touch) {
+        val service = screen ?: return status("Enable screen assistance for gestures.")
+        val before = root ?: return status("This screen is unavailable.")
+        val pkg = before.packageName?.toString() ?: return
+        if (pkg == sky.packageName)
+            return status("Use hands-free voice or Float Blu inside the target app.")
+        val window = before.windowId
+        val state = items.map { it.label() to it.rect() }
+        val (x, y) = touch.points
+        service.glow(android.graphics.Rect(x - 12, y - 12, x + 12, y + 12), "${touch.kind} here")
+        guard(
+            "${touch.kind.replaceFirstChar(Char::uppercase)} in $pkg?",
+            "Check the highlighted location. A gesture may change the app.",
+        ) {
+            sequence =
+                scope.launch {
+                    if (
+                        items.map { it.label() to it.rect() } != state ||
+                            !service.inject(touch, window, pkg)
+                    )
+                        return@launch status("The target changed or the gesture was unavailable.")
+                    delay(780)
+                    val changed =
+                        root?.windowId != window || items.map { it.label() to it.rect() } != state
+                    task?.remember(touch.kind, "gesture", changed)
+                    status(
+                        if (changed) "Gesture completed. Check the result."
+                        else "No visible change. I stopped."
+                    )
+                }
+        }
+    }
+
     private fun copy(text: String) {
+        task?.copiedText = text
         sky.getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("Skydive", text))
+            .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
     }
 
@@ -677,7 +894,7 @@ class Engine(private val sky: Sky) {
         runCatching {
                 if (screen == null && sky.ui == null)
                     return status(
-                        "Enable screen assistance in Skydive permissions to open apps in the background."
+                        "Enable screen assistance in Freefall permissions to open apps in the background."
                     )
                 (screen ?: sky).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 status(progress)
@@ -686,9 +903,26 @@ class Engine(private val sky: Sky) {
     }
 
     private fun open(name: String) {
+        if (name.equals("video camera", true) || name.equals("camera in video mode", true))
+            return launch(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA), "Opening video camera.")
         if (name.equals("camera", true))
             return launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Opening Camera.")
         val matches = Apps.matches(name, launchers())
+        if (matches.isEmpty()) {
+            // Some vendors expose only an INFO entry point. Check launch intents
+            // only for a unique additional application label.
+            val pm = sky.packageManager
+            val other =
+                pm.getInstalledApplications(0)
+                    .filter { it.enabled && it.packageName != sky.packageName }
+                    .filter {
+                        Apps.canonical(pm.getApplicationLabel(it).toString()) ==
+                            Apps.canonical(name)
+                    }
+                    .mapNotNull { pm.getLaunchIntentForPackage(it.packageName) }
+                    .singleOrNull()
+            if (other != null) return launch(other, "Opening $name.")
+        }
         val app =
             matches.singleOrNull()
                 ?: return status(
@@ -745,7 +979,7 @@ class Engine(private val sky: Sky) {
         val service =
             screen
                 ?: return status(
-                    "Enable screen assistance in Skydive settings to navigate inside apps."
+                    "Enable screen assistance in Freefall settings to navigate inside apps."
                 )
         if (root?.packageName?.toString() != pkg) {
             val intent =
@@ -762,6 +996,93 @@ class Engine(private val sky: Sky) {
                 } catch (e: Exception) {
                     ensureActive()
                     status("The app screen changed. I stopped.")
+                }
+            }
+    }
+
+    private fun google(route: GoogleRoute) {
+        val url =
+            android.net.Uri.parse("https://www.google.com/search")
+                .buildUpon()
+                .appendQueryParameter("q", route.query)
+                .build()
+        val view = Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)
+        val pkg = view.resolveActivity(sky.packageManager)?.packageName
+        fun start() {
+            if (pkg == null || pkg == "android" || screen == null || Commands.protectedPackage(pkg))
+                return launch(
+                    view,
+                    "Choose a browser and open the result. Screen assistance can help with this.",
+                )
+            val service = screen ?: return
+            launch(view.setPackage(pkg), "Searching Google.")
+            sequence =
+                scope.launch {
+                    try {
+                        delay(750)
+                        Navigation(service, pkg).openResult(route)
+                        status("Opened the Google result.")
+                    } catch (e: Exception) {
+                        ensureActive()
+                        status(
+                            (e as? Navigation.Changed)?.message
+                                ?: "Check the results in your browser."
+                        )
+                    }
+                }
+        }
+        if (Dictation.requiresReview(route.query, sky.reviews, null))
+            guard("Search Google?", route.query, ::start)
+        else start()
+    }
+
+    private fun switchApps(plans: List<Workflow>) {
+        val service = screen ?: return status("Enable screen assistance for multi-app tasks.")
+        val tasks =
+            plans.map { plan ->
+                val intent =
+                    appIntent(requireNotNull(plan.app), false)
+                        ?: return status("I couldn’t identify ${plan.app}.")
+                val pkg = intent.component?.packageName ?: return
+                if (Commands.protectedPackage(pkg) || pkg == sky.packageName)
+                    return status("I can’t control that app.")
+                Triple(plan, intent, pkg)
+            }
+        sequence =
+            scope.launch {
+                try {
+                    for ((plan, intent, pkg) in tasks) {
+                        ensureActive()
+                        if (!sky.unlocked) return@launch
+                        service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        val nav = Navigation(service, pkg)
+                        nav.awaitApp()
+                        if (plan.actions.isNotEmpty()) nav.perform(plan)
+                        delay(500)
+                        if (root?.packageName?.toString() != pkg)
+                            throw Navigation.Changed("The app changed. I stopped.")
+                    }
+                    status("Finished the requested steps.")
+                } catch (e: Exception) {
+                    ensureActive()
+                    status((e as? Navigation.Changed)?.message ?: "I couldn’t finish that step.")
+                }
+            }
+    }
+
+    fun selectShareTarget(pkg: String, name: String, image: Boolean) {
+        val service = screen ?: return status("Choose $name and review the image before sending.")
+        sequence?.cancel()
+        sequence =
+            scope.launch {
+                try {
+                    status(Navigation(service, pkg).selectRecipient(name, image))
+                } catch (e: Exception) {
+                    ensureActive()
+                    status(
+                        (e as? Navigation.Changed)?.message
+                            ?: "Select $name and check before sending."
+                    )
                 }
             }
     }
@@ -805,6 +1126,21 @@ class Engine(private val sky: Sky) {
             }
         val request =
             if (first == null) command else command.copy(body = Dictation.polish(command.body))
+        if (
+            request.pkg == Apps.TG &&
+                request.recipient.matches(Regex("@[a-zA-Z0-9_]{5,32}")) &&
+                request.body.isBlank() &&
+                !request.readLatest
+        ) {
+            val deep =
+                Intent(
+                        Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://t.me/" + request.recipient.drop(1)),
+                    )
+                    .setPackage(Apps.TG)
+            if (deep.resolveActivity(sky.packageManager) != null)
+                return launch(deep, "Opening ${request.recipient} in Telegram.")
+        }
         navigate(request.pkg, app) {
             lastDraft = null
             lastConversation = null
@@ -818,7 +1154,18 @@ class Engine(private val sky: Sky) {
                 )
             if (!request.send && request.body.isNotBlank())
                 lastDraft = Draft(request, app, window, android.os.SystemClock.elapsedRealtime())
-            if (request.send) {
+            if (request.readLatest) {
+                val post =
+                    latest(request.recipient, window)
+                        ?: return@navigate status(
+                            "Chat open. I couldn’t identify the latest visible post."
+                        )
+                guard("Read this post aloud?", "It may contain private information.") {
+                    if (runCatching { latest(request.recipient, window) }.getOrNull() == post)
+                        status(post)
+                    else status("The post changed.")
+                }
+            } else if (request.send) {
                 val check =
                     Dictation.requiresReview(request.body, sky.reviews, first, request.recipient)
                 status(finishMessage(request, window, check, app))
@@ -925,46 +1272,24 @@ class Engine(private val sky: Sky) {
         val label = node.label()
         a.glow(rect, if (act) label else "Tap here · $label", tool = tool)
         if (!act) return status("Highlighted $name.")
-        val clickable =
-            generateSequence(node) { it.parent }
-                .take(4)
-                .firstOrNull { it.isClickable && it.isEnabled }
-                ?: return status("Tap the highlighted area yourself.")
+        val pkg = node.packageName?.toString() ?: return status("That app is unavailable.")
         val window = node.windowId
         val press = {
-            if (
-                root?.windowId != window ||
-                    !node.refresh() ||
-                    !clickable.refresh() ||
-                    node.label() != label ||
-                    node.rect() != rect ||
-                    !node.isVisibleToUser ||
-                    !clickable.isVisibleToUser
-            )
-                status("Screen changed. Try again.")
-            else {
-                a.acted()
-                if (clickable.performAction(Node.ACTION_CLICK))
-                    status("Done. Tapped ${label.take(48)}.")
-                else status("Tap it yourself.")
-            }
+            if (root?.windowId != window || root?.packageName?.toString() != pkg)
+                status("The screen changed. Try again.")
+            else navigate(pkg, pkg) { status(tapVisible(window, label, rect)) }
         }
         if (
             (Commands.canAutoTap(label) || (!sky.reviews && exact.size == 1)) &&
-                clickable == node &&
+                node.isClickable &&
+                node.isEnabled &&
                 !Goal.blocked(label) &&
                 !Goal.blocked(
                     node.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')
                 )
         )
             press()
-        else
-            guard(
-                "Tap “$label”?",
-                "Check the highlighted control and the app behind this prompt.",
-            ) {
-                press()
-            }
+        else guard("Tap “$label”?", "Check the highlighted control in $pkg.", press)
     }
 
     private fun offerModel(question: String, sketch: ((android.graphics.Path) -> Unit)? = null) {
@@ -985,7 +1310,7 @@ class Engine(private val sky: Sky) {
                 return@guard status("Model or access changed. Try again.")
             sky.session?.pause()
             if (!access) {
-                sky.ui?.askModel(question, sketch) ?: status("Open Skydive to ask your model.")
+                sky.ui?.askModel(question, sketch) ?: status("Open Freefall to ask your model.")
             } else if (BluControl.submit(question)) {
                 sky.show("Blu is working on it.")
                 sky.ui?.moveTaskToBack(true)
@@ -1038,7 +1363,8 @@ class Engine(private val sky: Sky) {
                             }
                             state = ai.checkStatus()
                         }
-                        // AICore may have started in another app. Recheck while Skydive is visible.
+                        // AICore may have started in another app. Recheck while Freefall is
+                        // visible.
                         var checks = 0
                         while (
                             state == FeatureStatus.DOWNLOADING && sky.ui != null && checks++ < 30
@@ -1063,33 +1389,86 @@ class Engine(private val sky: Sky) {
             }
     }
 
+    private var pendingDrawing: Pair<DrawingRequest, Long>? = null
+
+    fun resumeDrawing() {
+        val (request, until) = pendingDrawing ?: return
+        pendingDrawing = null
+        if (
+            sky.unlocked &&
+                android.os.SystemClock.elapsedRealtime() < until &&
+                sky.drawing.overlayHost() != null
+        )
+            draw(request)
+    }
+
     private fun draw(request: DrawingRequest) {
         val idea = request.idea
-        if (request.writing) {
-            if (!sky.drawing.show(words = idea))
-                status("To write over other apps, allow drawings in Skydive permissions.")
-            else sky.show("Say clear to dismiss.")
+        if (request.destination != null && sky.drawing.overlayHost() == null) {
+            val ui = sky.ui ?: return status("Allow display over other apps in Freefall first.")
+            pendingDrawing = request to (android.os.SystemClock.elapsedRealtime() + 90000L)
+            ui.borderPermission()
             return
         }
+        if (request.writing) return displayDrawing(request, null)
         if (idea.isBlank()) {
-            sky.ui?.sketch("") ?: status("Open Skydive and tap Draw to start a sketch.")
+            sky.ui?.sketch("") ?: status("Open Freefall and tap Draw to start a sketch.")
             return
         }
-        val path = Markings.illustration(idea) ?: return illustrate(idea, request.overlay)
-        displayDrawing(idea, path, request.overlay)
+        val path = Markings.illustration(idea) ?: return illustrate(request)
+        displayDrawing(request, path)
     }
 
-    private fun displayDrawing(idea: String, path: android.graphics.Path, overlay: Boolean) {
+    private fun displayDrawing(request: DrawingRequest, path: android.graphics.Path?) {
         val ui = sky.ui
-        if ((overlay || ui == null) && sky.drawing.show(path)) {
-            sky.show("Say clear to dismiss.")
-        } else if (ui != null) {
-            ui.sketch(idea, path)
+        val target = request.destination
+        if (!request.overlay && ui != null) {
+            ui.sketch(request.idea, path)
             status("Drawing ready. Tap Save PNG to keep it.")
-        } else status("Allow drawings over apps in Skydive permissions or open Skydive to draw.")
+            return
+        }
+        fun show() {
+            if (sky.drawing.show(path, request.idea.takeIf { request.writing }, target != null))
+                sky.show("Say clear to dismiss.")
+            else status("Allow drawings over apps in Freefall or open Freefall to draw.")
+        }
+        if (target == null) return show()
+        val home = target == "home"
+        val intent =
+            if (home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            else
+                appIntent(target, false)
+                    ?: return status("I couldn’t identify $target on this phone.")
+        val expected =
+            intent.component?.packageName ?: intent.resolveActivity(sky.packageManager)?.packageName
+        if (!home && (expected == null || Commands.protectedPackage(expected)))
+            return status("Drawings aren’t available over that app.")
+        try {
+            (screen ?: ui ?: sky).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            return status("I couldn’t open $target.")
+        }
+        sequence =
+            scope.launch {
+                delay(480)
+                repeat(18) {
+                    if (!sky.unlocked) return@launch
+                    if (
+                        screen == null ||
+                            expected == null ||
+                            root?.packageName?.toString() == expected
+                    ) {
+                        show()
+                        return@launch
+                    }
+                    delay(180)
+                }
+                status("I couldn’t verify $target. I stopped.")
+            }
     }
 
-    private fun illustrate(idea: String, overlay: Boolean) {
+    private fun illustrate(request: DrawingRequest) {
+        val idea = request.idea
         sky.show("Drawing on this phone…")
         job =
             scope.launch {
@@ -1100,7 +1479,7 @@ class Engine(private val sky: Sky) {
                             android.os.Build.VERSION.SDK_INT >= 31 &&
                             BluControl.modelName != null
                     ) {
-                        offerModel("Draw $idea") { path -> displayDrawing(idea, path, overlay) }
+                        offerModel("Draw $idea") { path -> displayDrawing(request, path) }
                     } else
                         status(
                             "I need a drawing model for that. Try a landscape, cat, dog, heart or rainbow offline."
@@ -1121,7 +1500,7 @@ class Engine(private val sky: Sky) {
                         ensureActive()
                         val drawing = Markings.strokes(raw)
                         if (drawing != null && sky.unlocked) {
-                            displayDrawing(idea, drawing, overlay)
+                            displayDrawing(request, drawing)
                         } else fallback()
                     } finally {
                         ai.close()

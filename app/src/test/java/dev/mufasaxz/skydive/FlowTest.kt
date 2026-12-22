@@ -21,6 +21,19 @@ class FlowTest {
     }
 
     @Test
+    fun screenOffDropsTypedTaskWithoutAnActiveMicrophoneSession() {
+        val controller = Robolectric.buildActivity(Main::class.java).setup()
+        val sky = controller.get().application as Sky
+        sky.engine.run("who is connected")
+        assertNotNull(sky.engine.task)
+        assertNull(sky.session)
+        sky.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertNull(sky.engine.task)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun setupAndControls() {
         val controller = Robolectric.buildActivity(Main::class.java).setup()
         val ui = controller.get()
@@ -29,8 +42,8 @@ class FlowTest {
             views(ui.window.decorView).filterIsInstance<TextView>().first {
                 it.text.startsWith(label)
             }
-        find("Get started").performClick()
-        (find("Skydive") as EditText).setText("Nova")
+        find("Continue").performClick()
+        (find("Freefall") as EditText).setText("Nova")
         (find("Main Phone") as EditText).setText("Studio")
         find("Continue").performClick()
         find("Continue without").performClick()
@@ -103,7 +116,7 @@ class FlowTest {
         val controller = Robolectric.buildActivity(Main::class.java).setup()
         val ui = controller.get()
         val sky = ui.application as Sky
-        for (option in listOf("Light", "Dark", "Gemini")) {
+        for (option in listOf("Day", "Night")) {
             sky.prefs.edit().putString("theme", option).commit()
             val colors = ui.palette()
             assertEquals(option.uppercase(), colors.name)

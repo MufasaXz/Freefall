@@ -157,6 +157,7 @@ class ControlService : AccessibilityService() {
         previous: PreviousExchange? = null, call: LiveConversation.Delegation? = null,
         voiceSource: SelectionSource? = null
     ): Boolean {
+        if (getSharedPreferences("setup",0).getBoolean("guide",false)) return false
         if (connected !== this || handle == null || model !== ModelSession.current) return false
         if ((previous != null || call != null) && (originWindow == null || !sameWindow(originWindow))) return false
         if (call == null && LiveCallService.active) return false

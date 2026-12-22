@@ -13,7 +13,7 @@
     <string name="control_unavailable">Blu couldn’t open. Check Accessibility in Android Settings.</string>
     <string name="control_model_setup">Choose a model</string>
     <string name="control_model_ready">%1$s · %2$s</string>
-    <string name="control_access_description">Blu can read text, tap, scroll, drag and type in your apps. Your model receives your request and, if you enable agent mode, visible text at each step. Sharing screenshots is a separate choice in Skydive. Turn this service off to disconnect Blu. On Android 13 and later, Blu can also use your keyboard to enter text and submit searches.</string>
+    <string name="control_access_description">Blu can read text, tap, scroll, drag and type in your apps. Your model receives your request and, if you enable agent mode, visible text at each step. Sharing screenshots is a separate choice in Freefall. Turn this service off to disconnect Blu. On Android 13 and later, Blu can also use your keyboard to enter text and submit searches.</string>
     <string name="control_service_label">Blu Control</string>
     <string name="control_service_summary">Let Blu use your apps when you ask</string>
     <item type="id" name="control_access" />

@@ -9,9 +9,9 @@
     <string name="pip_tile_add">添加“问问 Blu”</string>
     <string name="pip_tile_added">已添加“问问 Blu”</string>
     <string name="pip_gesture">助手手势</string>
-    <string name="pip_gesture_help">将 Skydive 设为默认数字助理，就能使用手机的助手手势打开 Blu。</string>
+    <string name="pip_gesture_help">将 Freefall 设为默认数字助理，就能使用手机的助手手势打开 Blu。</string>
     <string name="pip_choose_assistant">选择助理</string>
-    <string name="pip_change_assistant">已选择 Skydive · 更改</string>
+    <string name="pip_change_assistant">已选择 Freefall · 更改</string>
     <string name="pip_shortcuts">主屏幕</string>
-    <string name="pip_shortcuts_help">长按 Skydive 图标，选择“问问 Blu”或“设置”。也可以将快捷方式拖到主屏幕上，方便下次使用。</string>
+    <string name="pip_shortcuts_help">长按 Freefall 图标，选择“问问 Blu”或“设置”。也可以将快捷方式拖到主屏幕上，方便下次使用。</string>
 </resources>

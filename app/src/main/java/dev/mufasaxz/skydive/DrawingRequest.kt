@@ -5,10 +5,12 @@ internal data class DrawingRequest(
     val idea: String,
     val overlay: Boolean,
     val writing: Boolean = false,
+    val destination: String? = null,
 ) {
     companion object {
-        private const val SCREEN =
-            """(?:on|over|across) (?:(?:the|my|this|your|our) )?(?:(?:mobile|phone|home|current) )?(?:screen|display)"""
+        private const val SURFACE =
+            """(?:on|over|across) (?:(?:the|my|this|your|our) )?(?:(?:mobile|phone|home|current) )?(?:screen|display)|(?:on|over) (?:the |my )?(?:homescreen|launcher|current app|this app|any app)"""
+        private const val SCREEN = "(?:$SURFACE)"
         private val prefix = Regex("(?i)^$SCREEN[, ]+")
         private val suffix = Regex("(?i) $SCREEN$")
         private val start =
@@ -27,6 +29,11 @@ internal data class DrawingRequest(
             var value = raw.trim().trimEnd('.', '?', '!', ',').replace(polite, "")
             if (value.isEmpty() || value.length > 180 || negation.containsMatchIn(value))
                 return null
+            val home =
+                Regex(
+                    """(?i)\b(?:on|over|across) (?:(?:my|the|this|our|your) )?(?:home ?screen|launcher)\b"""
+                )
+            var destination = if (home.containsMatchIn(value)) "home" else null
             var onScreen = prefix.containsMatchIn(value)
             if (onScreen) value = value.replaceFirst(prefix, "")
             val write = value.startsWith("write ", true)
@@ -40,9 +47,25 @@ internal data class DrawingRequest(
                 value = value.replaceFirst(prefix, "").replace(suffix, "").trim()
                 onScreen = true
             }
+            if (!onScreen && !write) {
+                val target =
+                    Regex(
+                            """(?i)^(.*?) (?:on|over|in) (?:the )?([\p{L}\p{N} ._-]{2,40}?)(?: app)?$"""
+                        )
+                        .matchEntire(value)
+                if (
+                    target != null &&
+                        !Regex("""(?i)\b(?:then|send|delete|and|tap)\b""")
+                            .containsMatchIn(target.groupValues[2])
+                ) {
+                    destination = target.groupValues[2]
+                    value = target.groupValues[1]
+                    onScreen = true
+                }
+            }
             if (write)
                 return if (onScreen && value.isNotBlank())
-                    DrawingRequest(value.take(55), true, true)
+                    DrawingRequest(value.take(55), true, true, destination)
                 else null
             value = Commands.clean(value.replace(polite, "").replaceFirst(filler, ""))
             if (shapeCommand(value) != null && !value.contains(" and ")) return null
@@ -67,7 +90,11 @@ internal data class DrawingRequest(
                     "blank" -> ""
                     else -> value
                 }
-            return DrawingRequest(if (onScreen && idea.isEmpty()) "blu" else idea, onScreen)
+            return DrawingRequest(
+                if (onScreen && idea.isEmpty()) "blu" else idea,
+                onScreen,
+                destination = destination,
+            )
         }
     }
 }

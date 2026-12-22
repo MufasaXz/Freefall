@@ -93,15 +93,15 @@ internal class AnswerOverlay(
             background = null
             minHeight = ui.dp(48)
             setPaddingRelative(ui.dp(14), 0, 0, 0)
-            setTextColor(ui.ink)
-            setHintTextColor(service.getColor(R.color.pip_subtle))
+            setTextColor(ui.primaryText)
+            setHintTextColor(ui.muted)
             imeOptions = (imeOptions and EditorInfo.IME_MASK_ACTION.inv()) or EditorInfo.IME_ACTION_SEND or
                 EditorInfo.IME_FLAG_NO_FULLSCREEN
             setOnFocusChangeListener { _, focused -> if (focused) edit() }
             setOnClickListener { edit() }
             onEditorSubmit(EditorInfo.IME_ACTION_SEND) { submit() }
         }
-        private val body = ui.label(size = 19, color = ui.ink).apply {
+        private val body = ui.label(size = 19, color = ui.primaryText).apply {
             id = R.id.pip_answer_text
             if (draft != null) textSize = 16f
             else if ('\n' !in reply && paint.measureText(reply) <= ui.dp(270)) typeface = ui.strong
@@ -142,9 +142,9 @@ internal class AnswerOverlay(
             val paper = ui.column().apply {
                 minimumWidth = ui.dp(if (input == null) 204 else 266)
                 setPadding(0, 0, 0, ui.dp(if (input == null) 15 else 10))
-                background = ui.shape(service.getColor(R.color.pip_paper), 23).apply {
+                background = ui.shape(ui.surface, 23).apply {
                     orientation = GradientDrawable.Orientation.TL_BR
-                    colors = intArrayOf(0xFFF1ECFF.toInt(), 0xFFFFFEFD.toInt(), 0xFFFFF6EE.toInt())
+                    colors = intArrayOf(ui.surface,ui.ink,ui.surface)
                     setStroke(ui.dp(1), 0x30222136)
                 }
                 elevation = ui.dp(5).toFloat()
@@ -173,8 +173,8 @@ internal class AnswerOverlay(
         private fun composer(field: EditText) = LinearLayout(service).apply {
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
-            background = ui.shape(0xEFFFFFFF.toInt(), 24).apply {
-                setStroke(ui.dp(1), service.getColor(R.color.pip_stroke))
+            background = ui.shape(ui.surface, 24).apply {
+                setStroke(ui.dp(1), ui.stroke)
             }
             addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             val iris = service.getColor(R.color.pip_iris)

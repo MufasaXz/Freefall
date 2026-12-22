@@ -19,10 +19,10 @@ internal fun speechIntent(languageTag: String?) = Intent(RecognizerIntent.ACTION
     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
     if (languageTag?.startsWith("en-", ignoreCase = true) == true) {
         // Leave time for a pause between the chat name and the message.
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 950L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
         if (Build.VERSION.SDK_INT >= 33) {
-            val terms = arrayListOf("Skydive", "Blu", "Telegram", "WhatsApp", "YouTube", "selfie",
+            val terms = arrayListOf("Freefall", "Blu", "Telegram", "WhatsApp", "YouTube", "selfie",
                 "click a pic", "group chat", "draw on my screen", "sketch", "smiley", "torch")
             if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru"))
             putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, terms)
@@ -318,6 +318,8 @@ private class AndroidVoiceInput(
 
     private val timer = Handler(Looper.getMainLooper())
     private var listenRequested = false
+    private var retried=false
+    private var focus:SpeechFocus?=null
 
     override fun checkLocale(languageTag: String?, result: (SpeechSupport) -> Unit) {
         if (Build.VERSION.SDK_INT < 33) {
@@ -371,11 +373,22 @@ private class AndroidVoiceInput(
     }
 
     override fun listen(listener: VoiceInput.Listener, languageTag: String?) {
+        if(focus==null) focus=SpeechFocus(context) { listener.error(SpeechRecognizer.ERROR_AUDIO) }.also { it.acquire() }
         val captureTimeout = Runnable { listener.timeout() }
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onPartialResults(partialResults: Bundle?) = listener.partial(transcript(partialResults))
             override fun onResults(results: Bundle?) = listener.result(transcript(results))
-            override fun onError(error: Int) = listener.error(error)
+            override fun onError(error: Int) {
+                if (!listenRequested) return
+                if (!retried && error in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                    retried=true
+                    timer.removeCallbacksAndMessages(null)
+                    timer.postDelayed({
+                        if (listenRequested) try { listen(listener,languageTag) }
+                        catch (_:RuntimeException) { listener.error(error) }
+                    },300L)
+                } else listener.error(error)
+            }
             override fun onReadyForSpeech(params: Bundle?) = listener.ready()
             override fun onBeginningOfSpeech() = listener.ready()
             override fun onRmsChanged(rmsdB: Float) = listener.level(rmsdB)
@@ -402,7 +415,9 @@ private class AndroidVoiceInput(
 
     override fun cancel() {
         timer.removeCallbacksAndMessages(null)
-        if (listenRequested) recognizer.cancel()
+        focus?.close()
+        focus=null
+        if (listenRequested) { listenRequested=false; recognizer.cancel() }
     }
 
     override fun destroy() = recognizer.destroy()

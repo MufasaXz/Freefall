@@ -15,8 +15,10 @@ data class Control(
     val hint: String = "",
     val checked: Boolean? = null,
     val selected: Boolean = false,
+    val row: Int? = null,
+    val link: Boolean = false,
 ) {
-    val name = Commands.clean(label)
+    val name = Commands.clean(label.replace(direction, ""))
     val search
         get() =
             editable &&
@@ -35,6 +37,13 @@ data class Control(
                         "search telegram",
                         "search whatsapp",
                         "search messages",
+                        "search and explore",
+                        "explore",
+                        "search accounts",
+                        "ask meta ai or search",
+                        "search or ask meta ai",
+                        "search contacts",
+                        "search name or number",
                     ) || id in setOf("menuitem_search", "menu_search", "search_button"))
 
     val composer
@@ -56,15 +65,24 @@ data class Control(
     // Telegram sometimes combines the header and the member count into one
     // accessibility label. Strip only a structured count, never an arbitrary suffix.
     val chatTitle
-        get() = label.trim().replace(members, "").trim()
+        get() =
+            label
+                .replace(direction, "")
+                .trim()
+                .replaceFirst(chatKind, "")
+                .replace(members, "")
+                .trim()
 
     private companion object {
+        val direction = Regex("""[\u200e\u200f\u202a-\u202e\u2066-\u2069]""")
         val members =
             Regex(
-                """(?i)(?:, |\n)[0-9][0-9,]* (?:members?|subscribers?)(?:, [0-9][0-9,]* online)?$"""
+                """(?i)(?:,\s*|\n| · |\. )[0-9][0-9,.]*[km]? (?:members?|subscribers?|participants?)(?:, [0-9][0-9,]* online)?$"""
             )
         val chatKind =
-            Regex("""(?i)^(?:group|channel|supergroup|private group|public group)[.,:] +""")
+            Regex(
+                """(?i)^(?:group|channel|supergroup|private group|public group|public channel|private channel|contact)[.,:] +"""
+            )
     }
 
     fun title(recipient: String) =
@@ -81,17 +99,115 @@ data class Control(
                         "title",
                         "action_bar_title",
                         "toolbar_title",
+                        "action_bar_title_text_view",
+                        "thread_title",
                     ))
 
     fun result(recipient: String): Boolean {
-        val first =
-            label.replaceFirst(chatKind, "").substringBefore('\n').substringBefore(", ").trim()
-        return clickable && !editable && Commands.clean(first) == Commands.clean(recipient)
+        if (
+            !clickable ||
+                editable ||
+                id in setOf("message_text", "message", "last_message", "subtitle", "status")
+        )
+            return false
+        val first = chatTitle.substringBefore('\n').substringBefore(", ").trim()
+        val target = Commands.clean(recipient)
+        return target.isNotBlank() &&
+            (Commands.clean(first) == target ||
+                target.startsWith("@") &&
+                    chatTitle.split(Regex("""\n|, | · """)).any { Commands.clean(it) == target })
     }
 }
 
 class Page(val window: Int, val controls: List<Control>) {
-    fun inChat(name: String) = controls.none { it.search } && controls.count { it.title(name) } == 1
+    fun inChat(name: String) =
+        controls.none { it.search || (it.editable && it.top && !it.composer) } &&
+            uniqueRow { it.title(name) } != null
+
+    // A row can expose both its content description and a nested title.
+    fun uniqueRow(predicate: (Control) -> Boolean): Int? =
+        controls.indices
+            .filter { predicate(controls[it]) }
+            .distinctBy { controls[it].row ?: it }
+            .singleOrNull()
+
+    fun queryField(query: String) = unique {
+        it.editable && !it.composer && it.value.equals(query, true)
+    }
+
+    fun resultIndex(query: String): Int? {
+        if (queryField(query) == null) return null
+        return uniqueRow { it.result(query) }
+    }
+
+    fun chatRow(query: String): Int? {
+        if (queryField(query) == null) return null
+        return uniqueRow { c ->
+            c.result(query) ||
+                (!c.clickable &&
+                    !c.editable &&
+                    !c.top &&
+                    (c.id in
+                        setOf(
+                            "contact_name",
+                            "chat_title",
+                            "conversation_contact_name",
+                            "contactpicker_row_name",
+                        ) ||
+                        Regex("""(?i)^(?:channel|group|supergroup)[.:,] """)
+                            .containsMatchIn(c.label)) &&
+                    c.copy(clickable = true).result(query))
+        }
+    }
+
+    fun recipientIndex(name: String): Int? {
+        if (controls.any { it.checked == true || it.selected || it.name == "send" }) return null
+        val i = resultIndex(name) ?: return null
+        return i.takeIf {
+            (!controls[i].top ||
+                controls[i].id in setOf("contact_name", "contactpicker_row_name", "chat_title")) &&
+                controls[i].name !in setOf("send", "next", "done", "share", "search", "cancel")
+        }
+    }
+
+    fun mediaSend(name: String): Int? {
+        val recipientIds =
+            setOf(
+                "recipient_name",
+                "send_to",
+                "recipient",
+                "selected_contact_name",
+                "recipient_text",
+                "contact_name",
+            )
+        if (
+            controls.any {
+                it.id in recipientIds && it.name.isNotBlank() && it.name != Commands.clean(name)
+            }
+        )
+            return null
+        if (
+            controls.any {
+                it.search || it.checked == true || it.selected && it.name != Commands.clean(name)
+            } ||
+                controls.none {
+                    it.name == Commands.clean(name) &&
+                        !it.editable &&
+                        (it.id in recipientIds || it.top)
+                } ||
+                controls.none {
+                    it.editable &&
+                        (it.id.contains("caption") ||
+                            it.hint.contains("caption", true) ||
+                            it.name.startsWith("add a caption"))
+                } ||
+                controls.any { it.editable && it.value.isNotBlank() }
+        )
+            return null
+        return uniqueRow {
+            it.clickable && !it.editable && it.name in setOf("send", "send photo", "send image")
+        }
+    }
 
     fun currentTitle(): String? {
         if (controls.any { it.search } || unique { it.composer } == null) return null
@@ -104,6 +220,8 @@ class Page(val window: Int, val controls: List<Control>) {
                         "chat_title",
                         "action_bar_title",
                         "toolbar_title",
+                        "action_bar_title_text_view",
+                        "thread_title",
                         "contact_name",
                     ) && it.title(it.chatTitle) && it.chatTitle.isNotBlank()
             }
@@ -137,7 +255,26 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     private var nodes = emptyList<Node>()
     private var entered = false
 
+    private fun actionNode(node: Node): Node? =
+        generateSequence(node) { it.parent }
+            .take(7)
+            .takeWhile {
+                it.windowId == node.windowId &&
+                    it.packageName?.toString() == pkg &&
+                    it.isEnabled &&
+                    !it.isPassword
+            }
+            .firstOrNull {
+                it.isVisibleToUser &&
+                    (it.isClickable ||
+                        it.actionList.any { action -> action.id == Node.ACTION_CLICK })
+            }
+
+    private val sky
+        get() = screen.application as Sky
+
     private fun snapshot(): Page? {
+        sky.engine.task?.phase = TaskState.Phase.OBSERVE
         val root = screen.root() ?: return null
         if (root.packageName?.toString() != pkg) {
             if (entered) throw Changed("The app changed. I stopped.")
@@ -146,23 +283,30 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         entered = true
         val top = root.rect().top + screen.dp(120)
         nodes = screen.nodes(root).filter { it.packageName?.toString() == pkg && it.isEnabled }
+        val indexes = nodes.withIndex().associate { it.value to it.index }
         return Page(
             root.windowId,
             nodes.map {
                 val hint = (it.hintText ?: it.contentDescription)?.toString().orEmpty()
                 val value = if (it.isShowingHintText) "" else it.text?.toString().orEmpty()
+                val action = actionNode(it)
                 Control(
                     it.label(),
                     it.viewIdResourceName.orEmpty().substringAfterLast('/'),
                     it.rect().centerY() <= top,
                     it.isEditable,
                     value,
-                    it.isClickable ||
-                        it.parent?.isClickable == true ||
-                        it.parent?.parent?.isClickable == true,
+                    action != null,
                     hint,
                     if (it.isCheckable) it.isChecked else null,
                     it.isSelected,
+                    action?.let(indexes::get),
+                    it.isHeading ||
+                        it.className?.toString()?.endsWith("Link") == true ||
+                        it.extras
+                            .getCharSequence("AccessibilityNodeInfo.roleDescription")
+                            ?.toString()
+                            ?.lowercase() in setOf("link", "heading"),
                 )
             },
         )
@@ -180,7 +324,16 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         throw Changed(reason)
     }
 
-    private fun act(page: Page, index: Int, text: String? = null) {
+    private suspend fun act(
+        page: Page,
+        index: Int,
+        text: String? = null,
+        recover: Boolean = false,
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (sky.guide) throw Changed("Guide mode is on.")
+        val task = sky.engine.task
+        task?.phase = TaskState.Phase.ACT
         val node = nodes[index]
         if (
             screen.root()?.windowId != page.window ||
@@ -197,15 +350,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         screen.acted()
         val ok =
             if (text == null) {
-                val clickable =
-                    generateSequence(node) { it.parent }
-                        .take(3)
-                        .firstOrNull {
-                            it.isClickable &&
-                                it.isVisibleToUser &&
-                                it.isEnabled &&
-                                it.packageName?.toString() == pkg
-                        }
+                val clickable = actionNode(node)
+                val expected = page.controls[index].row?.let { nodes[it] }
+                if (expected != null && clickable != expected) throw Changed("The row changed.")
                 clickable?.performAction(Node.ACTION_CLICK) == true
             } else
                 node.isEditable &&
@@ -216,15 +363,94 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                         },
                     )
+        val action = if (text == null) "click" else "set_text"
+        val bounds = node.rect()
+        task?.phase = TaskState.Phase.VERIFY
+        delay(620)
+        val after = snapshot()
+        val changed =
+            after != null && (after.window != page.window || after.controls != page.controls)
+        task?.remember(action, if (ok) "accepted" else "declined", changed)
+        android.util.Log.d("FreefallAction", "action=$action accepted=$ok screen_changed=$changed")
+        if (after == null || after.window != page.window) {
+            if (!ok) throw Changed("The app changed.")
+            return
+        }
+        if (text != null && after.controls.none { it.editable && it.value == text }) {
+            if (
+                node.refresh() &&
+                    node.isEditable &&
+                    !node.isPassword &&
+                    node.isFocused &&
+                    (node.isShowingHintText || node.text.isNullOrEmpty()) &&
+                    node.actionList.any { it.id == Node.ACTION_PASTE } &&
+                    !Goal.blocked(page.controls[index].hint)
+            ) {
+                review(
+                    "Use the clipboard?",
+                    "The field didn’t accept typing. Replace your clipboard with this text and paste it?\n\n$text",
+                )
+                if (
+                    screen.root()?.windowId != page.window ||
+                        !node.refresh() ||
+                        !node.isFocused ||
+                        node.isPassword ||
+                        !node.isVisibleToUser ||
+                        node.rect() != bounds ||
+                        node.packageName?.toString() != pkg ||
+                        !(node.isShowingHintText || node.text.isNullOrEmpty())
+                )
+                    throw Changed("The field changed.")
+                val clipboard =
+                    screen.getSystemService(android.content.ClipboardManager::class.java)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Freefall", text))
+                task?.copiedText = text
+                screen.acted()
+                if (node.performAction(Node.ACTION_PASTE)) {
+                    delay(600)
+                    if (node.refresh() && node.text?.toString() == text) return
+                }
+            }
+            throw Changed("The text couldn’t be verified. Check the field.")
+        }
+        if (
+            text == null &&
+                recover &&
+                !changed &&
+                !bounds.isEmpty &&
+                node.refresh() &&
+                node.label() == page.controls[index].label &&
+                node.rect() == bounds &&
+                node.isVisibleToUser &&
+                !node.isPassword &&
+                node.isEnabled
+        ) {
+            val tap = Touch("tap", listOf(bounds.centerX(), bounds.centerY()), 65L)
+            if (screen.inject(tap, page.window, pkg)) {
+                delay(740)
+                val verify = snapshot()
+                val shifted =
+                    verify != null &&
+                        (verify.window != page.window || verify.controls != page.controls)
+                task?.remember("gesture", "tap", shifted)
+                if (shifted) return
+            }
+            throw Changed("The row didn’t open. I stopped before another tap.")
+        }
         if (!ok) throw Changed("This version of the app didn’t accept that action.")
     }
 
-    suspend fun search(query: String, chat: Boolean = false) {
+    suspend fun search(query: String, chat: Boolean = false): Int {
         var returned = false
         if (chat) {
             val (page, _) =
                 waitFor("I couldn’t reach the chat list.") { p ->
-                    if (p.controls.any { it.search || it.composer || it.searchButton }) 0 else -1
+                    if (
+                        p.controls.any { it.search || it.composer || it.searchButton } ||
+                            p.queryField(query) != null
+                    )
+                        0
+                    else -1
                 }
             if (page.controls.any { it.composer }) {
                 val up =
@@ -240,21 +466,29 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val (page, i) =
             waitFor("I couldn’t find Search in this app.") { p ->
                 if (returned && p.controls.any { it.composer }) -1
-                else p.unique { it.search } ?: p.unique { it.searchButton } ?: -1
+                else
+                    p.unique { it.search }
+                        ?: p.queryField(query)
+                        ?: p.uniqueRow { it.searchButton }
+                        ?: -1
             }
-        if (!page.controls[i].search) act(page, i)
+        if (!page.controls[i].editable) act(page, i, recover = true)
         val (input, field) =
-            waitFor("I couldn’t find an editable search box.") { it.unique { c -> c.search } ?: -1 }
+            waitFor("I couldn’t find an editable search box.") { p ->
+                p.unique { it.search }
+                    ?: p.queryField(query)
+                    ?: (if (page.controls[i].searchButton)
+                        p.unique { it.editable && it.top && !it.composer }
+                    else null)
+                    ?: -1
+            }
         if (!input.controls[field].value.equals(query, true)) {
             if (input.controls[field].value.isNotEmpty())
                 throw Changed("Clear the existing search first. I left it unchanged.")
             act(input, field, query)
         }
         if (!chat && android.os.Build.VERSION.SDK_INT >= 30) {
-            val (updated, j) =
-                waitFor("Search field changed.") {
-                    it.unique { c -> c.search && c.value == query } ?: -1
-                }
+            val (updated, j) = waitFor("Search field changed.") { it.queryField(query) ?: -1 }
             val n = nodes[j]
             if (
                 screen.root()?.windowId == updated.window &&
@@ -267,6 +501,141 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 n.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
             }
         }
+        return input.window
+    }
+
+    private suspend fun findRow(query: String, w: Int, picker: Boolean): Pair<Page, Int> {
+        val visited = mutableSetOf<Int>()
+        for (attempt in 0..5) {
+            // Remote channel results often arrive after the local results.
+            repeat(if (attempt == 0) 13 else 3) {
+                delay(260)
+                val page = snapshot() ?: return@repeat
+                if (page.window != w || page.queryField(query) == null) return@repeat
+                val matches =
+                    page.controls
+                        .withIndex()
+                        .filter { it.value.result(query) }
+                        .distinctBy { it.value.row ?: it.index }
+                if (matches.size > 1)
+                    throw Changed("More than one result matches $query. Choose one yourself.")
+                val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
+                if (i != null) return page to i
+            }
+            val page = snapshot() ?: break
+            if (
+                attempt == 5 ||
+                    page.window != w ||
+                    page.queryField(query) == null ||
+                    !visited.add(page.controls.hashCode())
+            )
+                break
+            val list =
+                nodes.indices
+                    .filter { i ->
+                        nodes[i].isScrollable &&
+                            nodes[i].actionList.any { a -> a.id == Node.ACTION_SCROLL_FORWARD }
+                    }
+                    .maxByOrNull { nodes[it].rect().height() } ?: break
+            scroll(page, list, true)
+        }
+        throw Changed("I couldn’t verify one result for $query. Check the results.")
+    }
+
+    suspend fun selectRecipient(name: String, image: Boolean): String {
+        if (pkg !in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) throw Changed("Select a contact.")
+        val picker = { page: Page ->
+            page.controls.any {
+                it.top &&
+                    (it.name.trimEnd('…', '.') in
+                        setOf(
+                            "send to",
+                            "share with",
+                            "select contact",
+                            "choose a contact",
+                            "select chat",
+                            "forward to",
+                            "choose a chat",
+                            "select a chat",
+                            "share to",
+                        ) || it.id in setOf("contact_picker_toolbar", "send_to_title"))
+            }
+        }
+        waitFor("Open the recipient picker in the sharing app.") { if (picker(it)) 0 else -1 }
+        sky.show("Selecting $name…")
+        val w = search(name, true)
+        delay(650)
+        val (page, i) = findRow(name, w, true)
+        act(page, i)
+        val (selected, _) =
+            waitFor("Check the recipient in the app.") { p ->
+                if (
+                    p.controls.any { it.selected || it.checked == true } ||
+                        p.controls.any {
+                            it.name in setOf("next", "add a caption", "add a caption…", "send") &&
+                                it.clickable
+                        }
+                )
+                    0
+                else -1
+            }
+        val manual = "Check $name and the attachment before sending."
+        if (!image) return manual
+        val next = selected.uniqueRow { it.clickable && it.name == "next" }
+        val chosen = selected.controls.filter { it.selected || it.checked == true }
+        if (next != null && chosen.singleOrNull()?.name == Commands.clean(name)) act(selected, next)
+        val (preview, send) = waitFor(manual) { it.mediaSend(name) ?: -1 }
+        val box = nodes[send].rect()
+        review(
+            "Send photo to $name?",
+            "Check the image and recipient in the app. This will tap Send once.",
+        )
+        val fresh = snapshot() ?: throw Changed(manual)
+        val j = fresh.mediaSend(name) ?: throw Changed(manual)
+        if (
+            fresh.window != preview.window ||
+                fresh.controls != preview.controls ||
+                nodes[j].rect() != box
+        )
+            throw Changed("The preview changed. I stopped.")
+        act(fresh, j)
+        return "Send pressed once. Check the conversation for delivery."
+    }
+
+    fun latest(name: String, window: Int): String? {
+        val p = snapshot() ?: return null
+        if (p.window != window || !p.inChat(name)) return null
+        return p.controls
+            .withIndex()
+            .filter { (_, c) ->
+                !c.top &&
+                    !c.editable &&
+                    c.label.isNotBlank() &&
+                    (c.id in setOf("message_text", "message_body", "chat_message_text") ||
+                        pkg == Apps.TG &&
+                            c.id.isBlank() &&
+                            c.label.length > 15 &&
+                            Regex("""(?i)\b(?:[0-2]?\d:[0-5]\d|views?|edited|forwarded from)\b""")
+                                .containsMatchIn(c.label))
+            }
+            .maxByOrNull { nodes[it.index].rect().bottom }
+            ?.value
+            ?.label
+            ?.take(1200)
+    }
+
+    private suspend fun profileMessage(name: String) {
+        val (p, i) =
+            waitFor("Check the Instagram profile before messaging.") { page ->
+                if (
+                    page.controls.none {
+                        it.top && it.name.removePrefix("@") == Commands.clean(name)
+                    } || page.controls.any { it.search }
+                )
+                    -1
+                else page.uniqueRow { it.clickable && it.name == "message" } ?: -1
+            }
+        act(p, i)
     }
 
     suspend fun chat(chat: Request.Chat, current: Boolean = false): Int {
@@ -274,15 +643,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         delay(420)
         if (snapshot()?.inChat(name) != true) {
             if (current) throw Changed("The conversation changed.")
-            search(name, true)
+            sky.show("Finding $name…")
+            val searchWindow = search(name, true)
             delay(620)
-            val (list, i) =
-                waitFor("I couldn’t verify a unique result for $name. Check the results.") { p ->
-                    if (p.controls.none { it.search && it.value.equals(name, true) }) -1
-                    else p.unique { it.result(name) } ?: -1
-                }
-            act(list, i)
+            val (list, i) = findRow(name, searchWindow, false)
+            delay(200)
+            val fresh = snapshot() ?: throw Changed("Search closed.")
+            val row = fresh.chatRow(name)
+            if (
+                fresh.window != list.window ||
+                    row == null ||
+                    fresh.controls[row].label != list.controls[i].label
+            )
+                throw Changed("Search results changed. Choose the chat manually.")
+            act(fresh, row, recover = true)
         }
+        if (pkg == Apps.INSTAGRAM && chat.body.isNotBlank() && snapshot()?.field(name) == null)
+            profileMessage(name)
         val (page, i) =
             waitFor("I couldn’t verify the title or message field for $name.") { p ->
                 if (chat.body.isBlank() && p.inChat(name)) 0 else p.field(name) ?: -1
@@ -343,6 +720,67 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "I tapped Send once. Please check the conversation."
     }
 
+    internal suspend fun pasteOrdinary(value: String) {
+        if (!shareable(value) || value.length !in 1..512)
+            throw Changed("This text can’t be transferred.")
+        val (p, i) =
+            waitFor("Choose an empty field. I didn’t paste anything.") { page ->
+                page.unique {
+                    it.editable &&
+                        it.value.isBlank() &&
+                        !Goal.blocked(it.hint + " " + it.id.replace('_', ' '))
+                } ?: -1
+            }
+        val box = nodes[i].rect()
+        screen.glow(box, "Paste here")
+        review("Use this field?", "Check the highlighted destination. Nothing will be submitted.")
+        val fresh = snapshot() ?: throw Changed("The field changed.")
+        if (
+            fresh.window != p.window ||
+                fresh.controls.getOrNull(i) != p.controls[i] ||
+                nodes[i].rect() != box
+        )
+            throw Changed("The field changed.")
+        act(fresh, i, value)
+        waitFor("I couldn’t verify the pasted text.") { page ->
+            if (page.window != p.window) -1
+            else page.unique { it.editable && it.id == p.controls[i].id && it.value == value } ?: -1
+        }
+    }
+
+    suspend fun awaitApp() {
+        waitFor("The app didn’t open in time.") {
+            if (it.controls.any { c -> c.name.isNotBlank() }) 0 else -1
+        }
+    }
+
+    internal suspend fun openResult(route: GoogleRoute) {
+        val (page, i) =
+            waitFor("Google is open. I couldn’t verify the requested result.") {
+                route.result(it) ?: -1
+            }
+        val bounds = nodes[i].rect()
+        screen.glow(bounds, "Google result")
+        review("Open this result?", page.controls[i].label)
+        val fresh = snapshot() ?: throw Changed("Search closed.")
+        val j = route.result(fresh) ?: throw Changed("Search results changed.")
+        if (
+            fresh.window != page.window ||
+                fresh.controls[j] != page.controls[i] ||
+                nodes[j].rect() != bounds
+        )
+            throw Changed("That result changed.")
+        act(fresh, j)
+        waitFor("I tapped the link. Check whether the page opened.") {
+            if (
+                it.window != fresh.window ||
+                    (route.result(it) == null && it.controls.any { c -> c.name.isNotEmpty() })
+            )
+                0
+            else -1
+        }
+    }
+
     suspend fun channel(title: String, videos: Boolean) {
         val (results, i) =
             waitFor("Search results are open. I couldn’t verify a unique channel named $title.") { p
@@ -366,6 +804,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     }
 
     private suspend fun review(title: String, body: String) {
+        sky.engine.task?.phase = TaskState.Phase.REVIEW
         val accepted =
             withTimeoutOrNull(26000L) {
                 val result = CompletableDeferred<Boolean>()
@@ -376,6 +815,56 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             screen.dismiss()
             throw Changed("Stopped before making changes.")
         }
+    }
+
+    // A direct tap can reference a label that has no accessibility click action.
+    // Re-resolve the original label at its original position after the review.
+    internal suspend fun tapVisible(
+        window: Int,
+        label: String,
+        rect: android.graphics.Rect,
+    ): String {
+        val current = snapshot() ?: throw Changed("That screen is no longer available.")
+        val i = current.uniqueRow { it.label == label } ?: throw Changed("The target changed.")
+        if (window != current.window || nodes[i].rect() != rect)
+            throw Changed("That target moved. Check it again.")
+        val control = current.controls[i]
+        val safeRetry =
+            (Commands.canAutoTap(label) || !control.clickable) &&
+                !Goal.blocked(label) &&
+                !Goal.blocked(control.id.replace('_', ' ')) &&
+                control.checked == null &&
+                !control.editable
+        act(current, i, recover = safeRetry)
+        val after = snapshot()
+        return if (after != null && (after.window != window || after.controls != current.controls))
+            "Tapped ${label.take(48)}. Check the result."
+        else "I couldn’t verify the tap. Check the screen."
+    }
+
+    private suspend fun scroll(page: Page, index: Int, down: Boolean) {
+        val node = nodes[index]
+        if (
+            screen.root()?.windowId != page.window ||
+                !node.refresh() ||
+                !node.isVisibleToUser ||
+                node.packageName?.toString() != pkg ||
+                !node.isScrollable ||
+                sky.guide
+        )
+            throw Changed("Screen changed.")
+        screen.acted()
+        val action = if (down) Node.ACTION_SCROLL_FORWARD else Node.ACTION_SCROLL_BACKWARD
+        val accepted = node.performAction(action)
+        delay(640)
+        val next = snapshot()
+        val changed = next != null && (next.window != page.window || next.controls != page.controls)
+        sky.engine.task?.remember("scroll", if (accepted) "accepted" else "declined", changed)
+        android.util.Log.d(
+            "FreefallAction",
+            "action=scroll accepted=$accepted screen_changed=$changed",
+        )
+        if (!changed) throw Changed("I couldn’t verify a change after scrolling.")
     }
 
     suspend fun perform(plan: Workflow): String {
@@ -403,21 +892,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                                     nodes[j].rect().let { it.width() * it.height() }
                                 } ?: -1
                         }
-                    val node = nodes[i]
-                    if (
-                        screen.root()?.windowId != p.window ||
-                            !node.refresh() ||
-                            !node.isVisibleToUser
-                    )
-                        throw Changed("Screen changed.")
-                    screen.acted()
-                    if (
-                        !node.performAction(
-                            if (action.down) Node.ACTION_SCROLL_FORWARD
-                            else Node.ACTION_SCROLL_BACKWARD
-                        )
-                    )
-                        throw Changed("I couldn’t scroll further.")
+                    scroll(p, i, action.down)
                 }
                 is Workflow.Type -> {
                     val (p, i) =
@@ -443,11 +918,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     val label =
                         if (action is Workflow.Tap) action.label
                         else (action as Workflow.Point).label
-                    fun find(p: Page) = p.unique {
-                        !it.editable &&
-                            it.name == Commands.clean(label) &&
-                            (action is Workflow.Point || it.clickable)
-                    }
+                    fun find(p: Page) =
+                        p.unique {
+                            !it.editable &&
+                                it.name == Commands.clean(label) &&
+                                (action is Workflow.Point || it.clickable)
+                        }
                     val (p, i) =
                         waitFor("I couldn’t find one visible control named $label.") {
                             find(it) ?: -1
@@ -477,7 +953,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             fresh.controls[j] != p.controls[i]
                     )
                         throw Changed("The control changed. I stopped.")
-                    act(fresh, j)
+                    act(
+                        fresh,
+                        j,
+                        recover =
+                            Commands.canAutoTap(label) &&
+                                !Goal.blocked(fresh.controls[j].id.replace('_', ' ')) &&
+                                fresh.controls[j].checked == null,
+                    )
+                    waitFor("I couldn’t verify a change after tapping $label.") {
+                        if (it.window != fresh.window || it.controls != fresh.controls) 0 else -1
+                    }
                 }
             }
         }
@@ -574,7 +1060,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             break
                         }
                         val canScroll =
-                            scrolls < 4 &&
+                            scrolls < 5 &&
                                 nodes.any {
                                     it.isScrollable &&
                                         it.actionList.any { a ->
@@ -655,9 +1141,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                                 throw Changed(
                                     "I couldn’t locate $target. Say a visible label to continue."
                                 )
-                            fun find(p: Page) = p.unique {
-                                it.clickable && !it.editable && it.name == next
-                            }
+                            fun find(p: Page) =
+                                p.unique { it.clickable && !it.editable && it.name == next }
                             val index = find(page) ?: throw Changed("That control is ambiguous.")
                             val selected = page.controls[index]
                             if (exact != null && step.desired != null) {

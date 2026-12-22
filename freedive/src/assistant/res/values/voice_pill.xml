@@ -1,5 +1,5 @@
 <resources>
-    <string name="pill_ask">Ask Skydive</string>
+    <string name="pill_ask">Ask Freefall</string>
     <string name="pill_starting">Starting voice…</string>
     <string name="pill_talk">Talk or type</string>
     <string name="pill_listening">Listening</string>

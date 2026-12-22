@@ -27,7 +27,7 @@ Java_dev_mufasaxz_skydive_CommandModel_decode(JNIEnv* env, jobject, jlong addres
     auto p = whisper_full_default_params(n >= 32000 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     p.n_threads = 3;
     p.language = "en";
-    p.initial_prompt = "Hey Skydive. Hey Blu. WhatsApp, Telegram, YouTube, PhonePe, Google Pay, FocusForge, BitChord, Termius. Cricket, Mumbai, Delhi. Camera, click a pic, selfie, picture, group chat, message. Draw a heart, smiley, cat or whale on my screen. Sketch.";
+    p.initial_prompt = "Hey Freefall. Hey Blu. WhatsApp, Telegram, YouTube, PhonePe, Google Pay, FocusForge, BitChord, Termius. Cricket, Mumbai, Delhi. Camera, click a pic, selfie, picture, group chat, message. Draw a heart, smiley, cat or whale on my screen. Sketch.";
     p.no_context = true;
     p.no_timestamps = true;
     p.single_segment = true;

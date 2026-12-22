@@ -37,7 +37,7 @@ class BluRenderTest {
     }
 
     @Test
-    fun adaptiveIconMasksKeepFaceAndEarsVisible() {
+    fun adaptiveIconMasksKeepFaceAndHeartVisible() {
         val icon = context.getDrawable(R.drawable.icon) as AdaptiveIconDrawable
         val masks =
             render("blu-icons", 768, 256) { canvas ->
@@ -68,17 +68,12 @@ class BluRenderTest {
         assertEquals(0, Color.alpha(masks.getPixel(0, 0)))
         for (i in 0..2) {
             val x = 256 * i
-            assertTrue(Color.blue(masks.getPixel(x + 45, 71)) > 190)
-            assertTrue(Color.blue(masks.getPixel(x + 210, 71)) > 190)
-            val eye = masks.getPixel(x + 97, 122)
-            val cheek = masks.getPixel(x + 121, 114)
-            if (i == 2) {
-                assertTrue(Color.red(eye) > 235)
-                assertTrue(Color.red(cheek) < 70)
-            } else {
-                assertTrue(Color.red(eye) < 80)
-                assertTrue(Color.red(cheek) > 230)
-            }
+            val eye = masks.getPixel(x + 92, 101)
+            val cheek = masks.getPixel(x + 121, 94)
+            val heart = masks.getPixel(x + 128, 180)
+            assertTrue(Color.red(eye) < 80)
+            assertTrue(Color.red(cheek) > 160)
+            if (i == 2) assertTrue(Color.red(heart) < 70) else assertTrue(Color.red(heart) > 230)
         }
     }
 
@@ -93,7 +88,7 @@ class BluRenderTest {
         context
             .getSharedPreferences("setup", Context.MODE_PRIVATE)
             .edit()
-            .putString("theme", "Gemini")
+            .putString("theme", "Night")
             .commit()
         val orb = Particles(context)
         orb.layout(0, 0, 640, 550)
@@ -162,14 +157,110 @@ class BluRenderTest {
     }
 
     @Test
+    fun dayModeAndPrivateGeminiSetup() {
+        val prefs = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+        prefs
+            .edit()
+            .putString("theme", "Day")
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .commit()
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = host.get()
+        val root = ui.findViewById<ViewGroup>(android.R.id.content)
+        fun draw(name: String) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, 720, 1536)
+            all(root).forEach {
+                it.animate().cancel()
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+            render(name, 720, 1536, root::draw)
+        }
+        draw("day")
+        val app = ui.application as Sky
+        app.engine.run("guide mode")
+        app.engine.run("open telegram and find the Cricket group")
+        assertTrue(app.status.startsWith("Open Telegram"))
+        assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
+        app.engine.run("drive mode")
+        assertFalse(app.guide)
+        all(root).filterIsInstance<TextView>().first { it.text == "Connect Gemini" }.performClick()
+        draw("gemini")
+        val field = all(root).filterIsInstance<android.widget.EditText>().single()
+        assertFalse(field.isSaveEnabled)
+        assertTrue(
+            ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        )
+        assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO, field.importantForAutofill)
+        all(root)
+            .filterIsInstance<TextView>()
+            .first { it.text == "Sign in to Google AI Studio" }
+            .performClick()
+        assertEquals(
+            "https://aistudio.google.com/apikey",
+            org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.dataString,
+        )
+        host.pause().stop().destroy()
+    }
+
+    @Test
+    fun intentGrantsAccessOnlyToSelectedImage() {
+        val uri = android.net.Uri.parse("content://test/images/5")
+        val intent = attachment(context, uri, "image/*")
+        assertEquals("image/*", intent.type)
+        assertEquals(uri, intent.clipData!!.getItemAt(0).uri)
+        assertEquals(
+            uri,
+            intent.getParcelableExtra(
+                android.content.Intent.EXTRA_STREAM,
+                android.net.Uri::class.java,
+            ),
+        )
+        assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+    }
+
+    // Optional fixed-clock optical review of the real Android view hierarchy.
+    @Test
+    fun exportIntroMotion() {
+        val directory = System.getenv("FREEFALL_MOTION_DIR") ?: return
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val root = host.get().findViewById<ViewGroup>(android.R.id.content)
+        val background = all(root).filterIsInstance<Backdrop>().single()
+        val bitmap = Bitmap.createBitmap(540, 1152, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(.75f, .75f)
+        var now = 0L
+        background.clock = { now }
+        for (index in 0 until 472) {
+            now = index * 1000L / 60
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, 720, 1536)
+            root.draw(canvas)
+            File(directory, "%04d.png".format(java.util.Locale.ROOT, index)).outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        host.pause().stop().destroy()
+    }
+
+    @Test
     fun homeAndTools() {
         val prefs = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
         prefs
             .edit()
             .putBoolean("setup", true)
             .putBoolean("handsFree", false)
-            .putBoolean("metBlu8", false)
-            .putString("theme", "Gemini")
+            .putBoolean("metBlu9", false)
+            .putString("theme", "Night")
             .commit()
         val controller = Robolectric.buildActivity(Main::class.java).setup()
         val ui = controller.get()
@@ -189,7 +280,7 @@ class BluRenderTest {
             render(file, 720, 1536, root::draw)
         }
         frame("first")
-        ShadowSystemClock.advanceBy(Duration.ofMillis(1800))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(3450))
         frame("welcome")
         find("Continue").performClick()
         frame("home")

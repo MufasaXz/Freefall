@@ -1,7 +1,6 @@
 package dev.mufasaxz.skydive
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Color
 
 enum class Palette(
@@ -16,41 +15,29 @@ enum class Palette(
     highlight: Long,
     shadow: Long,
 ) {
-    LIGHT(
+    DAY(
         false,
-        0xfffafcf9,
+        0xfff8f7fc,
         0xffffffff,
-        0xff11241a,
-        0xff435a4e,
-        0xff145b39,
+        0xff19162b,
+        0xff605c72,
+        0xff5b419a,
         0xffffffff,
-        0xffe0f4df,
-        0xff087241,
-        0xff07331e,
+        0xffe8e2fb,
+        0xff6338c3,
+        0xff9948a4,
     ),
-    DARK(
+    NIGHT(
         true,
-        0xff0e1411,
-        0xff1c2821,
-        0xffeff8ef,
-        0xffb3c8ba,
-        0xffa0edb1,
-        0xff08391e,
-        0xff173324,
-        0xff58dc94,
-        0xffefffe5,
-    ),
-    GEMINI(
-        true,
-        0xff080e23,
-        0xff1b294c,
+        0xff090a10,
+        0xff1a1a24,
         0xfff8f7ff,
-        0xffc4cee9,
-        0xffa8d9ff,
-        0xff102247,
-        0xff283e7a,
-        0xff69baff,
-        0xfffff3ce,
+        0xffb7b5ca,
+        0xffd0baff,
+        0xff26143d,
+        0xff282445,
+        0xffa696ff,
+        0xfffaedff,
     );
 
     val base = surface.toInt()
@@ -73,46 +60,19 @@ enum class Palette(
             )
         }
     val edge =
-        when (name) {
-            "GEMINI" ->
-                intArrayOf(
-                    0xff72caff.toInt(),
-                    0xff5482ff.toInt(),
-                    0xffbbeaff.toInt(),
-                    0xff7c95ff.toInt(),
-                    0xff72caff.toInt(),
-                )
-            "DARK" ->
-                intArrayOf(
-                    0xff60efaf.toInt(),
-                    0xffcbff92.toInt(),
-                    0xff42d8b2.toInt(),
-                    0xff9affcc.toInt(),
-                    0xff60efaf.toInt(),
-                )
-            else ->
-                intArrayOf(
-                    0xff0e9c6c.toInt(),
-                    0xff88eb9b.toInt(),
-                    0xff1f936b.toInt(),
-                    0xff60e3b7.toInt(),
-                    0xff0e9c6c.toInt(),
-                )
-        }
+        intArrayOf(
+            0xffcfadff.toInt(),
+            0xff8074f8.toInt(),
+            0xffedc5ff.toInt(),
+            0xff928bff.toInt(),
+            0xffcfadff.toInt(),
+        )
 }
 
-fun Context.palette(): Palette {
-    val theme = getSharedPreferences("setup", Context.MODE_PRIVATE).getString("theme", "System")
-    return when (theme) {
-        "Light" -> Palette.LIGHT
-        "Dark" -> Palette.DARK
-        "Gemini" -> Palette.GEMINI
-        else ->
-            if (
-                resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                    Configuration.UI_MODE_NIGHT_YES
-            )
-                Palette.DARK
-            else Palette.LIGHT
-    }
-}
+fun Context.palette(): Palette =
+    if (
+        getSharedPreferences("setup", Context.MODE_PRIVATE).getString("theme", null) in
+            setOf("Day", "Light")
+    )
+        Palette.DAY
+    else Palette.NIGHT

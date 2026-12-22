@@ -28,7 +28,7 @@ internal class AgentRun(
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
     private val tree get() = service.tree
-    private val journal = AgentJournal()
+    private val journal = AgentJournal { android.util.Log.d("FreefallAction",it) }
     private var lastIssue = R.string.agent_stuck
     private val ink = PipInkOverlay(service) { fail(R.string.agent_paper_lost) }
     private val answer = AnswerOverlay(service, manager)
@@ -290,7 +290,7 @@ internal class AgentRun(
                     }
                 }
             })
-            service.agentImage(current, onBusy) { image ->
+            service.agentImage(current, fresh, onBusy) { image ->
                 if (!active || token != generation || !guard()) return@agentImage
                 if (image == null) return@agentImage plan(null)
                 read({ tree.agentObservation(current, ::valid) }) check@{ result ->
@@ -423,6 +423,7 @@ internal class AgentRun(
     }
 
     private fun consider(action: AgentAction) {
+        android.util.Log.d("FreefallAgent","decision=${action.javaClass.simpleName} turn=${journal.turns} marks=${screen?.items?.size ?: 0}")
         // A private draft never authorizes screen access or another app.
         if (draft && action !is AgentAction.Draft && action !is AgentAction.Answer && action != AgentAction.Blocked) {
             return fail(R.string.agent_manual)
@@ -1316,7 +1317,7 @@ internal class AgentRun(
                     if (remaining) return@read afterChange(120, ::check)
                     if (entry != null || after == null) return@read fail(R.string.agent_unverified)
                     journal.accepted(summary)
-                    return@read retry("Android accepted $summary. No labels changed. Filled fields are hidden. Do not repeat it.")
+                    return@read retry("Android accepted $summary. No screen change. Do not repeat the same tap. Check a different control, submit a focused search or scroll. Filled fields are hidden.")
                 }
                 if (!guard()) return@read
                 val search = currentSearch

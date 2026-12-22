@@ -2,5 +2,5 @@
     <string name="quick_timer_long">Set a timer</string>
     <string name="quick_place_short">Places</string>
     <string name="quick_tile">New command</string>
-    <string name="quick_description">Enter a Skydive command</string>
+    <string name="quick_description">Enter a Freefall command</string>
 </resources>

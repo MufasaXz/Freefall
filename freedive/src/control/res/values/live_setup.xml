@@ -22,7 +22,7 @@
     <string name="live_cancelled">Screen sharing cancelled. No session started.</string>
     <string name="live_cannot_start">Couldn’t start sharing. Check your model and permissions, then try again.</string>
     <string name="live_joyride">Open Joyride</string>
-    <string name="live_joyride_detail">Joyride is an experimental third-party app. Sign in there with a ChatGPT account that has access to its Skydive service. Joyride manages screen and mic sharing.</string>
+    <string name="live_joyride_detail">Joyride is an experimental third-party app. Sign in there with a ChatGPT account that has access to its Freefall service. Joyride manages screen and mic sharing.</string>
     <string name="live_joyride_open">Open Joyride</string>
     <string name="live_joyride_github">View Joyride on GitHub</string>
     <string name="live_joyride_error">Couldn’t open Joyride or its website.</string>

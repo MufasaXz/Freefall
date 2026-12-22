@@ -63,9 +63,12 @@ class DotSketch(c: Context) : View(c) {
     private var x = 0f
     private var y = 0f
     private var dirty = true
-    private val colors = intArrayOf(0xff80f4ff.toInt(), 0xff73aaff.toInt(), 0xffbd92ff.toInt())
+    private val colors =
+        if (context.palette().dark)
+            intArrayOf(0xffe6d2ff.toInt(), 0xffa79bff.toInt(), 0xffebaaff.toInt())
+        else intArrayOf(0xff4c3679.toInt(), 0xff7451c3.toInt(), 0xff863686.toInt())
     private val tint = LinearGradient(4f, 4f, 96f, 96f, colors, null, Shader.TileMode.CLAMP)
-    private val paper = 0xff09142e.toInt()
+    private val paper = context.palette().base
 
     init {
         contentDescription = "Draw with your finger to add dots"
@@ -193,7 +196,7 @@ class DotSketch(c: Context) : View(c) {
                         "Blu-${System.currentTimeMillis()}.png",
                     )
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Skydive")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Freefall")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
             runCatching {

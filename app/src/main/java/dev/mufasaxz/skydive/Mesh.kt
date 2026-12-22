@@ -139,42 +139,45 @@ class Mesh(private val session: Session, private val sky: Sky) {
         if (nearby) advertise()
         scope.launch {
             runCatching {
-                val (ssl, cert) = withContext(Dispatchers.IO) { hostContext() }
-                certificate = cert
-                addresses =
-                    NetworkInterface.getNetworkInterfaces()
-                        .toList()
-                        .filter {
-                            it.isUp &&
-                                !it.isLoopback &&
-                                !it.name.startsWith("rmnet") &&
-                                !it.name.startsWith("tun")
+                    val (ssl, cert) = withContext(Dispatchers.IO) { hostContext() }
+                    certificate = cert
+                    addresses =
+                        NetworkInterface.getNetworkInterfaces()
+                            .toList()
+                            .filter {
+                                it.isUp &&
+                                    !it.isLoopback &&
+                                    !it.name.startsWith("rmnet") &&
+                                    !it.name.startsWith("tun")
+                            }
+                            .flatMap { it.inetAddresses.toList() }
+                            .mapNotNull { it.hostAddress }
+                            .filter(Commands::validInviteHost)
+                            .distinct()
+                            .take(5)
+                    if (addresses.isEmpty()) {
+                        sky.show("No local Wi-Fi address. Use Nearby or start a hotspot.")
+                        return@launch
+                    }
+                    val listener =
+                        withContext(Dispatchers.IO) {
+                            ssl.serverSocketFactory.createServerSocket(0, 3) as SSLServerSocket
                         }
-                        .flatMap { it.inetAddresses.toList() }
-                        .mapNotNull { it.hostAddress }
-                        .filter(Commands::validInviteHost)
-                        .distinct()
-                        .take(5)
-                if (addresses.isEmpty()) {
-                    sky.show("No local Wi-Fi address. Use Nearby or start a hotspot.")
-                    return@launch
-                }
-                val listener =
+                    server = listener
+                    rotate()
+                    sky.show("Scan the code from another phone. It expires in two minutes.")
                     withContext(Dispatchers.IO) {
-                        ssl.serverSocketFactory.createServerSocket(0, 3) as SSLServerSocket
-                    }
-                server = listener
-                rotate()
-                sky.show("Scan the code from another phone. It expires in two minutes.")
-                withContext(Dispatchers.IO) {
-                    while (isActive && !listener.isClosed) {
-                        val socket = listener.accept() as SSLSocket
-                        if (!Commands.validInviteHost(socket.inetAddress.hostAddress.orEmpty()))
-                            socket.close()
-                        else scope.launch(Dispatchers.IO) { runCatching { connect(socket, null) } }
+                        while (isActive && !listener.isClosed) {
+                            val socket = listener.accept() as SSLSocket
+                            if (!Commands.validInviteHost(socket.inetAddress.hostAddress.orEmpty()))
+                                socket.close()
+                            else
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { connect(socket, null) }
+                                }
+                        }
                     }
                 }
-            }
                 .onFailure { if (isActive) sky.show("Wi-Fi host unavailable. Try Nearby.") }
         }
     }
@@ -184,15 +187,15 @@ class Mesh(private val session: Session, private val sky: Sky) {
             return sky.show("End this session before joining another host.")
         val data =
             runCatching {
-                require(raw.length < 4096)
-                JSONObject(raw).also {
-                    require(it.getInt("sky") == 1 && it.getInt("port") in 1024..65535)
-                    val hosts = it.getString("ip").split(",")
-                    require(hosts.size <= 5 && hosts.all(Commands::validInviteHost))
-                    require(it.getString("key").length == 36)
+                    require(raw.length < 4096)
+                    JSONObject(raw).also {
+                        require(it.getInt("sky") == 1 && it.getInt("port") in 1024..65535)
+                        val hosts = it.getString("ip").split(",")
+                        require(hosts.size <= 5 && hosts.all(Commands::validInviteHost))
+                        require(it.getString("key").length == 36)
+                    }
                 }
-            }
-                .getOrNull() ?: return sky.show("Scan a valid Skydive code.")
+                .getOrNull() ?: return sky.show("Scan a valid Freefall code.")
         val generation = ++attempt
         sky.show("Connecting over local Wi-Fi…")
         scope.launch(Dispatchers.IO) {
@@ -217,74 +220,78 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
     }
 
-    private suspend fun connect(client: SSLSocket, key: String?) = client.use { socket ->
-        socket.soTimeout = 8000
-        socket.startHandshake()
-        val input = DataInputStream(socket.getInputStream().buffered())
-        val output = DataOutputStream(socket.getOutputStream().buffered())
-        if (key != null) {
-            output.writeUTF(key)
-            output.writeUTF(sky.name)
-            output.flush()
-        }
-        val challenge = if (key == null) input.readUTF() else null
-        val peer = Commands.device(input.readUTF())
-        val id = token()
-        val queue = Channel<String>(600)
-        val link =
-            Link(
-                id,
-                "Wi-Fi",
-                { check(queue.trySend(it).isSuccess) },
-                {
-                    queue.close()
-                    socket.close()
-                },
-            )
-        withContext(Dispatchers.Main) {
-            require(sky.unlocked && sky.session === session)
-            if (challenge != null) require(nonce.isNotBlank() && nonce == challenge)
-            require(add(peer, link))
-            if (challenge != null) rotate()
-        }
-        try {
-            if (key == null) {
+    private suspend fun connect(client: SSLSocket, key: String?) =
+        client.use { socket ->
+            socket.soTimeout = 8000
+            socket.startHandshake()
+            val input = DataInputStream(socket.getInputStream().buffered())
+            val output = DataOutputStream(socket.getOutputStream().buffered())
+            if (key != null) {
+                output.writeUTF(key)
                 output.writeUTF(sky.name)
                 output.flush()
             }
-            socket.soTimeout = 16000
-            val writer =
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        for (message in queue) {
-                            output.writeUTF(message)
-                            output.flush()
-                        }
-                    } catch (_: Exception) {
-                        runCatching { socket.close() }
-                    }
-                }
-            val heartbeat = scope.launch {
-                while (isActive) {
-                    delay(5000)
-                    queue.trySend("{}")
-                }
+            val challenge = if (key == null) input.readUTF() else null
+            val peer = Commands.device(input.readUTF())
+            val id = token()
+            val queue = Channel<String>(600)
+            val link =
+                Link(
+                    id,
+                    "Wi-Fi",
+                    { check(queue.trySend(it).isSuccess) },
+                    {
+                        queue.close()
+                        socket.close()
+                    },
+                )
+            withContext(Dispatchers.Main) {
+                require(sky.unlocked && sky.session === session)
+                if (challenge != null) require(nonce.isNotBlank() && nonce == challenge)
+                require(add(peer, link))
+                if (challenge != null) rotate()
             }
             try {
-                while (scope.isActive) {
-                    val text = input.readUTF()
-                    withContext(Dispatchers.Main) { if (peers[peer] === link) receive(peer, text) }
+                if (key == null) {
+                    output.writeUTF(sky.name)
+                    output.flush()
                 }
+                socket.soTimeout = 16000
+                val writer =
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            for (message in queue) {
+                                output.writeUTF(message)
+                                output.flush()
+                            }
+                        } catch (_: Exception) {
+                            runCatching { socket.close() }
+                        }
+                    }
+                val heartbeat =
+                    scope.launch {
+                        while (isActive) {
+                            delay(5000)
+                            queue.trySend("{}")
+                        }
+                    }
+                try {
+                    while (scope.isActive) {
+                        val text = input.readUTF()
+                        withContext(Dispatchers.Main) {
+                            if (peers[peer] === link) receive(peer, text)
+                        }
+                    }
+                } finally {
+                    writer.cancel()
+                    heartbeat.cancel()
+                }
+            } catch (_: IOException) {
+                /* Closing either end ends the session link. */
             } finally {
-                writer.cancel()
-                heartbeat.cancel()
+                withContext(NonCancellable + Dispatchers.Main) { remove(id) }
             }
-        } catch (_: IOException) {
-            /* Closing either end ends the session link. */
-        } finally {
-            withContext(NonCancellable + Dispatchers.Main) { remove(id) }
         }
-    }
 
     private fun add(name: String, link: Link): Boolean {
         if (
@@ -341,26 +348,26 @@ class Mesh(private val session: Session, private val sky: Sky) {
             return sky.show("End the current session before joining.")
         sky.show("Looking nearby… Keep both phones unlocked.")
         runCatching {
-            nearby().stopDiscovery()
-            nearby()
-                .startDiscovery(
-                    SERVICE,
-                    object : EndpointDiscoveryCallback() {
-                        override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-                            if (pending.isEmpty() && scope.isActive && peers.isEmpty())
-                                nearby().requestConnection(sky.name, id, lifecycle)
-                        }
+                nearby().stopDiscovery()
+                nearby()
+                    .startDiscovery(
+                        SERVICE,
+                        object : EndpointDiscoveryCallback() {
+                            override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
+                                if (pending.isEmpty() && scope.isActive && peers.isEmpty())
+                                    nearby().requestConnection(sky.name, id, lifecycle)
+                            }
 
-                        override fun onEndpointLost(id: String) {
-                            pending.remove(id)
-                        }
-                    },
-                    DiscoveryOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
-                )
-                .addOnFailureListener {
-                    sky.show("Enable Bluetooth, Wi-Fi and Nearby permissions on both phones.")
-                }
-        }
+                            override fun onEndpointLost(id: String) {
+                                pending.remove(id)
+                            }
+                        },
+                        DiscoveryOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
+                    )
+                    .addOnFailureListener {
+                        sky.show("Enable Bluetooth, Wi-Fi and Nearby permissions on both phones.")
+                    }
+            }
             .onFailure { sky.show("Nearby needs Google Play services.") }
     }
 
@@ -433,6 +440,24 @@ class Mesh(private val session: Session, private val sky: Sky) {
             }
         }
 
+    private class TextRequest(val link: Link, val id: String, val received: (String) -> Unit)
+
+    private var pendingText: TextRequest? = null
+
+    internal fun requestText(peer: String, receive: (String) -> Unit) {
+        val link = peers[peer] ?: return sky.show("That phone disconnected.")
+        val request = TextRequest(link, token(), receive)
+        pendingText = request
+        send(peer, packet("askText", request.id))
+        scope.launch {
+            delay(90000)
+            if (pendingText === request) {
+                pendingText = null
+                sky.show("The text request expired.")
+            }
+        }
+    }
+
     fun sendCommand(peer: String, text: String) {
         if (Commands.remoteAllowed(text)) send(peer, packet("action", text))
     }
@@ -442,9 +467,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun send(peer: String, msg: String) {
         val link = peers[peer] ?: return sky.show("Device disconnected.")
         runCatching {
-            link.send(msg)
-            sky.show("Sent to $peer for review.")
-        }
+                link.send(msg)
+                sky.show("Sent to $peer for review.")
+            }
             .onFailure { sky.show("Link busy.") }
     }
 
@@ -452,41 +477,46 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val link = peers[peer] ?: return
         scope.launch {
             runCatching {
-                val (name, content) =
-                    withContext(Dispatchers.IO) {
-                        val resolver = sky.contentResolver
-                        val name =
-                            resolver
-                                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                                ?.use {
-                                    if (it.moveToFirst()) it.getString(0) else null
-                                } ?: "Shared file"
-                        val data = ByteArrayOutputStream()
-                        resolver.openInputStream(uri)!!.use {
-                            val buf = ByteArray(16384)
-                            while (true) {
-                                val n = it.read(buf)
-                                if (n < 0) break
-                                require(data.size() + n <= MAX_FILE)
-                                data.write(buf, 0, n)
+                    val (name, content) =
+                        withContext(Dispatchers.IO) {
+                            val resolver = sky.contentResolver
+                            val name =
+                                resolver
+                                    .query(
+                                        uri,
+                                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                                        null,
+                                        null,
+                                        null,
+                                    )
+                                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                                    ?: "Shared file"
+                            val data = ByteArrayOutputStream()
+                            resolver.openInputStream(uri)!!.use {
+                                val buf = ByteArray(16384)
+                                while (true) {
+                                    val n = it.read(buf)
+                                    if (n < 0) break
+                                    require(data.size() + n <= MAX_FILE)
+                                    data.write(buf, 0, n)
+                                }
                             }
+                            name to data.toByteArray()
                         }
-                        name to data.toByteArray()
-                    }
-                link.send(packet("file", name.take(90)))
-                for (i in content.indices step 16384) {
-                    check(peers[peer] === link)
-                    link.send(
-                        packet(
-                            "chunk",
-                            encoded(content.copyOfRange(i, minOf(content.size, i + 16384))),
+                    link.send(packet("file", name.take(90)))
+                    for (i in content.indices step 16384) {
+                        check(peers[peer] === link)
+                        link.send(
+                            packet(
+                                "chunk",
+                                encoded(content.copyOfRange(i, minOf(content.size, i + 16384))),
+                            )
                         )
-                    )
-                    delay(12)
+                        delay(12)
+                    }
+                    link.send(packet("end", content.size.toString()))
+                    sky.show("File sent to $peer for review.")
                 }
-                link.send(packet("end", content.size.toString()))
-                sky.show("File sent to $peer for review.")
-            }
                 .onFailure { sky.show("Use Quick Share for files over 8 MB, or reconnect.") }
         }
     }
@@ -502,14 +532,55 @@ class Mesh(private val session: Session, private val sky: Sky) {
         runCatching {
             val obj = JSONObject(msg)
             val data = obj.optString("value")
+            android.util.Log.d(
+                "FreefallMesh",
+                "event=receive peers=${peers.size} bytes=${msg.length}",
+            )
             when (obj.optString("type")) {
+                "askText" -> {
+                    if (data.length != 36) return
+                    val link = peers[peer] ?: return
+                    val ui = sky.ui ?: return sky.show("Open Freefall to respond to $peer.")
+                    val expires = android.os.SystemClock.elapsedRealtime() + 90000L
+                    ui.chooseText(peer) { value ->
+                        if (
+                            peers[peer] === link &&
+                                scope.isActive &&
+                                sky.unlocked &&
+                                value.length in 1..512 &&
+                                shareable(value) &&
+                                android.os.SystemClock.elapsedRealtime() < expires
+                        )
+                            send(
+                                peer,
+                                JSONObject()
+                                    .put("type", "answerText")
+                                    .put("id", data)
+                                    .put("value", value)
+                                    .toString(),
+                            )
+                    }
+                }
+                "answerText" -> {
+                    val request = pendingText ?: return
+                    if (
+                        request.link !== peers[peer] ||
+                            request.id != obj.optString("id") ||
+                            data.length !in 1..512 ||
+                            !shareable(data)
+                    )
+                        return
+                    pendingText = null
+                    request.received(data)
+                }
                 "action" -> sky.engine.remote(peer, data.take(1500))
                 "text" ->
-                    review("Copy from $peer?", data.take(500)) {
-                        sky.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText(peer, data.take(3500)))
-                        sky.show("Copied. Focus a field and say paste.")
-                    } ?: sky.show("Open Skydive to receive text. Ask $peer to resend.")
+                    if (shareable(data))
+                        review("Copy from $peer?", data.take(500)) {
+                            sky.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText(peer, data.take(3500)))
+                            sky.show("Copied. Focus a field and say paste.")
+                        } ?: sky.show("Open Freefall to receive text. Ask $peer to resend.")
                 "file" ->
                     partial[peer] =
                         data.take(90).replace(Regex("[^a-zA-Z0-9 ._-]"), "_").trim('.') to
@@ -528,7 +599,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                             "$name · ${stream.size()} bytes\nSave to Downloads?",
                         ) {
                             save(name, stream)
-                        } ?: sky.show("Open Skydive and ask $peer to resend the file.")
+                        } ?: sky.show("Open Freefall and ask $peer to resend the file.")
                     }
                 else -> Unit
             }
@@ -538,33 +609,36 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun save(name: String, stream: ByteArrayOutputStream) {
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) {
-                    val resolver = sky.contentResolver
-                    val values =
-                        ContentValues().apply {
-                            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                            put(
-                                MediaStore.MediaColumns.RELATIVE_PATH,
-                                Environment.DIRECTORY_DOWNLOADS + "/Skydive",
+                    withContext(Dispatchers.IO) {
+                        val resolver = sky.contentResolver
+                        val values =
+                            ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                                put(
+                                    MediaStore.MediaColumns.RELATIVE_PATH,
+                                    Environment.DIRECTORY_DOWNLOADS + "/Freefall",
+                                )
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                        val uri =
+                            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+                        try {
+                            resolver.openOutputStream(uri)!!.use { stream.writeTo(it) }
+                            resolver.update(
+                                uri,
+                                ContentValues().apply {
+                                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                },
+                                null,
+                                null,
                             )
-                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        } catch (e: Exception) {
+                            resolver.delete(uri, null, null)
+                            throw e
                         }
-                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
-                    try {
-                        resolver.openOutputStream(uri)!!.use { stream.writeTo(it) }
-                        resolver.update(
-                            uri,
-                            ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-                            null,
-                            null,
-                        )
-                    } catch (e: Exception) {
-                        resolver.delete(uri, null, null)
-                        throw e
                     }
+                    sky.show("Saved to Downloads / Freefall")
                 }
-                sky.show("Saved to Downloads / Skydive")
-            }
                 .onFailure { sky.show("Couldn’t save this file.") }
         }
     }

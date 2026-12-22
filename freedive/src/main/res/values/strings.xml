@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Skydive Tools</string>
-    <string name="title">Skydive</string>
+    <string name="app_name">Freefall Tools</string>
+    <string name="title">Freefall</string>
     <string name="badge_tools">TOOLS</string>
     <string name="badge_assist">ASSIST</string>
     <string name="input_hint">Type a command</string>
@@ -45,8 +45,8 @@
     <string name="microphone_allowed">Microphone enabled. Tap Speak to begin.</string>
     <string name="microphone_denied">Microphone off. Type a command instead.</string>
     <string name="choose_assistant">Choose digital assistant</string>
-    <string name="assistant_disclosure">Optional. Replacing your default assistant lets Android share screen text with Skydive when you ask for help.</string>
-    <string name="assistant_unavailable">Choose Skydive under Settings › Default apps › Digital assistant.</string>
+    <string name="assistant_disclosure">Optional. Replacing your default assistant lets Android share screen text with Freefall when you ask for help.</string>
+    <string name="assistant_unavailable">Choose Freefall under Settings › Default apps › Digital assistant.</string>
     <string name="assistant_selected">Use your assistant gesture over another app.</string>
     <string name="assistant_intro">Assistant selection is optional. You can still type here.</string>
     <string name="run_request">Run</string>

@@ -1,7 +1,7 @@
 package dev.freedive
 
 // History distinguishes an accepted gesture from a verified result.
-internal class AgentJournal {
+internal class AgentJournal(private val log:(String)->Unit = {}) {
     private val events = mutableListOf<String>()
     private val attempts = mutableSetOf<Pair<Int, AgentAction>>()
     private var lastSelection: String? = null
@@ -45,6 +45,7 @@ internal class AgentJournal {
     }
 
     fun observed(summary: String, result: String) {
+        log("verified=true screen_changed=true turn=$turns")
         progressed = true
         events.add("$summary → $result")
         feedback = null
@@ -53,6 +54,7 @@ internal class AgentJournal {
     }
 
     fun accepted(summary: String) {
+        log("verified=false screen_changed=false turn=$turns")
         events.add("$summary → accepted, no visible label changed")
     }
 

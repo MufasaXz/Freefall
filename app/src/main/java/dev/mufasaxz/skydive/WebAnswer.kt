@@ -30,7 +30,10 @@ object WebAnswer {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 3500
             connection.readTimeout = 4500
-            connection.setRequestProperty("User-Agent", "Skydive/1.0 (https://github.com/MufasaXz)")
+            connection.setRequestProperty(
+                "User-Agent",
+                "Freefall/1.0 (https://github.com/MufasaXz)",
+            )
             if (connection.responseCode != 200) return null
             val json = connection.inputStream.bufferedReader().use { it.readText() }
             val page =

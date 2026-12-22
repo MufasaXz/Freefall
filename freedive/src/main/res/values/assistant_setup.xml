@@ -4,7 +4,7 @@
     <item type="id" name="setup_mic" />
     <item type="id" name="setup_voice_tip" />
     <string name="setup_title">Assistant setup</string>
-    <string name="setup_gesture">Gesture for Skydive</string>
+    <string name="setup_gesture">Gesture for Freefall</string>
     <string name="setup_assigned">Assigned</string>
     <string name="setup_unassigned">Unassigned</string>
     <string name="setup_unknown">Unknown</string>
