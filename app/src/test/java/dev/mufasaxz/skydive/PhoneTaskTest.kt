@@ -584,7 +584,22 @@ class PhoneTaskTest {
             assertArrayEquals(photo, saved.toByteArray())
             assertFalse(host.history.expects(other, id))
             guest.disconnect("Main Phone")
-            await { host.peers.size == 1 }
+            await { host.peers.size == 1 && guest.peers.isEmpty() }
+            assertSame(other, host.peers["Phone 2"])
+            // Phone 2 now invites Phone 3 using its own code. The guest must not
+            // mistake Phone 2 for the main phone or send to a nonexistent third link.
+            client.host()
+            await { client.invite != null }
+            guest.join(requireNotNull(client.invite))
+            await { client.peers.size == 2 && guest.peers.size == 1 }
+            assertEquals("Phone 3", extra.name)
+            assertEquals("Phone 2", guest.identify("phone two"))
+            assertNull(guest.identify("main phone"))
+            assertEquals("Main Phone", client.identify("main phone"))
+            assertEquals("Phone 3", client.identify("phone three"))
+            assertEquals(1, guest.nextSlot())
+            guest.disconnect("Phone 2")
+            await { client.peers.size == 1 }
             assertSame(other, host.peers["Phone 2"])
             sender.engine.run("Disconnect from the main phone")
             await { host.peers.isEmpty() }

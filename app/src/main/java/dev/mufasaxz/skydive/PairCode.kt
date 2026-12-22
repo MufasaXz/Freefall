@@ -18,6 +18,27 @@ internal fun pairName(value: String, occupied: Collection<String>): String {
         .first { n -> occupied.none { it.equals(n, true) } }
 }
 
+/** Session numbering is display metadata only. It never grants access to any other link. */
+internal data class PeerIntroduction(val name: String, val owner: Int = 0, val invited: Int = 0) {
+    fun encode() = if (owner == 0) name else "$name#$owner:$invited"
+
+    companion object {
+        fun parse(value: String): PeerIntroduction {
+            val name = Commands.device(value.substringBefore('#'))
+            val slots = value.substringAfter('#', "")
+            if (
+                slots.length != 3 ||
+                    slots[1] != ':' ||
+                    slots[0] !in '1'..'3' ||
+                    slots[2] !in '1'..'3' ||
+                    slots[0] == slots[2]
+            )
+                return PeerIntroduction(name)
+            return PeerIntroduction(name, slots[0].digitToInt(), slots[2].digitToInt())
+        }
+    }
+}
+
 /** Version 1 readers ignore the optional occupied-name list. Never log this value. */
 internal class PairCode(
     val addresses: List<String>,
