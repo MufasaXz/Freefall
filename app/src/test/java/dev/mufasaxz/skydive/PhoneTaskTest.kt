@@ -24,6 +24,12 @@ class PhoneTaskTest {
     private val clock
         get() = shadowOf(Looper.getMainLooper())
 
+    private fun choice(sky: Sky, allow: Boolean) =
+        sky.ui!!
+            .window
+            .decorView
+            .findViewWithTag<android.view.View>(if (allow) "phone.allow" else "phone.decline")
+
     private fun connected(test: (Sky, Mesh, Mesh.Link, MutableList<JSONObject>) -> Unit) {
         val session = Robolectric.buildService(Session::class.java).create()
         val sky = session.get().sky
@@ -195,9 +201,7 @@ class PhoneTaskTest {
             mesh.receive("Phone 2", packet)
             assertEquals("review", sent.single().getString("value"))
             assertNull(shadowOf(sky).nextStartedActivity)
-            ShadowAlertDialog.getLatestAlertDialog()
-                .getButton(AlertDialog.BUTTON_POSITIVE)
-                .performClick()
+            choice(sky, true).performClick()
             clock.idle()
             assertEquals("started", sent.last().getString("value"))
             // Robolectric returns the latest activity first. Drain both launches before inspecting
@@ -226,9 +230,7 @@ class PhoneTaskTest {
             request("open Telegram then open Repo channel and type hello and send it"),
         )
         assertEquals("review", sent.last().getString("value"))
-        ShadowAlertDialog.getLatestAlertDialog()
-            .getButton(AlertDialog.BUTTON_NEGATIVE)
-            .performClick()
+        choice(sky, false).performClick()
         clock.idle()
         assertEquals("declined", sent.last().getString("value"))
         sky.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
@@ -245,10 +247,10 @@ class PhoneTaskTest {
     fun previousConnectionCannotApproveAfterReconnect() = connected { sky, mesh, _, _ ->
         installChrome(sky)
         mesh.receive("Phone 2", request("open Chrome"))
-        val old = ShadowAlertDialog.getLatestAlertDialog()
+        val old = choice(sky, true)
         mesh.disconnect("Phone 2")
         mesh.peers["Phone 2"] = Mesh.Link("new", "Nearby", {}, {})
-        old.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        old.performClick()
         clock.idle()
         assertNull(shadowOf(sky).nextStartedActivity)
     }
@@ -349,7 +351,7 @@ class PhoneTaskTest {
             assertEquals("review", packets.last().getString("value"))
             assertNull(shadowOf(sky).nextStartedActivity)
             mesh.disconnect("Phone 2")
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing)
+            assertNull(choice(sky, true))
         }
 
     @Test
@@ -528,9 +530,7 @@ class PhoneTaskTest {
             host.allowQuick(other, false)
             sender.engine.run("On Main Phone, open Chrome")
             await { sender.status == "Waiting for Main Phone to approve." }
-            ShadowAlertDialog.getLatestAlertDialog()
-                .getButton(AlertDialog.BUTTON_NEGATIVE)
-                .performClick()
+            choice(receiver, false).performClick()
             await { sender.status == "Main Phone declined the request." }
             assertNull(shadowOf(receiver).nextStartedActivity)
             val file = android.net.Uri.parse("content://test.photos/one")

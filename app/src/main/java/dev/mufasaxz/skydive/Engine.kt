@@ -411,7 +411,7 @@ class Engine(private val sky: Sky) {
             val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
             val remote = PhoneTask.resolve(text, peers, known, mesh?.aliases().orEmpty())
             if (remote != null) {
-                if (sky.guide) return status("Switch to Drive to request actions on another phone.")
+                if (sky.guide) return status("Choose “Do it for me” in Guide to use another phone.")
                 cancel()
                 screen?.clear()
                 return sendToPhone(remote, mesh)
@@ -544,7 +544,7 @@ class Engine(private val sky: Sky) {
             if (sky.ui?.showMode(guide) == true) return
             return status(
                 if (guide) "Guide mode. I’ll point things out without tapping."
-                else "Drive mode. I’ll follow your requests."
+                else "I’ll follow your requests."
             )
         }
         if (!sky.guide) {

@@ -182,6 +182,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
     /** Tear down invitations and incomplete handshakes. Existing links have their own lifetime. */
     fun cancelPairing(message: String = "", notify: Boolean = true) {
         attempt++
+        sky.ui?.dismissPhone(null)
         timer?.cancel()
         timer = null
         nonce = ""
@@ -664,7 +665,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
                 pending[id] = name
                 timeout(version, 45000, "Pairing timed out. Try again with both phones unlocked.")
-                ui.confirm(
+                ui.confirmPhone(
+                    null,
                     "Pair with $name?",
                     "Check that both phones show $digits.",
                     reject = {
@@ -933,9 +935,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
         sky.show("File sent to $peer for review.")
     }
 
-    private fun review(title: String, body: String, accept: () -> Unit): Unit? {
+    private fun review(link: Link, title: String, body: String, accept: () -> Unit): Unit? {
         val ui = sky.ui
-        if (ui != null) return ui.confirm(title, body, accept = accept)
+        if (ui != null) return ui.confirmPhone(link, title, body, {}, accept)
         return sky.screen?.confirm(title, body, accept)
     }
 
@@ -993,7 +995,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 "receipt" -> receipt(peer, obj.optString("id"), data)
                 "text" ->
                     if (shareable(data))
-                        review("Copy from $peer?", data.take(500)) {
+                        review(peers[peer] ?: return, "Copy from $peer?", data.take(500)) {
                             sky.getSystemService(ClipboardManager::class.java)
                                 .setPrimaryClip(ClipData.newPlainText(peer, data.take(3500)))
                             sky.fileMotion(ActivityArt.RECEIVE, hold = 2300)
@@ -1013,6 +1015,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     partial.remove(peer)?.let { (name, stream) ->
                         require(stream.size() == data.toInt())
                         review(
+                            peers[peer] ?: return,
                             "Save from $peer?",
                             "$name · ${stream.size()} bytes\nSave to Downloads?",
                         ) {
