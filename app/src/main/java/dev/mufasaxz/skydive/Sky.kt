@@ -85,6 +85,7 @@ class Sky : Application() {
                     true
                 } else false
             }
+            dev.freedive.BluControl.accessGuide = { activity -> AccessGuide.open(activity, true) }
             dev.freedive.BluControl.startTap = { listener ->
                 val tap = VoiceTap(this, listener, listener::finish)
                 tap.start()

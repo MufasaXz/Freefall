@@ -29,6 +29,7 @@ internal fun Activity.microphoneSettings() {
 }
 
 internal fun Activity.accessSettings() {
+    BluControl.accessGuide?.let { return it(this) }
     fun open() {
         try {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
