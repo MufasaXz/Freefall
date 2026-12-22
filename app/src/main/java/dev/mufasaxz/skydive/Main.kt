@@ -1388,10 +1388,7 @@ class Main : ComponentActivity() {
             "Screen assistance can read private text and tap, type or draw in other apps. Watch the guide before deciding.",
             15,
         )
-        permissionLabel =
-            button("Open Accessibility settings") {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
+        permissionLabel = button("Open Accessibility settings") { AccessGuide.open(this) }
         if (sky.screen == null && !Settings.canDrawOverlays(this)) {
             choice(
                 R.drawable.paint,

@@ -56,6 +56,20 @@ class FlowTest {
         find("Continue without").performClick()
         assertNotNull(find("Step 3 of 3"))
         assertFalse(sky.prefs.getBoolean("setup", false))
+        find("Open Accessibility settings").performClick()
+        val guide = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(AccessGuide::class.java.name, guide.component!!.className)
+        val host = Robolectric.buildActivity(AccessGuide::class.java, guide).setup()
+        val tutorial = host.get()
+        assertNull(org.robolectric.Shadows.shadowOf(tutorial).nextStartedActivity)
+        val content = views(tutorial.window.decorView)
+        assertTrue(content.any { it is android.widget.VideoView })
+        content.filterIsInstance<TextView>().first { it.text == "Continue" }.performClick()
+        assertEquals(
+            android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS,
+            org.robolectric.Shadows.shadowOf(tutorial).nextStartedActivity.action,
+        )
+        host.pause().stop().destroy()
         ui.onBackPressedDispatcher.onBackPressed()
         find("Continue without").performClick()
         find("Finish setup").performClick()
