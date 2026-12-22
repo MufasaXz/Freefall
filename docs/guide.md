@@ -1,6 +1,6 @@
 # Freefall for Android
 
-Freefall 1.0 (build 12) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
+Freefall 1.0 (build 13) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
@@ -15,7 +15,7 @@ Tap **Continue** after meeting Blu. Setup has four steps.
 
 <p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
 
-**Home** has a **Phones** shortcut above the input. Type a request or tap the microphone. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Drive** to switch to **Guide** for instructions and highlights. Switch back to Drive to act. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
+**Home** has a **Phones** shortcut above the input. Type a request or tap the microphone. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Guide** and choose **Guide me** for instructions or **Do it for me** for actions. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
 Drag floating Blu down to the × to hide it. Tap Blu for eight gestures or tickle with repeated taps for a giggle, a protest, a pout and another laugh. Blu also listens, thinks and follows a touch. First launch uses a longer entrance than the chat screen. Existing installations keep their setup and launcher icon. Choose **Day** or **Night** under **Settings → Appearance**. Change names under **Settings → Voice & listening → Wake name & phone name**. The default responds to “Hey Freefall” and “Hey Blu”.
 
@@ -84,7 +84,7 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 
 **Settings → Phone tools → Review routine actions** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn Review on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
 
-CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x” or “Open the picture” after capture. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
+CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x”, “Open the picture” after capture or “Record a video for ten seconds”. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
 
 ## Circle to Search and shopping
 
@@ -95,13 +95,13 @@ CameraX opens a live preview and focuses near the centre. Tap the preview to can
 
 <p align="center"><img src="circle.png" width="215" alt="Circle an item and edit the search"> <img src="prices.png" width="340" alt="Sample results ranked by visible price"></p>
 
-For an automatic comparison, attach a photo on Home and ask “Find a similar shirt and compare prices”. Blu sends a resized photo to your connected provider and uses the identified product name for web search. The comparison page lists sourced prices where available, with links to local stores. Prices, variants and stock can change. Try “Best laptop under ₹60,000 for college” and “Check Reddit reviews too” for buying advice.
+For an automatic comparison, attach a photo on Home and ask “Find a similar shirt and compare prices”. Blu sends a resized photo to your connected provider and uses the identified product name for web search. Blu stays on Home during the search and shows results in chat, with prices and links where available. Prices, variants and stock can change. Try “Best laptop under ₹60,000 for college” and “Check Reddit reviews too” for buying advice.
 
 Try “Flipkart pe shirt search karo aur sabse sasta dikhao” or “Open Amazon and search for linen shirt and add the cheapest one to my cart”. In-app comparisons cover readable results on the current screen. The filter skips ambiguous prices, EMI amounts and identified ads. Store layouts, product variants and app links vary. Some stores may open in the browser or require a manual step.
 
 ### Drawing
 
-Type or say “Draw a kitten” or “Draw a blank canvas”. **Replay** retraces the drawing, **Undo** removes a stroke and **Save PNG** exports a 1536 × 1536 image. “Draw a whale”, “Sketch Blu” and “Draw a sun and a tree” work offline. Connected sketches use Freedive’s pen strokes and play back with their original colors and widths. The sleeping kitten is also available offline. Pick **Color** or **Ink only** at any time. Attach a photo and ask “Sketch this face” to draw from a reference.
+Type or say “Draw a kitten” or “Draw a blank canvas”. **Ink** traces the lines and **Color** reveals the fills. Tap the selected mode again to replay the animation. **Save PNG** exports a 1536 × 1536 image. “Draw a whale” and “Draw a sleeping kitten” work offline. Attach a photo and ask “Sketch this photo” to trace its shapes and colors on your phone. A connected drawing model can also create original sketches with different pen widths and fills.
 
 For a worked example, try “Solve 2x + 3 = 11” or “Draw a water molecule”. Both examples work offline. You can also attach a photo of a question and ask “Solve this”. A connected Gemini or OpenAI model can prepare a step-by-step answer. Check the result, especially for small symbols or handwritten input. Tap **Show all**, **Replay** or **Save PNG**.
 
@@ -119,13 +119,22 @@ Try “Set a weekday alarm for 7:30 AM”. Android Clock handles the alarm. On s
 | Try saying | What happens |
 | --- | --- |
 | “Turn on the flashlight” | Uses the rear flash after camera permission is granted. |
-| “Set media volume to fifty percent” | Applies the nearest supported volume level. |
-| “Set brightness to 45 percent” | Opens Android’s modify system settings permission when needed. Repeat the request after granting it. The change switches to manual brightness. |
+| “Open the dialer” or “Dial 555 0108” | Opens Phone. You choose when to place the call. |
+| “Call Riya on speaker” | Uses one exact saved contact and one number. Without call permission, Blu prepares the number in Phone. |
+| “Decline the call” or “Hang up” | Declines a ringing call or ends an active call, respectively. |
+| “Put it on speaker”, “Mute me”, “Hold the call” | Uses available in-call controls. Say “Turn off speaker”, “Unmute” or “Resume the call” to reverse a change. |
+| “Increase volume” or “Turn the volume down” | Changes call volume during a call and media volume otherwise. |
+| “Set media volume to fifty percent” | Applies the nearest supported media volume level. |
+| “Lower brightness by 20 percent” or “Set brightness to 45 percent” | Switches to manual brightness. If Android asks, allow **Modify system settings** and return to Freefall. |
 | “Turn Wi-Fi off” or “Open Bluetooth settings” | Opens Android’s system controls. Use the system switch to finish. |
 | “Show quick settings”, “Battery level”, “Set a timer for five minutes”, “Next song” | Uses Android or the active media session. |
 | “Open Photos then tap Albums then scroll down” | Follows visible labels in the same app. |
 | “Open Maps and go to saved places” | Checks visible labels and can request an on-device navigation suggestion if available. |
-| “Take a photo on Second Phone and send it back” | Requests a visible capture and a reviewed local transfer from the paired phone. |
+| “Take a photo on Phone 2 and send it back” | Requests a visible capture and a local transfer from the paired phone. |
+
+Ask for phone calls on the device you are using. Android may request Contacts or Phone access. Speaker, microphone and hold commands need screen assistance and a supported call screen. If the call app has exclusive use of the microphone, type your command. Some carriers and dialers do not offer hold.
+
+During a supported video call, try “Draw a joker face on their face” or “Play rock paper scissors”. Freefall processes the visible call window on the device and adds a temporary overlay for you. Other callers see their usual video. Say “clear” to stop.
 
 For Wi-Fi, try “Connect to Wi-Fi named Home with password capital C one two three four five six R small”. In spelling mode, Blu understands “capital C” or “C capital”, digit names, “space”, “dash”, “dot” and “at sign”. Quoted typed passwords keep their spaces. Android 11 or newer can present a WPA2 network for approval. Otherwise enter the details in Android Wi-Fi settings. For privacy, type credentials or use Android settings directly. An online speech provider receives the audio before Blu can recognize a password. Freefall keeps recognized credentials out of recent actions and paired requests.
 
@@ -139,7 +148,7 @@ For unfamiliar apps, use visible labels. In a single ordered list, try “Highli
 
 Open **Phones** on Home and keep both devices unlocked. Choose the same tab on both.
 
-- **Local Wi-Fi** works on the same Wi-Fi or hotspot. Tap **Show pairing code** on one phone and **Scan a code** on the other. Each code lasts two minutes and contains a fresh TLS certificate pin and a one-use token. Show a new code for the third phone. Guest Wi-Fi may block device-to-device connections.
+- **Local Wi-Fi** works on the same Wi-Fi or hotspot. Tap **Show pairing code** on one phone and **Scan a code** on the other. Each code lasts two minutes and contains a fresh TLS certificate pin and a one-use token. Tap **Add Phone 3** and show a fresh code to connect a third phone. Guest Wi-Fi may block device-to-device connections.
 - **Nearby** uses Google Play services. Keep Bluetooth and Wi-Fi on. Choose **Make visible** on one phone, then **Scan for phones** on the other. Choose a discovered phone and verify the same digits on both before accepting. Radar markers represent discoveries and do not estimate distance.
 
 On the main phone the two live connections have stable slots, **Phone 2** and **Phone 3**. Tap a connected name and choose **Rename on this phone** to use a nickname for this link. A rename keeps its number. On a joined phone, say “Main Phone”. To end a link, say “Disconnect Phone 3” on the main phone or “Disconnect from the main phone” on the other device. Switching tabs keeps established connections.
@@ -150,11 +159,13 @@ With exactly one peer connected, use “my other phone” in a request. When two
 
 To move a short note, keep Freefall open on the source phone and say “Copy text from Phone 2 and paste it into Chrome on Phone 1” on the destination. The source chooses and reviews the text. The request expires after 90 seconds. The destination reviews the text and the empty field before pasting. The form stays unsubmitted. Passwords, one-time codes and authentication prompts belong on the original phone.
 
-Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. The receiving phone reviews incoming requests. With **Review routine actions** off, you can enable **Allow quick commands** for one link for app launches, Chrome tasks and playback. Other requests still require approval. Receipts show whether the receiving phone started or declined a task. Check the result in the destination app.
+Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. Turning off **Review routine actions** on the receiving phone lets it start supported commands directly. The owner can set a link to review each request. Transfers, video and some private actions can still require approval. Check the result in the destination app.
+
+Try “Click a picture on Phone 2”, then “Send that picture back”. Blu remembers that capture for up to five minutes on the same unlocked link. “Open Gallery on Phone 2 and send the latest three photos back” uses the newest photos Android lets Freefall read. The limit is ten. If you allow selected photos only, Blu stays within that selection.
 
 Attach a photo and say “Send this pic to Phone 3”. For videos and other files, try “Share a video on both phones” or “Send a file to Phone 2”. Blu uses the existing Wi-Fi or Nearby connection. In another app, open the file and say “Select this file and share it to Phone 3”. The app needs to expose the item and Share control and grant access to the original. Choose **Freefall** in Android’s share sheet if prompted. If the item is ambiguous or protected, use “Send a file” to open Android’s picker. WhatsApp and Messages can require a final selection or Send tap. Some SMS apps cannot attach every file type.
 
-Update both phones to build 12 for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown and review. Local pairing does not stream screens or relay commands over the internet.
+Update all connected phones to build 13 for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown. Local pairing does not stream screens or relay commands over the internet.
 
 <p align="center"><img src="paired-Night.png" width="215" alt="Paired phone handoff in Night mode"> <img src="android-controls.png" width="215" alt="Android permissions and recent actions"> <img src="voice-settings.png" width="215" alt="Voice preferences and input level"></p>
 
@@ -170,10 +181,11 @@ App layouts, language, permissions and Android background restrictions affect re
 | --- | --- |
 | Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
 | Local planning and execution | `Engine.kt`, `TaskState.kt`, `Requests.kt`, `Routes.kt`, `Goal.kt`, `Workflows.kt` |
+| Calls and device controls | `PhoneCall.kt`, `DeviceControls.kt`, `DisplayRequest.kt`, `CallArt.kt` |
 | Screen, matching, gestures and overlays | `Screen.kt`, `ScreenFrame.kt`, `Navigation.kt`, `RowRequest.kt`, `Touch.kt`, `WakeBorder.kt` |
 | Circle to Search and shopping | `VisualSearch.kt`, `CircleSelection.kt`, `Shopping.kt`, `PriceCard.kt`, `Research.kt`, `ResearchPage.kt` |
-| Sketches and photos | `DotSketch.kt`, `InkPlayback.kt`, `BluInk.kt`, `ImageStudio.kt`, `ImageRequests.kt` |
-| Camera, sharing and paired phones | `Photo.kt`, `Contact.kt`, `Main.kt`, `Mesh.kt`, `PairCode.kt`, `NearbyRadar.kt` |
+| Sketches and photos | `DotSketch.kt`, `PhotoSketch.kt`, `SketchReveal.kt`, `InkPlayback.kt`, `BluInk.kt`, `ImageStudio.kt`, `ImageRequests.kt` |
+| Camera, sharing and paired phones | `Photo.kt`, `Contact.kt`, `Main.kt`, `Mesh.kt`, `PhoneHistory.kt`, `GalleryBatch.kt`, `PairCode.kt`, `NearbyRadar.kt` |
 | Voice | `Sky.kt`, `VoiceInput.kt`, `WakeCommand.kt`, `VoiceTap.kt`, `Commands.kt`, `CommandModel.kt`, `LocalVoice.kt`, `CloudVoice.kt` |
 | Model controller | `BluControl.kt`, `AgentRun.kt`, `AgentJournal.kt`, `AgentAction.kt`, `AgentVision.kt` |
 
