@@ -83,7 +83,13 @@ internal object ProductTitle {
     }
 }
 
-internal data class SearchCard(val title: String, val detail: String, val url: String)
+internal data class SearchCard(
+    val title: String,
+    val detail: String,
+    val url: String,
+    val price: String? = null,
+    val storeDomain: String? = null,
+)
 
 internal data class SearchResult(
     val summary: String,
@@ -94,7 +100,8 @@ internal data class SearchResult(
     fun shareText() = buildString {
         append(summary)
         for (card in cards) {
-            val row = "\n\n${card.title}\n${card.detail}\n${card.url}"
+            val label = listOfNotNull(card.title, card.price).joinToString(" · ")
+            val row = "\n\n$label\n${card.detail}\n${card.url}"
             if (length + row.length > 3900) break
             append(row)
         }
@@ -160,12 +167,18 @@ internal class HomeLookup(private val market: Market) {
             },
             query,
         )
-        var result =
-            if (fail.contains("quota", true)) null
-            else requestCloud { it.research(request.prompt(market)) }
+        var result = coroutineScope {
+            val shops = if (prices) async { StoreSearch.prices(market, query) } else null
+            val report =
+                if (fail.contains("quota", true)) null
+                else requestCloud { it.research(request.prompt(market)) }
+            val rows = shops?.await().orEmpty()
+            if (rows.isEmpty()) report
+            else WebFindings(rows + report?.lines.orEmpty(), report?.suggestions.orEmpty())
+        }
         if (prices && result != null) {
             val offers = market.prices(result, query, request.similar)
-            if (offers.size < 2 && market.stores.size >= 2) {
+            if (offers.size < 2 && market.stores.size >= 2 && !fail.contains("quota", true)) {
                 val other =
                     market.stores
                         .filter { shop -> offers.none { it.store == shop } }
@@ -197,9 +210,11 @@ internal class HomeLookup(private val market: Market) {
                     "$label\n$intro",
                     offers.map {
                         SearchCard(
-                            it.store.name + "   ·   " + it.offer.display,
+                            it.store.name,
                             it.offer.title,
                             it.source.url,
+                            it.offer.display,
+                            it.store.domain,
                         )
                     },
                     result.suggestions,
@@ -229,7 +244,12 @@ internal class HomeLookup(private val market: Market) {
         val links = buildList {
             if (prices)
                 for (store in market.stores) add(
-                    SearchCard(store.name, "Search for $query", store.url(query))
+                    SearchCard(
+                        store.name,
+                        store.domain,
+                        store.url(query),
+                        storeDomain = store.domain,
+                    )
                 )
             add(
                 SearchCard(
@@ -250,8 +270,8 @@ internal class HomeLookup(private val market: Market) {
         val message =
             when {
                 fail.contains("quota", true) -> fail
-                cloud == null -> "Connect a Gemini or OpenAI key for live sources."
                 prices -> "I couldn’t verify current store prices for $query."
+                cloud == null -> "Connect a Gemini or OpenAI key for live sources."
                 else -> "I couldn’t verify a source for that."
             }
         return SearchResult(
