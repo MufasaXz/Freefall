@@ -79,7 +79,7 @@ internal class AgentRun(
         else if (live) text(R.string.agent_live_active, model.config.model.removePrefix("realtime/"))
         else model.config.model
     private val pauseButton get() = if (call == null) R.string.pause else R.string.stop
-    private fun valid() = active && ModelSession.current === model && service.agentScreenAccess == consent &&
+    private fun valid() = active && ModelSession.tasks === model && service.agentScreenAccess == consent &&
         (!vision || service.agentVision) && (!live || service.agentLive) && elapsedRealtime() - began < MAX_RUN_MS
 
     private fun connect() {
@@ -539,7 +539,7 @@ internal class AgentRun(
             if (call != null) return finish(action.text, PipMood.DONE)
             present(continueVoice = true) {
                 answer.show(action, placement) { next ->
-                    ModelSession.current === model && service.agentScreenAccess == consent &&
+                    ModelSession.tasks === model && service.agentScreenAccess == consent &&
                         (!vision || service.agentVision) && (!live || service.agentLive) &&
                         service.beginAgent(next, model, origin.windowId, previous = PreviousExchange(goal, action.text))
                 }

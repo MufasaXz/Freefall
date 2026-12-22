@@ -13,7 +13,7 @@ class BluInk {
     /** Centerline and pen diameter on a 100 × 100 page. Treat the shared path as read-only. */
     class Stroke(val path: Path, val color: Int, val width: Float)
 
-    private val session = ModelSession.current
+    private val session = ModelSession.tasks
     @Volatile private var retry: BluInk? = null
     private val started = AtomicBoolean()
     @Volatile private var request: PlannerClient? = null
@@ -28,7 +28,7 @@ class BluInk {
     private fun connected() =
         !cancelled &&
             session != null &&
-            ModelSession.current === session &&
+            ModelSession.tasks === session &&
             session.config.isValid &&
             !session.config.isRealtime
 
@@ -65,7 +65,7 @@ class BluInk {
             val result = client.next(turn, stream?.let { it::feed })
             // No device action or accepted stream is replayed. Only the rejected paper request
             // can start again on this session's verified standby connection.
-            if (next != null && rows.isEmpty() && !cancelled && ModelSession.current === next) {
+            if (next != null && rows.isEmpty() && !cancelled && ModelSession.tasks === next) {
                 val alternate = BluInk()
                 retry = alternate
                 if (cancelled || alternate.session !== next) return null

@@ -36,7 +36,19 @@ object BluControl {
     fun home(context: Context) = Intent().setClassName(context.packageName, "dev.mufasaxz.skydive.Main")
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     fun options(context: Context) = Intent(context, PipSettings::class.java)
-    val modelName get() = ModelSession.current?.config?.model
+    val modelName get() = ModelSession.tasks?.config?.model
+    val keyModelName get() = ModelSession.current?.config?.model
+    val accountName get() = when (ModelSession.current?.takeIf { it.homeRequests || it.config.account != null }?.config?.provider) {
+        ModelProvider.CHATGPT -> "ChatGPT"
+        ModelProvider.AGENTROUTER -> "AgentRouter"
+        ModelProvider.GEMINI -> "Gemini"
+        ModelProvider.OPENAI -> "OpenAI"
+        else -> null
+    }
+    val museReady get() = ModelSession.tasks?.config?.provider == ModelProvider.MUSE
+    fun muse(send: (suspend (String) -> String?)?, controls: Boolean = false) = ModelSession.useMuse(send, controls)
+    fun chatGpt(context: Context) = Intent(context, ModelSettings::class.java).setAction("dev.freedive.CHATGPT_LOGIN")
+    fun forgetProvider() { ModelSession.current = null }
     val connected get() = ControlService.connected != null
     val busy get() = ControlService.connected?.busy == true || LiveCallService.active
     fun cancellation(): (() -> Unit)? = ControlService.connected?.cancellation()

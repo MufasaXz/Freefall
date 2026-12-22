@@ -156,7 +156,7 @@ class ControlService : AccessibilityService() {
 
     internal fun startGoal(text: String): Boolean {
         if (!showHandle()) return false
-        val model = ModelSession.current
+        val model = ModelSession.tasks
         if (model != null) return beginAgent(text, model, null)
         return startPanel(text)
     }
@@ -179,7 +179,7 @@ class ControlService : AccessibilityService() {
         voiceSource: SelectionSource? = null
     ): Boolean {
         if (getSharedPreferences("setup",0).getBoolean("guide",false)) return false
-        if (connected !== this || handle == null || model !== ModelSession.current) return false
+        if (connected !== this || handle == null || model !== ModelSession.tasks) return false
         if ((previous != null || call != null) && (originWindow == null || !sameWindow(originWindow))) return false
         if (call == null && LiveCallService.active) return false
         val kept = voiceSource != null && listening == null && voiceSequence?.let {
@@ -226,7 +226,7 @@ class ControlService : AccessibilityService() {
 
     private fun validVoiceSequence(sequence: VoiceSequence) =
         sequence.flow.live && connected === this && followUpVoiceEnabled && !LiveCallService.active &&
-            ModelSession.current === sequence.model && sequence.model.access == sequence.access &&
+            ModelSession.tasks === sequence.model && sequence.model.access == sequence.access &&
             !sequence.model.config.isRealtime && sequence.model.config.isValid &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             getSystemService(PowerManager::class.java).isInteractive &&

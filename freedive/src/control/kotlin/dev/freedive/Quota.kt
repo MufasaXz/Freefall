@@ -90,6 +90,7 @@ internal object Quota {
             ModelProvider.GEMINI -> "Gemini"
             ModelProvider.OPENAI -> "OpenAI"
             ModelProvider.OPENROUTER -> "OpenRouter"
+            ModelProvider.AGENTROUTER -> "AgentRouter"
             ModelProvider.ANTHROPIC -> "Anthropic"
             ModelProvider.DEEPSEEK -> "DeepSeek"
             ModelProvider.CHATGPT -> "ChatGPT"

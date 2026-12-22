@@ -133,7 +133,7 @@ class Main : ComponentActivity() {
         sky.recent.forget()
         pane.append(question)
         val turn = chatTurn
-        pane.session.ask(lifecycleScope, question) { reply ->
+        pane.session.ask(lifecycleScope, question, spoken) { reply ->
             if (turn == chatTurn && pane === chat && canChat) {
                 if (pane.session.shareableReply) sky.recent.text(reply)
                 pane.finish(reply)
@@ -923,6 +923,7 @@ class Main : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         sky.ui = this
+        sky.muse.sync()
         if (Build.VERSION.SDK_INT >= 31 && floatRequested && page in setOf("home", "settings")) {
             floatRequested = false
             if (BluControl.connected && !BluControl.floating && sky.unlocked)
