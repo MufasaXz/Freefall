@@ -1,0 +1,110 @@
+package dev.freedive
+
+import android.util.Base64
+import dev.freedive.CloudVoice.Provider
+import org.json.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SpokenAudioTest {
+    @Test
+    fun providerFormatsKeepTranscriptSeparateFromDeliveryInstructions() {
+        for (p in Provider.entries) {
+            val google = p == Provider.GEMINI
+            val token = if (google) "AIza-local-speech-test" else "sk-openai-speech-test"
+            val request = CloudVoice(p).speechRequest(token, "Where next?", true)
+            assertEquals(
+                p.url + if (google) "interactions" else "audio/speech",
+                request.url.toString(),
+            )
+            val raw = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+            val body = JSONObject(raw)
+            assertFalse(raw.contains(token))
+            assertTrue(raw.contains("Indian English"))
+            assertTrue(raw.contains("curious"))
+            if (google) {
+                assertFalse(body.getBoolean("store"))
+                assertEquals("gemini-3.8-flash-tts", body.getString("model"))
+                assertEquals(
+                    "audio/l16",
+                    body.getJSONObject("response_format").getString("mime_type"),
+                )
+                assertEquals(24000, body.getJSONObject("response_format").getInt("sample_rate"))
+                val content =
+                    body
+                        .getJSONArray("input")
+                        .getJSONObject(0)
+                        .getJSONArray("content")
+                        .getJSONObject(0)
+                assertEquals("Where next?", content.getString("text"))
+                assertEquals(
+                    "speech_metadata",
+                    content.getJSONArray("annotations").getJSONObject(0).getString("type"),
+                )
+            } else {
+                assertEquals("gpt-4o-mini-tts", body.getString("model"))
+                assertEquals("pcm", body.getString("response_format"))
+                assertEquals("Where next?", body.getString("input"))
+            }
+        }
+    }
+
+    private fun gemini(pcm: ByteArray, rate: Int = 24000): ByteArray {
+        val data = Base64.encodeToString(pcm, Base64.NO_WRAP)
+        return """{"steps":[{"type":"model_output","content":[{"type":"audio","mime_type":"audio/l16","sample_rate":$rate,"data":"$data"}]}]}"""
+            .toByteArray()
+    }
+
+    @Test
+    fun monoSamplesPreserveSignAndScale() {
+        val pcm = byteArrayOf(0, -128, 0, 0, 0, 64, -1, 127)
+        val expected = floatArrayOf(-1f, 0f, .5f, 32767f / 32768f)
+        assertArrayEquals(expected, SpokenAudio.samples(Provider.GEMINI, gemini(pcm)), .00001f)
+        assertArrayEquals(expected, SpokenAudio.samples(Provider.OPENAI, pcm), .00001f)
+        assertTrue(pcm.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun malformedRepliesAreRejectedBeforePlayback() {
+        for (data in
+            listOf(
+                byteArrayOf(),
+                byteArrayOf(1, 2, 3),
+                "RIFFstub".toByteArray(),
+                ByteArray(24000 * 2 * 31),
+            )) {
+            assertThrows(IllegalArgumentException::class.java) {
+                SpokenAudio.samples(Provider.OPENAI, data)
+            }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            SpokenAudio.samples(Provider.GEMINI, gemini(byteArrayOf(0, 0), 8000))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SpokenAudio.payload(Provider.GEMINI, "z".repeat(301), false)
+        }
+    }
+
+    @Test
+    fun neverStartPlaybackOnRevokedOrCancelledSession() {
+        try {
+            val token = "example-google-voice-test"
+            CloudVoice(Provider.GEMINI).connect(token, "gemini-2.5-flash", false)
+            val voice = CloudVoice()
+            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!", true) }
+            CloudVoice.enable(true)
+            val stopped = CloudVoice()
+            stopped.cancel()
+            assertThrows(IllegalStateException::class.java) { stopped.synthesize("Hello!", true) }
+            CloudVoice.disconnect()
+            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!", true) }
+        } finally {
+            CloudVoice.disconnect()
+        }
+    }
+}

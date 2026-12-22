@@ -8,7 +8,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.*
 
-/** Session-bound tap recognition. Keys only travel to the chosen provider's fixed HTTPS host. */
+/**
+ * Session-bound recognition, speech and search. Keys only travel to the chosen provider's fixed
+ * HTTPS host.
+ */
 class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     enum class Provider(val label: String, val url: String, val keys: String) {
         GEMINI(
@@ -250,6 +253,43 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             provider == service &&
             original.voiceConsent
 
+    internal fun speechRequest(token: String, text: String, indian: Boolean): Request {
+        val path = if (service == Provider.GEMINI) "interactions" else "audio/speech"
+        val payload = SpokenAudio.payload(service, text, indian)
+        return endpoint(token, path)
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+    }
+
+    /** Called from the voice worker only for a reply explicitly eligible for cloud speech. */
+    fun synthesize(text: String, indian: Boolean): FloatArray {
+        check(validRecording())
+        val request = speechRequest(requireNotNull(original).config.token, text, indian)
+        val handle = speechClient.newCall(request)
+        call = handle
+        try {
+            check(validRecording())
+            return handle.execute().use { response ->
+                check(response.isSuccessful && validRecording())
+                if (service == Provider.OPENAI) {
+                    val type = response.body.contentType()
+                    check(type?.type == "audio" || type?.subtype == "octet-stream")
+                }
+                val source = response.body.source()
+                check(!source.request(SpokenAudio.MAX_WIRE + 1))
+                val wire = source.readByteArray()
+                try {
+                    check(validRecording())
+                    SpokenAudio.samples(service, wire)
+                } finally {
+                    wire.fill(0)
+                }
+            }
+        } finally {
+            call = null
+        }
+    }
+
     /** One public query, no audio, screen data, conversation history or action tools. */
     fun research(prompt: String): WebFindings {
         val config = requireNotNull(original).config
@@ -304,6 +344,14 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 .retryOnConnectionFailure(false)
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .callTimeout(14, TimeUnit.SECONDS)
+                .build()
+        }
+        const val SPEECH_RATE_HZ = SpokenAudio.RATE
+        private val speechClient by lazy {
+            client
+                .newBuilder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .callTimeout(3800, TimeUnit.MILLISECONDS)
                 .build()
         }
         private val searchClient by lazy {
