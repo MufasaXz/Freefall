@@ -62,6 +62,7 @@ internal class ModelSession(
     // Freefall Home explains automatic request routing on its Connect page.
     @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
+    @Volatile internal var fallbackModel: String? = null
     @Volatile var access = ScreenAccess.GOAL
         set(value) {
             if (field != value) LiveCallService.revoke(this)
