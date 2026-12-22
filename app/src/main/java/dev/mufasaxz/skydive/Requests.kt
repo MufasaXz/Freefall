@@ -295,7 +295,7 @@ object Requests {
                 s,
             )
         val prefix = match("""(?:open |in |on |using )?($chatApp)(?: app)?,?(?: $join)? (.+)""", s)
-        val suffix = match("""(.+?) (?:on|in|via) ($chatApp)( .*)?""", s)
+        val suffix = match("""(.+?) (?:on|in|via|through|using) ($chatApp)( .*)?""", s)
         val (app, action) =
             when {
                 prefix != null -> prefix[1] to prefix[2]
@@ -423,7 +423,7 @@ object Requests {
             .trim()
             .replace(
                 Regex(
-                    """(?i)^(?:(?:the|my|a) )?(?:group|grp|chat|channel)(?: named| called| by (?:the )?name(?: of)?)? """
+                    """(?i)^(?:(?:the|my|a|this) )?(?:group|grp|chat|channel|contact|phone number|number)(?: named| called| by (?:the )?name(?: of)?)? """
                 ),
                 "",
             )
