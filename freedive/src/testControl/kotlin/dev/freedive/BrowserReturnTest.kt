@@ -32,6 +32,19 @@ class BrowserReturnTest {
         assertThrows(IllegalArgumentException::class.java) { retry.issuedClient(LoginCode("unused","wrong")) }
     }
 
+    @Test fun routerRegistrationAndCatalogue() {
+        val app = RuntimeEnvironment.getApplication()
+        val url = ProviderLogin(ModelProvider.OPENROUTER,app).authorize("http://127.0.0.1:9876/auth/callback")
+        assertEquals("never",url.getQueryParameter("expiration"))
+        assertEquals("Freefall",url.getQueryParameter("key_label"))
+        val bytes = """{"data":[{"id":"gpt-paid"},{"id":"other:free"},{"id":"deepseek-v4.1-flash","pricing":{"prompt":"0","completion":"0"}},{"id":"bad:free","pricing":{"request":"1"}},{"id":"ordinary","is_free":true},{"id":"qwen","pricing":{"prompt":0}},{"id":"other:free","free":false}]}""".toByteArray()
+        for (provider in listOf(ModelProvider.OPENROUTER,ModelProvider.AGENTROUTER)) {
+            val models = parseModelIds(bytes,provider)
+            assertEquals(listOf("deepseek-v4.1-flash","ordinary"), models)
+            assertEquals("deepseek-v4.1-flash",AgentRouterSetup.select(models))
+        }
+    }
+
     @Test fun callbackReportsDenialSeparatelyAndDoesNotEchoSecrets() {
         for (query in listOf("code=private_code","error=access_denied")) BrowserSignIn().use { browser ->
             val task = FutureTask { browser.await("pending", "Received", "Cancelled") }

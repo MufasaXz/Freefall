@@ -183,7 +183,7 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
         val common = arrayOf("state" to state, "code_challenge" to digest(verifier), "code_challenge_method" to "S256")
         val url = when (provider) {
             ModelProvider.OPENROUTER -> "https://openrouter.ai/auth?" +
-                form(*common, "callback_url" to callback, "key_label" to "Freefall", "expiration" to "1-hour")
+                form(*common, "callback_url" to callback, "key_label" to "Freefall", "expiration" to "never")
             ModelProvider.CHATGPT -> {
                 val host = store.getString("host", null) ?: "urn:uuid:${UUID.randomUUID()}".also {
                     store.edit(commit = true) { putString("host", it) }

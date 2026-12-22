@@ -19,6 +19,8 @@ internal enum class ProviderChoice(val title: String, val logo: Int, val caption
     ROUTER("AgentRouter", R.drawable.brand_agentrouter, "Router key"),
     CHATGPT("ChatGPT", R.drawable.brand_chatgpt, "OpenAI account");
 
+    val displayName get() = if (this == ROUTER && dev.freedive.BluControl.accountName == "OpenRouter") "OpenRouter" else title
+
     fun icon(context: Context) =
         ImageView(context).apply {
             setImageResource(logo)
@@ -77,7 +79,7 @@ internal class ProviderBoard(
                         filterTouchesWhenObscured = true
                         val linked = connected(item)
                         val caption = if (linked) "Connected" else item.caption
-                        contentDescription = "${item.title}, $caption"
+                        contentDescription = "${item.displayName}, $caption"
                         accessibilityDelegate =
                             object : View.AccessibilityDelegate() {
                                 override fun onInitializeAccessibilityNodeInfo(
@@ -92,7 +94,7 @@ internal class ProviderBoard(
                             }
                         addView(item.icon(context), px(36), px(36))
                         addView(
-                            label(item.title, 17, true),
+                            label(item.displayName, 17, true),
                             LayoutParams(-1, -2).apply { topMargin = px(16) },
                         )
                         addView(
