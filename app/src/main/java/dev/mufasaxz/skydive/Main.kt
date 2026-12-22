@@ -23,6 +23,8 @@ import com.journeyapps.barcodescanner.ScanOptions
 import dev.freedive.BluControl
 import dev.freedive.BluInk
 import dev.freedive.CloudVoice
+import gg.neighbor.musedive.pairing.BlePairingPeripheral
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -793,6 +795,8 @@ class Main : ComponentActivity() {
             isAppearanceLightStatusBars = !colors.dark
             isAppearanceLightNavigationBars = !colors.dark
         }
+        selectedCard = ProviderChoice.entries.getOrNull(savedInstanceState?.getInt("chosen", 0) ?: 0) ?: ProviderChoice.GEMINI
+        awaitingChatGpt = savedInstanceState?.getBoolean("chatLogin") == true
         aiFromSettings = savedInstanceState?.getBoolean("aiFromSettings") == true
         selectedAI =
             if (savedInstanceState?.getBoolean("openAI") == true) CloudVoice.Provider.OPENAI
@@ -868,7 +872,8 @@ class Main : ComponentActivity() {
                             } else moveTaskToBack(true)
                         "welcome" -> moveTaskToBack(true)
                         "backup" -> showPage("ai")
-                        "ai" -> showPage(aiParent())
+                        "ai", "muse", "router" -> showPage("providers")
+                        "providers" -> showPage(if (onboarding) "controls" else aiParent())
                         "setup" -> showPage("welcome")
                         "controls" -> showPage("access")
                         "access" ->
@@ -898,6 +903,8 @@ class Main : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putInt("chosen", selectedCard.ordinal)
+        outState.putBoolean("chatLogin", awaitingChatGpt)
         outState.putBoolean("aiFromSettings", aiFromSettings)
         outState.putBoolean("openAI", selectedAI == CloudVoice.Provider.OPENAI)
         outState.putBoolean("nearbyTab", nearbyTab)
@@ -924,6 +931,10 @@ class Main : ComponentActivity() {
         super.onResume()
         sky.ui = this
         sky.muse.sync()
+        if (awaitingChatGpt) {
+            awaitingChatGpt = false
+            if (BluControl.accountName == "ChatGPT") connectedProvider()
+        }
         if (Build.VERSION.SDK_INT >= 31 && floatRequested && page in setOf("home", "settings")) {
             floatRequested = false
             if (BluControl.connected && !BluControl.floating && sky.unlocked)
@@ -985,12 +996,18 @@ class Main : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (pairing != null) {
+            stopPairing()
+            if (page == "muse") showPage("muse")
+        }
+        if (sky.session?.listening != true && (Build.VERSION.SDK_INT < 31 || !BluControl.floating)) sky.muse.stop()
         closeChat()
         if (attachment != null || loadingImage != null) clearAttachment()
         super.onStop()
     }
 
     override fun onDestroy() {
+        stopPairing()
         closePicture()
         oneShot?.shutdown()
         oneShot = null
@@ -1009,9 +1026,8 @@ class Main : ComponentActivity() {
     fun refresh() {
         val session = sky.session
         if (session != null) startingVoice = false
-        if (aiAvailable)
-            connectShortcut?.visibility =
-                if (chatting || BluControl.modelName != null) View.GONE else View.VISIBLE
+        connectShortcut?.visibility =
+                if (chatting || sky.muse.preferred || BluControl.modelName != null) View.GONE else View.VISIBLE
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
@@ -1102,7 +1118,11 @@ class Main : ComponentActivity() {
             sketchNote = null
         }
         closeChat()
-        if (next == "ai" && page !in setOf("", "ai", "backup")) aiFromSettings = page == "models"
+        if (page == "muse") stopPairing()
+        if (next == "providers" && page !in setOf("", "ai", "backup", "router", "muse", "providers")) {
+            aiFromSettings = page == "models"
+            selectedCard = ProviderChoice.entries.firstOrNull(::connectedTo) ?: ProviderChoice.GEMINI
+        }
         val deviceUpdate = page == "devices" && next == "devices"
         if (page == "devices" && next != "devices") {
             sky.session?.mesh?.cancelPairing(notify = false)
@@ -1127,7 +1147,7 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !intro && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (next in setOf("devices", "ai", "backup", "lesson"))
+        if (next in setOf("devices", "ai", "backup", "lesson", "muse", "router"))
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
@@ -1186,6 +1206,9 @@ class Main : ComponentActivity() {
                     }
                 }
             }
+            "providers" -> chooseProvider()
+            "muse" -> museSetup()
+            "router" -> routerSetup()
             "ai",
             "backup" -> aiSetup()
             "devices" -> devices()
@@ -1207,7 +1230,7 @@ class Main : ComponentActivity() {
             content.translationY = 0f
             return
         }
-        if (next == "home" || next in setOf("setup", "access", "controls")) {
+        if (next == "home" || next in setOf("setup", "access", "controls", "providers")) {
             content.alpha = 1f
             content.translationY = 0f
             var order = 0
@@ -1379,10 +1402,10 @@ class Main : ComponentActivity() {
             LinearLayout.LayoutParams(0, -2, 1f),
         )
         bar.addView(narrationControl(accent))
-        bar.addView(label("Step $index of 3", 14, muted, true))
+        bar.addView(label("Step $index of 4", 14, muted, true))
         add(bar, gap = 0)
         val progress = LinearLayout(this)
-        repeat(3) { i ->
+        repeat(4) { i ->
             progress.addView(
                 View(this).apply {
                     background =
@@ -1407,6 +1430,13 @@ class Main : ComponentActivity() {
             )
         }
         add(progress, gap = 6)
+        if (index == 4) {
+            narrate("Choose one service for me to use. You can connect another later in Settings.", 460L)
+            space()
+            center(heading, 30, fg, true).accessibilityHeading()
+            center(body, 16, muted)
+            return
+        }
         val hint =
             when (index) {
                 1 -> "Choose your English accent"
@@ -1622,8 +1652,8 @@ class Main : ComponentActivity() {
             tag("OTHER APPS")
             screenOptions()
             if (aiAvailable)
-                choice(R.drawable.bubble, "Connect AI", "Gemini or OpenAI for requests and voice") {
-                    showPage("ai")
+                choice(R.drawable.bubble, "Connect AI", "Voice, chat and tasks") {
+                    showPage("providers")
                 }
         }
     }
@@ -1648,12 +1678,7 @@ class Main : ComponentActivity() {
         screenOptions()
         space()
         center("You can change access later in Settings.", 14, muted)
-        button("Finish setup", true) {
-            val start = setupVoice && granted(RECORD_AUDIO)
-            prefs.edit().putBoolean("setup", true).putBoolean("handsFree", start).apply()
-            showPage("home")
-            if (start) voice()
-        }
+        button("Continue", true) { showPage("providers") }
     }
 
     private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
@@ -2334,6 +2359,8 @@ class Main : ComponentActivity() {
     private fun stopInput() {
         voiceTap?.stop()
         voiceTap = null
+        router?.cancel()
+        router = null
         verification?.cancel()
         verification = null
         direct?.cancel()
@@ -2442,6 +2469,269 @@ class Main : ComponentActivity() {
         }
     }
 
+private var selectedCard = ProviderChoice.GEMINI
+    private var router: dev.freedive.AgentRouterSetup? = null
+    private var museJob: kotlinx.coroutines.Job? = null
+    private var museStatus: TextView? = null
+    private var pairing: gg.neighbor.musedive.pairing.BlePairingPeripheral? = null
+    private var awaitingChatGpt = false
+    private val onboarding get() = !prefs.getBoolean("setup", false)
+    private val connectedAI get() = sky.muse.ready || BluControl.accountName != null
+    private fun connectedTo(item: ProviderChoice) = when (item) {
+        ProviderChoice.MUSE -> sky.muse.paired
+        ProviderChoice.CHATGPT -> BluControl.accountName in listOf("OpenAI", "ChatGPT")
+        else -> BluControl.accountName == item.title
+    }
+
+    private fun finishSetup() {
+        if (!onboarding || !connectedAI || !sky.unlocked || sky.ui !== this) return
+        val start = setupVoice && granted(RECORD_AUDIO)
+        prefs.edit().putBoolean("setup", true).putBoolean("handsFree", start).apply()
+        showPage("home")
+        if (start) voice()
+    }
+
+    private fun connectedProvider() {
+        if (onboarding) finishSetup() else showPage(aiParent())
+    }
+
+    private fun switchRow(caption: String, on: Boolean, change: (Boolean) -> Unit): CompoundButton {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val toggle = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = caption
+            typeface = strong
+            setTextColor(fg)
+            textSize = 16f
+            minHeight = dp(54)
+            isChecked = on
+            isSaveEnabled = false
+            thumbTintList = android.content.res.ColorStateList(states, intArrayOf(colors.onAccent, muted))
+            trackTintList = android.content.res.ColorStateList(states, intArrayOf(accent, colors.halo))
+            filterTouchesWhenObscured = true
+            setOnCheckedChangeListener { _, value -> change(value) }
+        }
+        add(toggle)
+        return toggle
+    }
+
+    private fun secret(hint: String) = field(hint, "", 512).apply {
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        isSaveEnabled = false
+        filterTouchesWhenObscured = true
+    }
+
+    private fun chooseProvider() {
+        if (onboarding) step(4, "Choose your AI", "Connect one provider to start using Blu.", "controls")
+        else {
+            nav("Back") { showPage(aiParent()) }
+            title("Connect AI")
+            text("Choose a service for Blu.", 16)
+        }
+        lateinit var action: TextView
+        lateinit var description: TextView
+        fun enter() {
+            when (selectedCard) {
+                ProviderChoice.MUSE -> showPage("muse")
+                ProviderChoice.ROUTER -> showPage("router")
+                else -> {
+                    selectedAI = if (selectedCard == ProviderChoice.GEMINI) CloudVoice.Provider.GEMINI else CloudVoice.Provider.OPENAI
+                    showPage("ai")
+                }
+            }
+        }
+        fun update() {
+            val linked = connectedTo(selectedCard)
+            action.text = (if (linked) "Manage " else "Connect ") + selectedCard.title
+            description.text = when (selectedCard) {
+                ProviderChoice.MUSE -> "Pair once. Muse gets the first try at speech, chat and phone tasks."
+                ProviderChoice.GEMINI -> "Talk to Blu, ask about a photo or compare prices with Google."
+                ProviderChoice.ROUTER -> "Blu picks an available chat model. Your phone handles speech."
+                ProviderChoice.CHATGPT -> if (aiAvailable) "Sign in to ChatGPT or use an OpenAI key for speech and photos." else "Use an OpenAI key for speech and chat."
+            }
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                description.alpha = .45f
+                description.animate().alpha(1f).setDuration(180).start()
+            }
+        }
+        val board = ProviderBoard(this, selectedCard, ::connectedTo) { option, again ->
+            selectedCard = option
+            if (again) enter() else update()
+        }
+        add(board, gap = 28)
+        description = center("", 15, muted).apply {
+            minLines = 2
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        space()
+        action = button("", true, ::enter)
+        update()
+        if (onboarding && connectedAI) button("Finish setup", true) { finishSetup() }
+    }
+
+    private fun providerHeader(option: ProviderChoice) {
+        nav("Providers") { showPage("providers") }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(option.icon(this), dp(40), dp(40))
+        row.addView(label(option.title, 28, fg, true).apply { setPadding(dp(14), 0, 0, 0) })
+        add(row, gap = 20)
+    }
+
+    private fun routerSetup() {
+        providerHeader(ProviderChoice.ROUTER)
+        if (connectedTo(ProviderChoice.ROUTER)) {
+            text("${BluControl.keyModelName}  ·  This session")
+            button("Disconnect AgentRouter") { BluControl.forgetProvider(); showPage("providers") }
+            return
+        }
+        text("Connect a key from agentrouter.org. Requests go to AgentRouter and its selected model. API charges may apply.", 15)
+        button("Open AgentRouter") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://agentrouter.org/console/token"))) }
+                .onFailure { sky.show("Open agentrouter.org in a browser.") }
+        }
+        val field = secret("Paste your AgentRouter key")
+        text("Your key stays in memory for this session.", 14)
+        systemSpeechChoice()
+        val feedback = text("", 14, accent)
+        button("Connect AgentRouter", true) {
+            if (router != null) return@button
+            val key = field.text.toString().trim()
+            if (key.length < 16 || !key.startsWith("sk-")) { field.error = "Enter an AgentRouter key"; return@button }
+            field.text.clear()
+            val check = dev.freedive.AgentRouterSetup()
+            router = check
+            feedback.text = "Checking available models…"
+            lifecycleScope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { check.verify(key) } }
+                if (router !== check || sky.ui !== this@Main || !sky.unlocked || page != "router") return@launch
+                router = null
+                result.mapCatching { check.connect() }.onSuccess { connectedProvider() }
+                    .onFailure { feedback.text = (it as? CloudVoice.Failure)?.detail ?: "Check your AgentRouter key and connection." }
+            }
+        }
+    }
+
+    private fun systemSpeechChoice() {
+        switchRow("Online English speech", prefs.getBoolean("androidSpeech", true)) {
+            prefs.edit().putBoolean("androidSpeech", it).apply()
+        }
+        text("Mic taps use Android’s speech service. It may process audio online.", 14, gap = 0)
+    }
+
+    private val museScan = registerForActivityResult(ScanContract()) { result ->
+        val data = result.contents ?: return@registerForActivityResult
+        importMuse { data.byteInputStream() }
+    }
+    private val museFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri?.scheme == "content") importMuse { contentResolver.openInputStream(uri) }
+    }
+
+    private fun importMuse(read: () -> java.io.InputStream?) {
+        if (page != "muse" || sky.muse.paired || !sky.unlocked || museJob?.isActive == true) return
+        museStatus?.text = "Checking with Muse…"
+        museJob = lifecycleScope.launch {
+            val message = sky.muse.importPairing(read)
+            if (page != "muse" || !sky.unlocked) return@launch
+            if (sky.muse.paired) {
+                sky.muse.sync()
+                showPage("muse")
+            } else museStatus?.text = message
+        }
+    }
+
+    private fun stopPairing() {
+        museJob?.cancel()
+        museJob = null
+        pairing?.stop()
+        pairing = null
+        museStatus = null
+    }
+
+    private fun museSetup() {
+        providerHeader(ProviderChoice.MUSE)
+        val link = sky.muse
+        if (link.paired) {
+            val state = text(link.state.value, 16, accent)
+            switchRow("Use Muse first", link.preferred) { on ->
+                link.setPreferred(on)
+                showPage("muse")
+            }
+            text("Blu sends requests and voice notes to your paired Muse. Wake detection stays on this phone.", 14, gap = 0)
+            if (link.preferred && aiAvailable) {
+                switchRow("Share visible controls", link.controls) { link.shareControls(it) }
+                text("Include button labels during tasks. Screenshots stay off.", 14, gap = 0)
+            }
+            val done = button(if (onboarding) "Finish setup" else "Done", true) { connectedProvider() }
+            button("Disconnect Muse") { link.forget(); showPage("providers") }
+            museJob = lifecycleScope.launch {
+                link.state.collect {
+                    state.text = it
+                    done.isEnabled = !onboarding || connectedAI
+                    done.alpha = if (done.isEnabled) 1f else .5f
+                    if (!link.paired && page == "muse") showPage("muse")
+                }
+            }
+            return
+        }
+        text("Pair your Muse account for voice, chat and tasks. Muse receives your requests and voice notes first.", 15)
+        button("Scan Muse Pair QR", true) {
+            runCatching { museScan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setPrompt("Scan your private Muse Pair code")) }
+                .onFailure { museStatus?.text = "Camera unavailable. Use a pairing file." }
+        }
+        button("Choose pairing file") { runCatching { museFile.launch("*/*") }.onFailure { museStatus?.text = "No file picker found." } }
+        tag("WITH ANOTHER PHONE")
+        text("Get your SDK token. In Muse on the other phone, open Devices and add Freefall.", 14)
+        button("Get Muse SDK token") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://gadgets.muse.ai/settings/sdk-tokens"))) }
+                .onFailure { museStatus?.text = "Visit gadgets.muse.ai to get a token." }
+        }
+        val input = secret("Private Muse SDK token")
+        val status = text("", 14, accent)
+        museStatus = status
+        button("Pair by Bluetooth") {
+            if (pairing != null || museJob?.isActive == true) return@button
+            val permissions = if (Build.VERSION.SDK_INT >= 31) listOf(BLUETOOTH_CONNECT, BLUETOOTH_ADVERTISE) else emptyList()
+            request(permissions) {
+                if (page != "muse" || !sky.unlocked || isDestroyed || link.paired) return@request
+                if (permissions.any { !granted(it) }) { status.text = "Allow Nearby devices to pair."; return@request }
+                val token = gg.neighbor.musedive.core.pairing.PairingStart.pasted(input.text)
+                if (token == null) { input.error = "Check your Muse SDK token"; return@request }
+                input.text.clear()
+                val peripheral = runCatching { BlePairingPeripheral(applicationContext, token, link::save) }.getOrNull()
+                if (peripheral == null) { status.text = "Bluetooth pairing unavailable."; return@request }
+                pairing = peripheral
+                if (runCatching { peripheral.start() }.isFailure) {
+                    peripheral.stop()
+                    pairing = null
+                    status.text = "Turn on Bluetooth and try again."
+                    return@request
+                }
+                museJob = lifecycleScope.launch {
+                    peripheral.state.collect { event ->
+                        when (event) {
+                            BlePairingPeripheral.State.Advertising -> status.text = "Ready to add in Muse…"
+                            BlePairingPeripheral.State.Connected -> status.text = "Approve the connection in Muse."
+                            is BlePairingPeripheral.State.Paired -> {
+                                pairing = null
+                                link.sync()
+                                showPage("muse")
+                            }
+                            is BlePairingPeripheral.State.Failed -> {
+                                peripheral.stop()
+                                pairing = null
+                                status.text = "Pairing stopped. Check Bluetooth or use a file."
+                                this.cancel()
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var selectedAI = CloudVoice.Provider.GEMINI
 
     private fun aiParent() =
@@ -2463,21 +2753,16 @@ class Main : ComponentActivity() {
 
     private fun aiSetup() {
         val backup = page == "backup" && CloudVoice.connected
-        fun back() = showPage(if (backup) "ai" else aiParent())
-        nav("Back") { back() }
-        if (!aiAvailable) {
-            text("Available on Android 12 and above.")
-            return
-        }
-        val provider = if (backup) selectedAI else CloudVoice.provider ?: selectedAI
+        fun back() = showPage(if (backup) "ai" else "providers")
+        if (backup) nav("Back") { back() } else providerHeader(selectedCard)
+        val provider = selectedAI
         val name = provider.label
         val google = provider == CloudVoice.Provider.GEMINI
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
             "$company receives voice commands after a mic tap or wake phrase, plus guidance and replies for speech. Wake detection stays on your phone. API fees may apply."
-        if (CloudVoice.connected && !backup) {
-            title("$name is connected")
-            text("${BluControl.modelName}  ·  This session", 16, accent)
+        if (CloudVoice.provider == provider && !backup) {
+            text("${BluControl.keyModelName}  ·  This session", 16, accent)
             val spare = CloudVoice.backupProvider
             if (spare == null) {
                 button("Add backup key") {
@@ -2492,13 +2777,7 @@ class Main : ComponentActivity() {
             }
             tag("VOICE")
             text(disclosure)
-            button(
-                if (CloudVoice.enabled) "Switch to offline voice" else "Use $name for voice",
-                true,
-            ) {
-                CloudVoice.enable(!CloudVoice.enabled)
-                showPage("ai")
-            }
+            switchRow("Use $name for voice", CloudVoice.enabled) { CloudVoice.enable(it) }
             tag("SHARING WITH ${company.uppercase()}")
             text("Choose what to share. Screens can contain private information.")
             val options =
@@ -2515,7 +2794,7 @@ class Main : ComponentActivity() {
                     }
                     .show()
             }
-            if (!BluControl.connected) button("Enable Blu Control") { BluControl.toggle(this) }
+            if (aiAvailable && !BluControl.connected) button("Enable Blu Control") { BluControl.toggle(this) }
             space()
             button("Disconnect $name") {
                 sky.recent.clear()
@@ -2525,7 +2804,21 @@ class Main : ComponentActivity() {
             }
             return
         }
-        title(if (backup) "Add backup key" else "Connect AI")
+        if (!backup && !google && aiAvailable) {
+            if (BluControl.accountName == "ChatGPT") {
+                text("${BluControl.keyModelName}  ·  Connected", 16, accent)
+                button("Disconnect ChatGPT") { BluControl.forgetProvider(); back() }
+                return
+            }
+            button("Sign in to ChatGPT", true) {
+                awaitingChatGpt = true
+                startActivity(BluControl.chatGpt(this))
+            }
+            systemSpeechChoice()
+            tag("OR USE AN OPENAI KEY")
+        }
+        if (backup) {
+        title("Add backup key")
         text(
             if (backup)
                 "When quota runs out, Blu switches once and retries the request with this key. Screen access resets."
@@ -2554,6 +2847,7 @@ class Main : ComponentActivity() {
             )
         }
         add(providers, gap = 20)
+        }
         text(
             if (google) "Gemini has a limited free tier. Google may charge for paid usage."
             else "Use an OpenAI API key. API usage is billed separately from ChatGPT.",
@@ -2568,28 +2862,8 @@ class Main : ComponentActivity() {
                         .show()
                 }
         }
-        val input =
-            field("Paste your $name key", "", 512).apply {
-                inputType =
-                    android.text.InputType.TYPE_CLASS_TEXT or
-                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
-                imeOptions =
-                    EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                isSaveEnabled = false
-                filterTouchesWhenObscured = true
-            }
-        val opt =
-            CheckBox(this).apply {
-                setTextColor(fg)
-                typeface = strong
-                text = "Use $name for voice"
-                isChecked = true
-                textSize = 16f
-                minHeight = dp(48)
-            }
-        add(opt)
+        val input = secret("Paste your $name key")
+        val opt = switchRow("Use $name for voice", true) {}
         text(disclosure, 14, gap = 0)
         space()
         text(
@@ -2629,7 +2903,7 @@ class Main : ComponentActivity() {
                             .mapCatching { model -> client.connect(key, model, useVoice, backup) }
                             .onSuccess {
                                 sky.show("")
-                                back()
+                                if (backup) { selectedAI = CloudVoice.provider ?: selectedAI; back() } else connectedProvider()
                             }
                             .onFailure { error ->
                                 notice.text =
@@ -2644,8 +2918,7 @@ class Main : ComponentActivity() {
 
     private fun home() {
         brand()
-        if (aiAvailable)
-            connectShortcut =
+        connectShortcut =
                 center(
                         "Connect AI",
                         15,
@@ -2655,8 +2928,8 @@ class Main : ComponentActivity() {
                     .apply {
                         minHeight = dp(48)
                         isFocusable = true
-                        visibility = if (BluControl.modelName != null) View.GONE else View.VISIBLE
-                        setOnClickListener { showPage("ai") }
+                        visibility = if (sky.muse.preferred || BluControl.modelName != null) View.GONE else View.VISIBLE
+                        setOnClickListener { showPage("providers") }
                     }
         art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
         content.addView(art, LinearLayout.LayoutParams(-1, dp(188), 1f))
@@ -3067,8 +3340,7 @@ class Main : ComponentActivity() {
         }
         if (page == "settings") {
             val behavior = section("FREEFALL")
-            if (aiAvailable)
-                behavior.setting(
+            behavior.setting(
                     R.drawable.bubble,
                     "AI & models",
                     BluControl.modelName ?: "Connect a provider",
@@ -3104,20 +3376,15 @@ class Main : ComponentActivity() {
         if (page == "models") {
             title("AI & models")
             val behavior = section("PROVIDERS")
-            if (aiAvailable) {
-                val provider = CloudVoice.provider?.label
-                behavior.setting(
-                    R.drawable.bubble,
-                    if (provider == null) "Connect AI" else "AI & voice",
-                    when {
-                        provider == null -> "Gemini or OpenAI"
-                        CloudVoice.enabled -> "$provider voice  ·  On"
-                        else -> "$provider  ·  Local voice"
-                    },
-                ) {
-                    showPage("ai")
+            behavior.setting(
+                R.drawable.bubble, if (connectedAI) "AI & voice" else "Connect AI",
+                when {
+                    sky.muse.preferred -> "Muse  ·  ${sky.muse.state.value}"
+                    CloudVoice.enabled -> "${CloudVoice.provider?.label} voice  ·  On"
+                    else -> BluControl.accountName ?: "Choose a provider"
                 }
-            }
+            ) { showPage("providers") }
+            if (aiAvailable)
             behavior.setting(
                 R.drawable.globe,
                 "More providers",

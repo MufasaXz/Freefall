@@ -609,7 +609,7 @@ class BluRenderTest {
         fun tap(label: String) =
             all(root).filterIsInstance<TextView>().first { it.text == label }.performClick()
         for ((index, button) in
-            listOf("Continue", "Continue", "Continue without hands-free").withIndex()) {
+            listOf("Continue", "Continue", "Continue without hands-free", "Continue").withIndex()) {
             tap(button)
             root.measure(
                 View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
@@ -625,10 +625,21 @@ class BluRenderTest {
             all(root).filterIsInstance<BluIntro>().forEach { it.timeline = { 1.1f } }
             render("step${index+1}", 720, 1536, root::draw)
             assertNotNull(
-                all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 3" }
+                all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 4" }
             )
         }
+        assertFalse(all(root).filterIsInstance<TextView>().any { it.text == "Finish setup" })
+        for (choice in ProviderChoice.entries.drop(1)) {
+            val label = all(root).filterIsInstance<TextView>().first { it.text == choice.title }
+            (label.parent as View).performClick()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(560))
+            render("choice-${choice.name}", 720, 1536, root::draw)
+        }
+        dev.freedive.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
+        host.get().onBackPressedDispatcher.onBackPressed()
+        tap("Continue")
         tap("Finish setup")
+        dev.freedive.CloudVoice.disconnect()
         assertTrue(all(root).any { it.contentDescription == "Microphone" })
         host.pause().stop().destroy()
     }
