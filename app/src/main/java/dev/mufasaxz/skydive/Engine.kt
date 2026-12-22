@@ -3224,6 +3224,17 @@ class Engine(private val sky: Sky) {
             sky.ui?.sketch("") ?: status("Open Freefall and say “Draw a whale” to start a sketch.")
             return
         }
+        if (
+            !request.overlay &&
+                request.destination == null &&
+                sky.ui?.canChat == true &&
+                android.os.Build.VERSION.SDK_INT >= 31 &&
+                CloudVoice.connected &&
+                DrawingRequest.detailed(idea)
+        ) {
+            sky.ui?.study(idea, drawing = true)
+            return
+        }
         if (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null)
             return connectedDrawing(request)
         offlineDrawing(request)

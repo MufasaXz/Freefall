@@ -164,112 +164,57 @@ internal class SketchLayers(val ink: Bitmap, val color: Bitmap, val complexity: 
     }
 }
 
-/** Two expanding fronts. Pinpoints appear just ahead of the ink, followed by a soft wash. */
+/** Photos have no vector paths. Lay them down with alternating sweeps of the brush. */
 internal class SketchReveal(private val layers: SketchLayers) {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shift = Matrix()
-    private val bounds = RectF()
-    private val halo =
-        Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also {
-            val bloom =
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader =
-                        RadialGradient(
-                            24f,
-                            24f,
-                            24f,
-                            intArrayOf(Color.WHITE, 0x86eaaeff.toInt(), 0x00d499ff),
-                            floatArrayOf(0f, .21f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                }
-            Canvas(it).drawCircle(24f, 24f, 24f, bloom)
-        }
-    private val ink = Wave(layers.ink, false)
-    private val color = Wave(layers.color, true)
+    private val mask = Path()
 
-    private inner class Wave(val image: Bitmap, wash: Boolean) {
-        private val mask =
-            RadialGradient(
-                0f,
-                0f,
-                1f,
-                intArrayOf(Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-                floatArrayOf(0f, if (wash) .84f else .96f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        private val rim =
-            RadialGradient(
-                0f,
-                0f,
-                1f,
-                intArrayOf(0x00ffedff, 0x00ffedff, 0xb8ffdbf4.toInt(), 0x00ffedff),
-                floatArrayOf(0f, if (wash) .83f else .91f, if (wash) .928f else .971f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        private val shader =
-            ComposeShader(
-                ComposeShader(
-                    BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP),
-                    rim,
-                    PorterDuff.Mode.SRC_ATOP,
-                ),
-                mask,
-                PorterDuff.Mode.DST_IN,
-            )
-
-        fun draw(c: Canvas, f: Float, radius: Float) {
-            if (f <= 0f) return
-            if (f >= 1f) {
-                brush.shader = null
-                c.drawBitmap(image, 0f, 0f, brush)
-                return
+    fun draw(c: Canvas, outline: Float, fill: Float, seconds: Float, filter: ColorFilter?) {
+        val w = layers.width.toFloat()
+        val h = layers.height.toFloat()
+        val bands = 24
+        val progress = outline * bands
+        val band = progress.toInt()
+        val depth = h / bands
+        val direction = if (band % 2 == 0) 1 else -1
+        val local = Arrival.ease(progress - band)
+        val x = w * (if (direction == 1) local else 1 - local)
+        val y = depth * band
+        if (fill < 1f) {
+            c.save()
+            if (outline < 1f) {
+                mask.rewind()
+                mask.addRect(0f, 0f, w, y, Path.Direction.CW)
+                mask.addRect(
+                    if (direction > 0) 0f else x,
+                    y,
+                    if (direction > 0) x else w,
+                    y + depth,
+                    Path.Direction.CW,
+                )
+                c.clipPath(mask)
             }
-            shift.setScale(radius, radius)
-            shift.postTranslate(layers.focusX, layers.focusY)
-            mask.setLocalMatrix(shift)
-            rim.setLocalMatrix(shift)
-            brush.shader = shader
-            c.drawRect(0f, 0f, image.width.toFloat(), image.height.toFloat(), brush)
+            brush.colorFilter = filter
+            brush.alpha = 255
+            c.drawBitmap(layers.ink, 0f, 0f, brush)
+            c.restore()
         }
-    }
-
-    fun draw(
-        c: Canvas,
-        outline: Float,
-        fill: Float,
-        seconds: Float,
-        streaming: Boolean,
-        filter: ColorFilter?,
-    ) {
-        val front = layers.near + (layers.far * 1.065f - layers.near) * outline
-        brush.alpha = 255
-        brush.colorFilter = filter
-        if (fill < 1f) ink.draw(c, outline, front.coerceAtLeast(.01f))
         brush.colorFilter = null
-        if (fill > 0) color.draw(c, fill, layers.far * 1.22f * fill)
-        if (outline >= 1f && !streaming) return
-        val data = layers.points
-        val unit = max(layers.width, layers.height) / 550f
-        var drawn = 0
-        for (i in data.indices step 3) {
-            val d = (data[i + 2] - front * .97f) / unit
-            val phase = (i * .774f + seconds * 2.3f) % 1f
-            val drift = if (streaming && outline >= 1f) phase else (d + 8f) / 33f
-            if (drift !in 0f..1f || streaming && outline >= 1f && i % 47 != 0) continue
-            val radius = (3.3f + 3.5f * phase) * unit
-            val offset = drift * drift * 17f * unit
-            val x = data[i] + offset * sin(i * 3.2f + seconds)
-            val y = data[i + 1] - offset * cos(i * 2.4f + seconds)
-            bounds.set(x - radius, y - radius, x + radius, y + radius)
-            brush.shader = null
-            brush.alpha = (140f * sin(PI.toFloat() * drift)).toInt().coerceIn(0, 255)
-            c.drawBitmap(halo, null, bounds, brush)
-            brush.color = Color.WHITE
-            brush.alpha = (255f * (1 - drift * drift)).toInt()
-            c.drawCircle(x, y, (.58f + .82f * phase) * unit, brush)
-            if (++drawn >= 90) break
+        if (fill > 0f) {
+            brush.alpha = (255 * Arrival.ease(fill)).roundToInt()
+            c.drawBitmap(layers.color, 0f, 0f, brush)
         }
-        brush.alpha = 255
+        if (outline <= 0f || outline >= 1f) return
+        val unit = max(w, h) / 530f
+        brush.color = Color.WHITE
+        for (i in 0..11) {
+            brush.alpha = 220 - i * 18
+            c.drawCircle(
+                x - i * direction * 2.1f * unit,
+                y + depth * (.49f + .24f * sin(i * 2.82f + seconds * 8)),
+                unit * (2.5f - .17f * i),
+                brush,
+            )
+        }
     }
 }

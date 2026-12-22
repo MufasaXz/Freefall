@@ -41,6 +41,13 @@ internal data class DrawingRequest(
                 """(?i)^(?:(?:sleeping|sleepy|napping|curled up|cute|tiny|little) )*(?:kitten|kitty|cat)(?: (?:with|and) (?:a )?(?:pink |red |little )?heart)?$"""
             )
 
+        fun detailed(idea: String): Boolean =
+            idea.trim().split(Regex("""\s+""")).size >= 6 ||
+                Regex(
+                        """(?i)\b(?:detailed|complex|photorealistic|realistic|cinematic|portrait|panorama|intricate|texture|3d|watercolou?r|oil painting|anime|landscape|illustration|architecture|scenery|wallpaper|hyperrealistic)\b"""
+                    )
+                    .containsMatchIn(idea)
+
         fun kitten(idea: String) = cat.matches(idea) && idea != "cat"
 
         fun parse(raw: String, installedApp: ((String) -> Boolean)? = null): DrawingRequest? {
