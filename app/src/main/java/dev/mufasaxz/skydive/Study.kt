@@ -44,7 +44,7 @@ internal object Study {
     fun sketch(raw: String) = draw.containsMatchIn(raw.trim().replaceFirst(polite, ""))
 
     private const val strokes =
-        "A drawing is a JSON array of 1 to 40 continuous pen strokes. Each stroke is [color,width,x1,y1,x2,y2,...] with 2 to 32 points. All numbers are integers. Coordinates are 0 to 100 from top left. Use a 6-unit margin. Color 0 ink, 1 red, 2 orange, 3 green, 4 blue, 5 violet, 6 pink. Width 1 to 6. Return to the first point to close contours. Smooth curves, no fills."
+        "A drawing is a JSON array of 1 to 40 continuous pen strokes. Each stroke is [color,width,x1,y1,x2,y2,...] with 2 to 32 points. All numbers are integers. Coordinates are 0 to 100 from top left. Use a 6-unit margin. Color 0 ink, 1 red, 2 orange, 3 green, 4 blue, 5 violet, 6 pink. Width 1 to 6. Repeat the first coordinate to fill a closed shape with its stroke color. Start with closed color regions for each major part from back to front, then open strokes for details. Keep lettering and diagrams legible."
 
     fun prompt(question: String, drawing: Boolean): String {
         val instructions =

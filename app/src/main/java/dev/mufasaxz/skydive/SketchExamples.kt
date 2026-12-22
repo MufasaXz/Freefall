@@ -15,14 +15,16 @@ object SketchExamples {
             add(Stroke(PathParser.createPathFromPathData(data), color.toInt(), width))
         }
 
+        // Broad colour regions behind the small marks and whiskers.
+        line(0xffffcf87, 1.8f, "M41 50 C53 30 84 33 88 53 C93 70 74 74 56 73 Q42 73 41 50 Z")
         // Pointed ears, a tuft, and round cheeks.
         line(
-            INDIGO,
+            0xffffdc9b,
             2.15f,
-            "M19 67 Q7 62 13 48 Q10 37 13 27 Q15 24 27 34 Q30 33 33 33 Q31 30 31 29 Q35 29 38 33 Q41 33 44 34 Q52 26 56 26 Q59 33 57 47 Q65 61 51 67",
+            "M19 67 Q7 62 13 48 Q10 37 13 27 Q15 24 27 34 Q30 33 33 33 Q31 30 31 29 Q35 29 38 33 Q41 33 44 34 Q52 26 56 26 Q59 33 57 47 Q65 61 51 67 Q35 75 19 67 Z",
         )
-        line(CORAL, 1.85f, "M17 41 L17 33 L23 38")
-        line(CORAL, 1.85f, "M48 38 L54 32 L53 41")
+        line(CORAL, 1.85f, "M17 41 L17 33 L23 38 Z")
+        line(CORAL, 1.85f, "M48 38 L54 32 L53 41 Z")
         line(GOLD, 2.9f, "M29 38 L30 41")
         line(GOLD, 2.9f, "M35 37 V42")
         line(GOLD, 2.9f, "M41 38 L40 41")
@@ -32,18 +34,18 @@ object SketchExamples {
         line(GOLD, 3f, "M66 41 Q65 43 65 47")
         line(GOLD, 3f, "M74 42 Q72 44 72 49")
         line(
-            INDIGO,
+            0xffffcb7a,
             2.15f,
-            "M82 58 C81 46 96 47 95 60 C94 73 81 76 67 75 Q60 75 60 70 Q60 65 68 65 Q84 66 82 58",
+            "M82 58 C81 46 96 47 95 60 C94 73 81 76 67 75 Q60 75 60 70 Q60 65 68 65 Q84 66 82 58 Z",
         )
         line(GOLD, 2.5f, "M87 54 Q88 53 90 54")
         line(GOLD, 2.5f, "M84 64 Q87 65 88 67")
         line(GOLD, 2.5f, "M77 68 L78 72")
-        line(INDIGO, 2f, "M17 70 C17 62 32 62 32 70 Q32 75 24 75 Q17 75 17 70 Z")
+        line(0xffffeed2, 2f, "M17 70 C17 62 32 62 32 70 Q32 75 24 75 Q17 75 17 70 Z")
         line(INDIGO, 1.25f, "M22 71 V74")
         line(INDIGO, 1.25f, "M26 71 V74")
         line(INDIGO, 1.85f, "M32 70 Q35 71 38 70")
-        line(INDIGO, 2f, "M38 70 C38 62 53 62 53 70 Q53 75 45 75 Q38 75 38 70 Z")
+        line(0xffffeed2, 2f, "M38 70 C38 62 53 62 53 70 Q53 75 45 75 Q38 75 38 70 Z")
         line(INDIGO, 1.25f, "M43 71 V74")
         line(INDIGO, 1.25f, "M47 71 V74")
         line(INDIGO, 1.85f, "M53 71 Q56 73 60 73")
