@@ -238,6 +238,7 @@ internal data class Research(
     val query: String,
     val advice: Boolean = false,
     val reddit: Boolean = false,
+    val similar: Boolean = false,
 ) {
     fun prompt(market: Market): String {
         val sources =
@@ -245,6 +246,8 @@ internal data class Research(
         val task =
             if (advice)
                 """Recommend up to three actual models available inside the stated budget. Keep the budget and intended use. For each, give the price if known, one reason, and a drawback. End with a concise best pick. Separate specifications from opinions."""
+            else if (similar)
+                """Find visually similar products on $sources matching the supplied item's type, colour, shape and material. Show one available result per shop with the store, product name, distinctive features and a single current full price in ISO ${market.currency}. Cite the product page. Exclude ads, EMI and coupons. Do not claim the items are identical."""
             else
                 """Compare like-for-like listings on $sources. Find the exact product, size and variant when specified. Return one line per retailer with its name, item, variant, and one current full price. Prefix the number with the ISO code ${market.currency} and use a period for decimals. Cite the retailer product page on that line. Omit ads, EMI, deals requiring coupons and unavailable items. Don't claim a global minimum."""
         val comments =

@@ -2188,7 +2188,7 @@ class Main : ComponentActivity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, 0, 0)
-                addView(label("Circle to Search", 15, fg, true))
+                addView(label("Photo attached", 15, fg, true))
                 val connected = aiAvailable && CloudVoice.connected
                 addView(
                     label(
@@ -2211,8 +2211,6 @@ class Main : ComponentActivity() {
             dp(48),
             dp(48),
         )
-        tray.isFocusable = true
-        tray.setOnClickListener { if (sky.unlocked) handleAttachment("circle to search") }
         attachmentView = tray
         content.addView(tray, content.indexOfChild(composer), LinearLayout.LayoutParams(-1, -2))
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -2231,14 +2229,15 @@ class Main : ComponentActivity() {
         val action = ImagePrompt.attached(text)
         if (action == ImagePrompt.Action.IGNORE) return false
         when (action) {
-            ImagePrompt.Action.COMPARE,
+            ImagePrompt.Action.COMPARE -> {
+                if (!ChatIntent.safe(text)) {
+                    sky.show("Leave out private codes and try again.")
+                    return true
+                }
+                ResearchPage.fromPhoto(this, selected.bitmap, ImagePrompt.item(text), ImagePrompt.similar(text))
+            }
             ImagePrompt.Action.CIRCLE ->
-                VisualSearch.open(
-                    sky,
-                    Shopping(ImagePrompt.item(text), visual = true, compare = true),
-                    selected.bitmap,
-                    autoCompare = action == ImagePrompt.Action.COMPARE,
-                )
+                VisualSearch.open(sky, Shopping(visual = true), selected.bitmap)
             ImagePrompt.Action.LESSON,
             ImagePrompt.Action.SKETCH -> {
                 study(text, selected.bitmap, action == ImagePrompt.Action.SKETCH)
@@ -3590,7 +3589,7 @@ class Main : ComponentActivity() {
         )
         tag("CIRCLE TO SEARCH")
         text(
-            "Tap + to attach a photo. Ask “Find similar shoes and compare prices” or tap the photo to circle an item. Try “Generate an image of a forest” to create one."
+            "Tap + to attach a photo. Ask “Find similar shoes and compare prices” or say “Circle to Search” to select an area. Try “Generate an image of a forest” to create one."
         )
         text(
             "Try “Flipkart pe shirt search karo aur sabse sasta dikhao”. When the price card appears, say “Search this on Myntra” or “Add the 750 rupee one to my bag”. Check the item and price before adding it."

@@ -15,6 +15,22 @@ import kotlinx.coroutines.*
 /** Web lookups never receive the selected pixels or any tools for acting on the phone. */
 class ResearchPage : PanelActivity() {
     companion object {
+        // Pass selected pixels once inside this process. No URI, image or recognized text in intents.
+        private data class Photo(val id: String, val bitmap: android.graphics.Bitmap, val hint: String)
+        private var pending: Photo? = null
+
+        internal fun fromPhoto(context: Context, photo: android.graphics.Bitmap, hint: String, similar: Boolean) {
+            if (!(context.applicationContext as Sky).unlocked || photo.isRecycled) return
+            val entry = Photo(java.util.UUID.randomUUID().toString(), photo, hint.take(80))
+            pending = entry
+            val next = Intent(context, ResearchPage::class.java)
+                .putExtra("visual", entry.id).putExtra("similar", similar)
+            if (context !is android.app.Activity) next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { context.startActivity(next) } finally {
+                Handler(Looper.getMainLooper()).postDelayed({ if (pending === entry) pending = null }, 5000L)
+            }
+        }
+
         internal fun open(context: Context, request: Research) {
             val intent =
                 Intent(context, ResearchPage::class.java)
@@ -34,27 +50,46 @@ class ResearchPage : PanelActivity() {
     private var job: Job? = null
     private val widgets = mutableListOf<WebView>()
     private var loaded = false
+    private var photo: Photo? = null
+    private lateinit var topic: TextView
     private val connected
         get() = Build.VERSION.SDK_INT >= 31 && CloudVoice.connected
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val text = intent.getStringExtra("q").orEmpty()
-        if (!sky.unlocked || text.isBlank() || text.length > 300) return finish()
+        val key = intent.getStringExtra("visual")
+        if (key != null) {
+            photo = pending?.takeIf { it.id == key } ?: return finish()
+            pending = null
+        }
+        if (!sky.unlocked || (text.isBlank() && photo == null) || text.length > 300) return finish()
         request =
             Research(
                 text,
                 intent.getBooleanExtra("advice", false),
                 intent.getBooleanExtra("reddit", false),
+                intent.getBooleanExtra("similar", false),
             )
-        add(label(if (request.advice) "Buying guide" else "Compare prices", 29, colors.fg, true), 8)
+        val heading = when {
+            request.advice -> "Buying guide"
+            request.similar -> "Similar products"
+            else -> "Compare prices"
+        }
+        add(label(heading, 29, colors.fg, true), 8)
         add(label("${market.country}  ·  ${market.currency}", 14, colors.accent, true), 6)
-        add(label(text, 19, colors.fg, true), 22)
+        topic = add(label(text.ifBlank { "Finding the product…" }, 19, colors.fg, true), 22)
         status =
             add(label("", 14, colors.muted), 8).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
         results = add(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }, 2)
+        if (photo != null) return
+        directLinks()
+        if (!loaded && state != null) retry("Search paused.")
+    }
+
+    private fun directLinks() {
         if (!connected) {
             status.text =
                 if (Build.VERSION.SDK_INT >= 31)
@@ -82,7 +117,50 @@ class ResearchPage : PanelActivity() {
                 i,
             )
         }
-        if (!loaded && state != null) retry("Search paused.")
+    }
+
+    private fun identify(entry: Photo) {
+        loaded = true
+        results.removeAllViews()
+        if (!connected) {
+            topic.text = "Image search needs a vision model"
+            status.text = "Connect Gemini or OpenAI in AI & models, then send the photo again."
+            return
+        }
+        val client = CloudVoice()
+        service = client
+        status.text = "Looking for a match in ${market.country}…"
+        add(ImageBloom(this).apply { working = true }, 6, results).layoutParams.height = dp(152)
+        job = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = entry.bitmap
+                    val scale = minOf(1f, 1080f / maxOf(input.width, input.height))
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(input,
+                        (input.width * scale).toInt().coerceAtLeast(1),
+                        (input.height * scale).toInt().coerceAtLeast(1), true)
+                    val jpeg = try { ImageStudio.attachment(scaled) } finally { if (scaled !== input) scaled.recycle() }
+                    try {
+                        check(sky.unlocked && client.stillConnected())
+                        client.identify(jpeg, entry.hint).query
+                    } finally { jpeg.fill(0) }
+                }
+            }
+            if (service !== client || !sky.unlocked || isFinishing || sky.guide) return@launch
+            service = null
+            val item = result.getOrNull()?.takeIf { client.stillConnected() && !Goal.blocked(it) }
+                ?: return@launch retry((result.exceptionOrNull() as? CloudVoice.Failure)?.detail
+                    ?: "I couldn’t match this photo. Try a closer view.")
+            photo = null
+            topic.text = item
+            request = request.copy(query = item)
+            results.removeAllViews()
+            directLinks()
+            if (Research.needsReview(item, sky.reviews)) {
+                status.text = "Check the product name before sharing it with web search."
+                add(button("Search for this product", true) { if (sky.unlocked) search() }, 8, results)
+            } else search()
+        }
     }
 
     override fun onResume() {
@@ -92,6 +170,8 @@ class ResearchPage : PanelActivity() {
     }
 
     private fun search() {
+        if (!sky.unlocked || sky.guide) return retry("Switch to Drive to search.")
+        photo?.let { return identify(it) }
         if (!connected) return retry("Reconnect AI in Settings.")
         loaded = true
         clearWidgets()
