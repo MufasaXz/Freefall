@@ -27,7 +27,7 @@ internal const val DRAW_MAX_TOKENS = 4096
 internal const val PHONE_DRAW_MAX_TOKENS = 1536
 internal fun outputBudget(turn: AgentTurn?, phone: Boolean = false): Int = when {
     turn == null -> PLANNER_MAX_TOKENS
-    turn.standalone -> AGENT_MAX_TOKENS
+    turn.standalone && !turn.artOnly -> AGENT_MAX_TOKENS
     phone -> PHONE_DRAW_MAX_TOKENS
     else -> DRAW_MAX_TOKENS
 }
@@ -108,7 +108,7 @@ internal enum class PlannerError {
     INVALID_INPUT, REFUSED, CANCELLED, TIMEOUT, NETWORK, HTTP, INVALID_REPLY, PHONE_UNAVAILABLE,
     SIGN_IN, KEY, LIMIT, TEMPORARY, RESTRICTED, PROVIDER_REFUSED, INPUT_LIMIT, OUTPUT_LIMIT
 }
-internal class ProviderFailure(val reason: PlannerError) : IllegalStateException()
+internal class ProviderFailure(val reason: PlannerError, val status: Int = 0) : IllegalStateException()
 internal data class ModelCatalog(val models: List<ListedModel> = emptyList(), val error: PlannerError? = null)
 internal data class PlannerUsage(val promptTokens: Int, val completionTokens: Int)
 
@@ -281,10 +281,19 @@ internal class PlannerClient(
     private fun complete(
         goal: String, shared: List<String>, turn: AgentTurn?, delta: ((String) -> Unit)? = null
     ): PlannerResult {
-        val budget = if (turn != null && !turn.standalone) DRAW_TIMEOUT_MS else TIMEOUT_MS
+        val budget = if (turn != null && (!turn.standalone || turn.artOnly)) DRAW_TIMEOUT_MS else TIMEOUT_MS
         return execute(budget, { PlannerResult(error = it) }) {
             if (phoneJob != null) phonePlan(transport, phoneJob, goal, shared, turn, delta)
-            else request(requireNotNull(config.endpoint), goal, shared, turn, delta)
+            else try {
+                request(requireNotNull(config.endpoint), goal, shared, turn, delta)
+            } catch (e: ProviderFailure) {
+                // Only a rejected paper sketch may try a second model from the same key's
+                // catalogue. An accepted stream, quota limit or device action is never replayed.
+                val alternate = turn?.takeIf { it.artOnly && it.standalone }?.alternateArtModel ?: throw e
+                if (config.provider != ModelProvider.GEMINI || alternate == config.model ||
+                    e.reason != PlannerError.HTTP || e.status !in setOf(400, 404, 415, 422)) throw e
+                request(requireNotNull(config.endpoint), goal, shared, turn, delta, alternate)
+            }
         }
     }
 
@@ -357,7 +366,8 @@ internal class PlannerClient(
         stopped.get()?.let { throw ProviderFailure(it) }
         return call.execute().use { response ->
             if (response.code != 200) {
-                throw ProviderFailure(providerError(response.code, response.body.byteStream(), config.account != null))
+                val reason = providerError(response.code, response.body.byteStream(), config.account != null)
+                throw ProviderFailure(reason, response.code)
             }
             consume(response)
         }
@@ -371,9 +381,9 @@ internal class PlannerClient(
 
     private fun request(
         endpoint: URL, goal: String, labels: List<String>, turn: AgentTurn?,
-        delta: ((String) -> Unit)?
+        delta: ((String) -> Unit)?, model: String = config.model
     ): PlannerResult {
-        val body = plannerBody(config.model, goal, labels, config.noThinking, config.provider, turn, config.effort)
+        val body = plannerBody(model, goal, labels, config.noThinking, config.provider, turn, config.effort)
         val limit = if (turn?.image != null) 768 else if (turn != null) 64 else 24
         if (body.size > limit * 1024) return PlannerResult(error = PlannerError.INPUT_LIMIT)
         val responses = config.provider == ModelProvider.CHATGPT

@@ -1,0 +1,96 @@
+package dev.freedive
+
+import android.graphics.Path
+import androidx.annotation.WorkerThread
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * A single paper sketch with the connected Home model. Uses Freedive's validated stroke format,
+ * spline interpolation and pen palette (Larry Wang, MIT, see freedive/LICENSE). The prompt never
+ * includes screen contents and the result cannot trigger a device action.
+ */
+class BluInk {
+    /** Centerline and pen diameter on a 100 × 100 page. Treat the shared path as read-only. */
+    class Stroke(val path: Path, val color: Int, val width: Float)
+
+    private val session = ModelSession.current
+    private val started = AtomicBoolean()
+    @Volatile private var request: PlannerClient? = null
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        request?.cancel()
+    }
+
+    private fun connected() =
+        !cancelled && session != null && ModelSession.current === session && CloudVoice.connected
+
+    /**
+     * Calls [preview] on this worker with cumulative complete rows. The final result reuses those
+     * rows. Discard previews if the request fails, is cancelled or returns invalid art.
+     */
+    @WorkerThread
+    fun draw(prompt: String, preview: ((List<Stroke>) -> Unit)? = null): List<Stroke>? {
+        val model = session ?: return null
+        if (!started.compareAndSet(false, true) || !connected()) return null
+        val subject = prompt.trim()
+        val goal = "Draw $subject"
+        if (subject.isEmpty() || !standaloneMessage(goal)) return null
+        val turn =
+            AgentTurn(
+                goal,
+                null,
+                emptyList(),
+                emptyList(),
+                standalone = true,
+                artOnly = true,
+                alternateArtModel = model.fallbackModel,
+            )
+        val rows = mutableListOf<InkStroke>()
+        val strokes = mutableListOf<Stroke>()
+        val stream =
+            preview?.let { emit ->
+                InkStream { chunk ->
+                    if (connected()) {
+                        rows.addAll(chunk)
+                        chunk.mapTo(strokes) { it.vector() }
+                        emit(strokes.toList())
+                    }
+                }
+            }
+        val client = model.newRequest()
+        request = client
+        return try {
+            if (!connected()) return null
+            val result = client.next(turn, stream?.let { it::feed })
+            val page = result.action as? AgentAction.Draw ?: return null
+            if (!connected() || page.canvas != null) return null
+            // A completed response must agree with every stroke seen in the preview.
+            val finalRows = page.drawing.strokes
+            if (rows.indices.any { rows[it] != finalRows.getOrNull(it) }) return null
+            for (i in rows.size until finalRows.size) strokes.add(finalRows[i].vector())
+            strokes.takeIf { connected() }
+        } finally {
+            request = null
+        }
+    }
+
+    private fun InkStroke.vector(): Stroke {
+        val path = Path()
+        val first = points.first()
+        path.moveTo(first.x.toFloat(), first.y.toFloat())
+        trace(path::cubicTo)
+        if (closed) path.close()
+        // Keep isolated dots visible to arc-length samplers, including at the page edge.
+        if (points.all { it == first }) {
+            path.lineTo(first.x + if (first.x == 100) -.001f else .001f, first.y.toFloat())
+        }
+        return Stroke(path, argb, 2f * nibRadius)
+    }
+
+    companion object {
+        fun path(strokes: List<Stroke>): Path =
+            Path().apply { for (stroke in strokes) addPath(stroke.path) }
+    }
+}
