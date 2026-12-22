@@ -98,6 +98,11 @@ data class Capture(
         fun parse(raw: String): Capture? {
             if (raw.length > 740) return null
             val input = raw.trim().trimEnd('.', '!', '?')
+            if (
+                Regex("""(?i)^(?:open |launch )?(?:the )?(?:(front|back|rear) )?camera(?: app)?$""")
+                    .matches(input)
+            )
+                return Capture(selfie = input.contains("front", true), previewOnly = true)
             val zoomFirst =
                 Regex(
                         """(?i)^(?:open (?:the )?camera(?: app)?,? (?:$join )?)?(${PhotoCommand.ZOOM}),? $join ((?:take|click|capture|snap) .+)$"""
@@ -119,7 +124,7 @@ data class Capture(
                 )
             val after =
                 Regex(
-                        """(?i)^(.+?),? $join ((?:open|show|view) (?:me )?(?:it|(?:the |this |my )?(?:picture|photo|image|pic)))(?:,? $join (${PhotoCommand.ZOOM}))?$"""
+                        """(?i)^(.+?),? $join ((?:open|show|view) (?:me )?(?:it|(?:the |this |my |that )?(?:picture|photo|image|pic)))(?:,? $join (${PhotoCommand.ZOOM}))?$"""
                     )
                     .matchEntire(input)
             if (after != null) {

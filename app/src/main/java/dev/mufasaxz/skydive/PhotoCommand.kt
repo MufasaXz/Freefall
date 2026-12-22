@@ -2,7 +2,8 @@ package dev.mufasaxz.skydive
 
 internal object PhotoCommand {
     const val FACTOR = """([1-9]|10|one|two|three|four|five) *(?:x|×|times)"""
-    const val ZOOM = """(?:zoom|zomm|zoon)(?: in)?(?: to| at)? $FACTOR"""
+    const val ZOOM =
+        """(?:zoom|zomm|zoon)(?: in)?(?: it| the photo| the picture)?(?: to| at)? $FACTOR"""
     private val scale = Regex("(?i)$ZOOM")
     private val view =
         Regex(

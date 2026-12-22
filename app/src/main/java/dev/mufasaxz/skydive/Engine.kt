@@ -199,6 +199,7 @@ class Engine(private val sky: Sky) {
             !sky.reviews &&
                 sky.prefs.contains("review") &&
                 session.mesh.permitsRoutine(link) &&
+                VideoCommand.parse(command) == null &&
                 FollowUp.parse(command) == null &&
                 !command.equals("paste", true) &&
                 !command.contains("screenshot", true) &&
@@ -366,6 +367,13 @@ class Engine(private val sky: Sky) {
                 return status("Open the picture first, or say “Open camera and zoom to ${zoom}x”.")
             }
         }
+        if (
+            !fromPeer &&
+                Commands.clean(text) in
+                    setOf("stop recording", "stop video", "stop the video", "finish recording") &&
+                sky.ui?.stopVideo() == true
+        )
+            return
         val prices = screen?.visiblePrices()
         cancel()
         if (source != null) remoteOwner = mesh?.peers?.get(source)
@@ -376,6 +384,35 @@ class Engine(private val sky: Sky) {
                 return radio(it)
             }
         if (!sky.guide) {
+            DisplayRequest.parse(text)?.let { route ->
+                val intent = route.intent
+                val owner =
+                    sky.packageManager
+                        .resolveActivity(
+                            intent,
+                            android.content.pm.PackageManager.MATCH_SYSTEM_ONLY,
+                        )
+                        ?.activityInfo
+                        ?.packageName
+                val service = screen
+                fun settings() {
+                    if (owner != null) intent.setPackage(owner)
+                    launch(intent, "Opening Settings…")
+                    if (service != null && owner == "com.android.settings")
+                        sequence =
+                            scope.launch {
+                                try {
+                                    status(route.run(service, owner))
+                                } catch (e: Exception) {
+                                    ensureActive()
+                                    status("Check the setting on this phone.")
+                                }
+                            }
+                }
+                if (sky.reviews && route.option != null)
+                    return guard("Change ${route.label}?", route.option, ::settings)
+                return settings()
+            }
             AppSection.parse(text, root?.packageName?.toString())?.let { route ->
                 task = TaskState.plan(text, source)
                 val label = if (route.pkg == Apps.TG) "Telegram" else "WhatsApp"
@@ -761,6 +798,22 @@ class Engine(private val sky: Sky) {
                 sky.ui?.checkPicker() ?: sky.bringUp()
                 return
             }
+        VideoCommand.parse(text)?.let { video ->
+            val link =
+                source?.let { mesh?.peers?.get(it) ?: return status("That phone disconnected.") }
+            sky.picker =
+                Sky.Picker(
+                    null,
+                    "video/*",
+                    null,
+                    capture = true,
+                    source = link,
+                    selfie = video.front,
+                    videoSeconds = video.seconds,
+                )
+            sky.ui?.checkPicker() ?: sky.bringUp()
+            return
+        }
         Capture.parse(text)?.let { capture ->
             if (sky.ui == null && screen == null)
                 return status("Open Freefall or enable screen assistance to use the camera.")

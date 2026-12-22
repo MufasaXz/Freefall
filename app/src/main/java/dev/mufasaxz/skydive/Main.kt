@@ -233,6 +233,8 @@ class Main : ComponentActivity() {
             }
     }
 
+    internal fun stopVideo() = photo?.stopVideo() == true
+
     internal fun shutter() = photo?.shutter() == true
 
     internal fun zoomPicture(zoom: Int): Boolean {
@@ -431,11 +433,18 @@ class Main : ComponentActivity() {
                     link == null || sky.session?.mesh?.peers?.values?.any { it === link } == true
                 if (!connected()) return@request sky.show("The requesting phone disconnected.")
                 val task =
-                    Photo(this, ::connected, pending.selfie, pending.zoom, pending.previewOnly) {
-                        uri,
-                        reason ->
+                    Photo(
+                        this,
+                        ::connected,
+                        pending.selfie,
+                        pending.zoom,
+                        pending.previewOnly,
+                        pending.videoSeconds,
+                    ) { uri, reason ->
                         photo = null
-                        if (uri != null && sky.unlocked && sky.ui === this) {
+                        if (pending.videoSeconds > 0) {
+                            if (sky.unlocked && sky.ui === this) sky.show(reason)
+                        } else if (uri != null && sky.unlocked && sky.ui === this) {
                             if (link == null) sky.lastPhoto = uri
                             else if (
                                 connected() &&

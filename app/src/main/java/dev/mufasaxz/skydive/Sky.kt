@@ -107,6 +107,8 @@ class Sky : Application() {
                                 Shopping.rupeeChoice(text) != null ||
                                 GoogleRoute.parse(text) != null ||
                                 AppSequence.parse(text) != null ||
+                                VideoCommand.parse(text) != null ||
+                                DisplayRequest.parse(text) != null ||
                                 Capture.parse(text) != null ||
                                 PhotoCommand.zoom(text) != null ||
                                 PhotoCommand.open(text) != null ||
@@ -171,6 +173,7 @@ class Sky : Application() {
         val previewOnly: Boolean = false,
         val shareId: String? = null,
         val captureId: String? = null,
+        val videoSeconds: Int = 0,
     )
 
     internal var lastPhoto: android.net.Uri? = null
