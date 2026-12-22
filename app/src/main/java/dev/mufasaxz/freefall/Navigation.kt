@@ -69,42 +69,7 @@ data class Control(
         get() =
             editable &&
                 !search &&
-                (id in
-                    setOf(
-                        "entry",
-                        "message_edit_text",
-                        "chat_input",
-                        "compose_text",
-                        "message_input",
-                        "message_input_text",
-                        "composer_edit_text",
-                        "chat_input_edit_text",
-                        "thread_compose_edittext",
-                        "message_composer",
-                        "direct_text_input_text_view",
-                    ) ||
-                    hint.trimEnd('.', '…').lowercase() in
-                        setOf(
-                            "message",
-                            "type a message",
-                            "write a message",
-                            "broadcast",
-                            "silent broadcast",
-                            "send a message",
-                            "signal message",
-                            "type a message here",
-                            "type a chat",
-                            "send a chat",
-                        ) ||
-                    name in
-                        setOf(
-                            "message",
-                            "type a message",
-                            "write a message…",
-                            "broadcast",
-                            "silent broadcast",
-                        ) ||
-                    id == "chat_message_input")
+                (id in ChatEditor.ids || ChatEditor.prompt(hint) || ChatEditor.prompt(name))
 
     // Telegram sometimes combines the header and the member count into one
     // accessibility label. Strip only a structured count, never an arbitrary suffix.
@@ -618,13 +583,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     private val sky
         get() = screen.application as Sky
 
-    // Telegram EditTextBoldCursor can put the placeholder into node.text while
-    // the editor is empty. With a real draft it instead supplies a separate hint.
-    // Android can report (-1,-1) until this widget gets focus. A real selection,
-    // a view ID or a separate hint must never be discarded as a placeholder.
     private fun Node.editorValue(): String {
         if (isShowingHintText) return ""
         val raw = text?.toString().orEmpty()
+        if (raw.isEmpty() || !isEditable) return raw
+        if (ChatEditor.isEmpty(this, pkg, screen.dp(120))) return ""
         // WhatsApp sometimes puts the search prompt in text without setting the hint flag.
         // A zero-length cursor and a known search field distinguish it from a real query.
         if (
@@ -677,9 +640,6 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             "search",
             "search chats",
             "search messages" -> if (top) "" else raw
-            "broadcast",
-            "silent broadcast",
-            "message" -> if (!top) "" else raw
             else -> raw
         }
     }
@@ -798,11 +758,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val old = page.controls[index]
         fun entered(next: Page?): Boolean {
             if (text == null || next == null || next.window != page.window) return false
-            val matches =
-                next.controls.filter {
-                    it.editable && it.id == old.id && (it.id.isNotBlank() || it.top == old.top)
-                }
-            return matches.singleOrNull()?.value == text
+            // Telegram can replace its empty field during the first write. A
+            // unique composer is sufficient here. Sending rechecks its title.
+            if (old.composer) return next.controls.singleOrNull { it.composer }?.value == text
+            return next.controls.singleOrNull {
+                it.editable && it.id == old.id && (it.id.isNotBlank() || it.top == old.top)
+            }?.value == text
         }
         suspend fun observe(): Page? {
             var next: Page? = null
@@ -1439,6 +1400,34 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         act(p, i)
     }
 
+    // An editor that repeats its hint as text might also hold a real draft with
+    // those exact words. Focus it and let the keyboard check the actual contents.
+    // This path can only insert into an empty editor, never replace its contents.
+    private suspend fun tryPrompt(window: Int, name: String, body: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 33 || screen.inputMethod == null) return false
+        var focused = false
+        for (ms in longArrayOf(40, 75, 135, 220)) {
+            screen.awaitUpdate(ms)
+            val page = snapshot() ?: continue
+            if (page.window != window || sky.screen !== screen || sky.guide) return false
+            val index = page.field(name) ?: continue
+            val control = page.controls[index]
+            if (control.value == body) return true
+            if (!ChatEditor.ambiguous(pkg, control)) return false
+            val field = nodes[index]
+            if (field.isPassword || secretInput(field.inputType)) return false
+            if (!field.isFocused) {
+                if (focused || field.actionList.none { it.id == Node.ACTION_FOCUS }) continue
+                if (!field.refresh() || screen.root()?.windowId != window) return false
+                screen.acted()
+                focused = field.performAction(Node.ACTION_FOCUS)
+                continue
+            }
+            if (screen.retryKeyboard(field, body, knownPlaceholder = true)) return true
+        }
+        return false
+    }
+
     suspend fun chat(chat: Request.Chat, current: Boolean = false): Pair<Int, String> {
         val query = chat.recipient
         var name = query
@@ -1538,11 +1527,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 window == page.window &&
                     field(name)?.let { controls[it].value == chat.body } == true
             val existing = page.controls[i].value
-            if (existing != chat.body) {
+            val possiblePrompt = ChatEditor.ambiguous(pkg, page.controls[i])
+            if (
+                existing != chat.body &&
+                    !(possiblePrompt && tryPrompt(page.window, name, chat.body))
+            ) {
                 stableAction(
                     page.window,
                     if (existing.isEmpty()) "The recipient or the draft changed."
-                    else "There’s a different draft in $name. Clear it and retry.",
+                    else if (possiblePrompt)
+                        "I couldn’t verify the message box in $name. Tap it and retry."
+                    else "I kept the existing text in $name. Nothing sent.",
                     text = chat.body,
                     alreadyFilled = { it.matchesDraft() },
                 ) { candidate ->
