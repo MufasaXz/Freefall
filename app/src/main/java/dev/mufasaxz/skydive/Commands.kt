@@ -257,19 +257,19 @@ object Commands {
         val media =
             """(?:a |an |the |this |one )?(photo|picture|image|pic|file|document)(?: from (?:my |the )?(?:gallery|photos|files))?"""
         val via = """(?:on|in|using|via|through|with|to)"""
-        val receive = """(?:the |my )?(?:group |chat |contact )?(.{1,64}?)"""
+        val receive = """(?:the |my )?(?:group |grp |channel |chat |contact )?(.{1,64}?)"""
         val rules =
             listOf(
                 """(?:send|share) $media $via ($app)(?: (?:to|with) $receive)?""" to
                     listOf(1, 2, 3),
                 """(?:send|share) $media (?:to|with) $receive $via ($app)""" to listOf(1, 3, 2),
-                """(?:open )?($app)(?: app)?(?:,? (?:and then|then|and))? (?:send|share) $media(?: (?:to|with) $receive)?""" to
+                """(?:open )?($app)(?: app)?(?: *, *(?:(?:and then|then|and) )?| (?:(?:and then|then|and) )?)(?:send|share) $media(?: (?:to|with) $receive)?""" to
                     listOf(2, 1, 3),
             )
         for ((pattern, order) in rules) {
             val parts =
                 Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(text)?.groupValues ?: continue
-            val name = parts[order[2]].trim().replace(Regex("(?i) (?:chat|group)$"), "")
+            val name = parts[order[2]].trim().replace(Regex("(?i) (?:chat|group|grp|channel)$"), "")
             if (Regex("""(?i)\b(?:then|send|share|cancel|delete|open)\b""").containsMatchIn(name))
                 return null
             return FileRequest(
