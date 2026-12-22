@@ -609,7 +609,7 @@ class Engine(private val sky: Sky) {
                 return launch(intent, "Opening $name.", quiet = true)
             }
             if (KeyboardRequest.only(s)) return enterKey(null, fromPeer)
-            KeyboardRequest.text(input)?.let {
+            KeyboardRequest.text(text)?.let {
                 return enterKey(it, fromPeer)
             }
             WebQuery.parse(input)?.let {

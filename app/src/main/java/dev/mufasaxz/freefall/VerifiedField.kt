@@ -13,9 +13,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 internal object KeyboardRequest {
+    private const val enter =
+        """(?:press|hit|tap|click)(?: on)? (?:the )?(?:keyboard )?(?:enter|return)(?: key)?(?: on (?:the )?keyboard)?(?:,? please)?[.!?]*"""
+    private val standalone = Regex("""(?i)(?:$enter|keyboard enter|submit search)""")
     private val combined =
         Regex(
-            """(?i)^(?:type|enter|write|input)(?: on (?:the )?keyboard)?[,:]? +(.+?)[, ]+(?:(?:and then|then|and) )?(?:press|hit|tap) (?:the )?(?:keyboard )?(?:enter|return)(?: key)?[.!?]*$"""
+            """(?i)(?:type|enter|write|input)(?: (?:on|using) (?:the )?keyboard)?[,:]? +(.+?)[, ]+(?:(?:and then|then|and) )?$enter"""
+        )
+    private val cancelled =
+        Regex(
+            """(?i)\b(?:never|not|don't|don’t|dont|cancel|stop|without)(?: +(?:ever|actually|please))?[,.!? ]*$"""
         )
 
     fun text(input: String) =
@@ -26,23 +33,10 @@ internal object KeyboardRequest {
             ?.trim()
             ?.removeSurrounding("\"")
             ?.takeIf {
-                it.length in 1..650 &&
-                    ChatIntent.safe(it) &&
-                    !Regex("""(?i)\b(?:never|not|don't|don’t|cancel|stop)$""").containsMatchIn(it)
+                it.length in 1..650 && ChatIntent.safe(it) && !cancelled.containsMatchIn(it)
             }
 
-    fun only(input: String) =
-        input in
-            setOf(
-                "keyboard enter",
-                "press enter",
-                "tap enter",
-                "submit search",
-                "hit enter",
-                "press return",
-                "press enter key",
-                "press the enter key",
-            )
+    fun only(input: String) = standalone.matches(input)
 }
 
 internal fun Screen.submitEditor(
