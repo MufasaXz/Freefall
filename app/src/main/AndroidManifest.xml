@@ -17,6 +17,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -68,6 +69,7 @@
             android:label="Freefall" android:icon="@drawable/mark" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>
+        <receiver android:name=".StopLiveTask" android:exported="false"/>
         <service android:name=".Session" android:foregroundServiceType="microphone|connectedDevice|mediaProjection|camera" android:exported="false"/>
         <service android:name=".Screen" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true" android:label="Freefall screen assistance">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

@@ -159,6 +159,7 @@ class Sky : Application() {
     var status = ""
     var active = false
     @Volatile var level = 0f
+    internal val liveStatus by lazy { LiveStatus(this) }
     val border by lazy { WakeBorder(this) }
     internal val drawing by lazy { ScreenDrawing(this) }
 
