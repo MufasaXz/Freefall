@@ -3281,19 +3281,14 @@ class Engine(private val sky: Sky) {
             sky.ui?.sketch("") ?: status("Open Freefall and say “Draw a whale” to start a sketch.")
             return
         }
-        if (
-            !request.overlay &&
-                request.destination == null &&
-                sky.ui?.canChat == true &&
-                android.os.Build.VERSION.SDK_INT >= 31 &&
-                CloudVoice.connected &&
-                DrawingRequest.detailed(idea)
-        ) {
+        val paper = !request.overlay && request.destination == null && sky.ui?.canDraw == true
+        val detailed = DrawingArt.needsDetail(idea)
+        if (paper && detailed && android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected) {
             sky.ui?.study(idea, drawing = true)
             return
         }
         if (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null)
-            return connectedDrawing(request)
+            return connectedDrawing(request, detailed)
         offlineDrawing(request)
     }
 
@@ -3308,7 +3303,7 @@ class Engine(private val sky: Sky) {
         if (afterCloud) {
             sky.ui?.sketchFailed()
             return status(
-                "I couldn’t finish the sketch. Try a simpler description or draw a kitten offline."
+                "I couldn’t get enough detail for this sketch. Attach a reference photo and ask me to draw it."
             )
         }
         illustrate(request)
@@ -3328,12 +3323,13 @@ class Engine(private val sky: Sky) {
         if (sky.status == "Drawing…") sky.show("")
     }
 
-    private fun connectedDrawing(request: DrawingRequest) {
+    private fun connectedDrawing(request: DrawingRequest, detailed: Boolean) {
         val active = BluInk()
         pen = active
         val current = sky.ui
         val paper = current != null && !request.overlay
-        val previewHere = request.destination == null
+        // Hold complex pages until the completed drawing passes the detail check.
+        val previewHere = request.destination == null && !detailed
         var started = false
         sky.show("Drawing…")
         fun stillHere() = pen === active && sky.unlocked && (current == null || sky.ui === current)
@@ -3350,8 +3346,12 @@ class Engine(private val sky: Sky) {
                 val rows =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                                active.draw(request.idea) { strokes ->
-                                    if (previewHere) sky.mainExecutor.execute { preview(strokes) }
+                                if (previewHere) {
+                                    active.draw(request.idea) { strokes ->
+                                        sky.mainExecutor.execute { preview(strokes) }
+                                    }
+                                } else active.draw(request.idea)?.takeIf {
+                                    !detailed || DrawingArt.detailed(it)
                                 }
                             }
                             .getOrNull()
@@ -3448,7 +3448,10 @@ class Engine(private val sky: Sky) {
                             android.os.Build.VERSION.SDK_INT >= 31 &&
                             BluControl.modelName != null
                     ) {
-                        offerModel("Draw $idea") { path -> displayDrawing(request, path) }
+                        offerModel("Draw $idea") { path ->
+                            if (DrawingArt.hasDetail(listOf(path))) displayDrawing(request, path)
+                            else offlineDrawing(request, afterCloud = true)
+                        }
                     } else
                         status(
                             "I need a drawing model for that. Try a landscape, cat, dog, heart or rainbow offline."
@@ -3468,7 +3471,7 @@ class Engine(private val sky: Sky) {
                             ai.generateContent(prompt).candidates.firstOrNull()?.text.orEmpty()
                         ensureActive()
                         val drawing = Markings.strokes(raw)
-                        if (drawing != null && sky.unlocked) {
+                        if (drawing != null && sky.unlocked && DrawingArt.hasDetail(listOf(drawing))) {
                             displayDrawing(request, drawing)
                         } else fallback()
                     } finally {

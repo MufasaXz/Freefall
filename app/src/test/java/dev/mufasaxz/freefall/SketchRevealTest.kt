@@ -131,6 +131,48 @@ class SketchRevealTest {
     }
 
     @Test
+    fun shortSubjectsNeedDetailAndSparseResultsCannotPassAsPortraits() {
+        for (subject in
+            listOf(
+                "mona lisa",
+                "taj mahal",
+                "red panda",
+                "eiffel tower",
+                "mona lisa in space",
+                "detailed cat",
+            )) {
+            assertTrue(subject, DrawingArt.needsDetail(subject))
+        }
+        for (subject in listOf("star", "whale", "heart", "sleeping kitten")) {
+            assertFalse(subject, DrawingArt.needsDetail(subject))
+        }
+        val mark =
+            Path().apply {
+                moveTo(31f, 35f)
+                quadTo(36f, 30f, 46f, 31f)
+            }
+        val blob = Path().apply { addRoundRect(5f, 5f, 95f, 95f, 24f, 24f, Path.Direction.CW) }
+        assertFalse(DrawingArt.hasDetail(listOf(blob, mark)))
+        assertFalse(DrawingArt.hasDetail(List(25) { Path(blob) } + mark))
+        assertFalse(
+            DrawingArt.hasDetail(
+                List(19) { x ->
+                    Path().apply {
+                        moveTo(x.toFloat(), 0f)
+                        lineTo(x.toFloat(), 5f)
+                    }
+                }
+            )
+        )
+        assertTrue(DrawingArt.detailed(SketchExamples.kitten()))
+        assertTrue(
+            DrawingArt.hasDetail(
+                listOf(dev.mufasaxz.freefall.control.BluInk.path(SketchExamples.kitten()))
+            )
+        )
+    }
+
+    @Test
     fun detailedIllustrationsRespectStrokeLimitsAndKeepDistinctFeatures() {
         for (name in listOf("butterfly", "blue whale", "cat")) {
             val rows = requireNotNull(Illustrations.detailed(name))
