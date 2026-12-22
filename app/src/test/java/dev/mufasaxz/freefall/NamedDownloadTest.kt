@@ -92,6 +92,45 @@ class NamedDownloadTest {
     }
 
     @Test
+    fun filteredPickerFindsTheExactNameAmongLongerNames() {
+        val query =
+            Control(
+                "daniel",
+                "search_src_text",
+                top = true,
+                editable = true,
+                value = "daniel",
+                selected = true,
+            )
+        val exact = Control("\u200eDaniel", "contactpicker_row_name")
+        val rows =
+            listOf(
+                query,
+                Control("Frequently contacted"),
+                exact,
+                Control("Other contacts"),
+                exact.copy(label = "Lena Daniel"),
+                exact.copy(label = "Omar Daniel"),
+                exact.copy(label = "Daniel Roy"),
+                Control("Daniel", "status", clickable = true),
+            )
+        val picker = Page(4, rows)
+        assertTrue(picker.recipientPicker())
+        assertEquals(2, picker.recipientIndex("Daniel"))
+        val chip = Control("Daniel", "selected_contacts")
+        val button = Control("Next", clickable = true)
+        assertEquals(rows.size + 1, Page(4, rows + chip + button).mediaNext("Daniel"))
+        assertNull(Page(4, rows + chip + button).mediaNext("Daniel Roy"))
+        assertNull(Page(4, rows + chip + button + chip.copy(label = "Ravi")).mediaNext("Daniel"))
+        assertNull(Page(4, rows + exact).recipientIndex("Daniel"))
+        assertNull(Page(4, rows - exact).recipientIndex("Daniel"))
+        assertNull(
+            Page(4, rows + Control("Omar", "selected_contact_name")).recipientIndex("Daniel")
+        )
+        assertNull(picker.recipientIndex("Omar"))
+    }
+
+    @Test
     fun recipientPickerCanStartBelowTheStatusBarOrInsideASheet() {
         val rows =
             listOf(
