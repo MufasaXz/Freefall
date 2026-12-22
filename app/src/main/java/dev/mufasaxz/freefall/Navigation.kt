@@ -466,7 +466,8 @@ class Page(val window: Int, val controls: List<Control>) {
         if (!chat.send || chat.body.isBlank() || original != window) return null
         val field = field(chat.recipient) ?: return null
         if (controls[field].value != chat.body) return null
-        return unique {
+        // Some clients expose the same arrow as a button and a nested label.
+        return uniqueRow {
             !it.editable &&
                 it.clickable &&
                 ((it.name in
@@ -513,7 +514,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     // Telegram EditTextBoldCursor can put the placeholder into node.text while
     // the editor is empty. With a real draft it instead supplies a separate hint.
-    // Require the exact widget, an empty selection and the expected position.
+    // Android can report (-1,-1) until this widget gets focus. A real selection,
+    // a view ID or a separate hint must never be discarded as a placeholder.
     private fun Node.editorValue(): String {
         if (isShowingHintText) return ""
         val raw = text?.toString().orEmpty()
@@ -560,8 +562,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 className?.toString() != "android.widget.EditText" ||
                 !hintText.isNullOrBlank() ||
                 !viewIdResourceName.isNullOrBlank() ||
-                textSelectionStart != 0 ||
-                textSelectionEnd != 0
+                textSelectionStart != textSelectionEnd ||
+                (textSelectionStart != 0 && (isFocused || textSelectionStart != -1))
         )
             return raw
         val top = rect().centerY() <= screen.dp(120)
@@ -865,6 +867,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         text: String? = null,
         recover: Boolean = false,
         beforeTap: () -> Unit = {},
+        alreadyFilled: ((Page) -> Boolean)? = null,
         select: (Page) -> Int?,
     ) {
         var prior: android.graphics.Rect? = null
@@ -873,6 +876,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (!sky.unlocked || sky.guide || sky.screen !== screen) throw Changed(reason)
             val page = snapshot() ?: return@repeat
             if (page.window != window) throw Changed(reason)
+            if (alreadyFilled?.invoke(page) == true) return
             val row = select(page)
             if (row == null) {
                 prior = null
@@ -1435,17 +1439,26 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 if (chat.body.isBlank() && p.inChat(name)) 0 else p.field(name) ?: -1
             }
         if (chat.body.isNotBlank()) {
-            if (page.controls[i].value.isNotEmpty())
-                throw Changed("There’s already a draft. I left it untouched.")
             sky.show("Checking the draft…")
-            stableAction(page.window, "The recipient or the draft changed.", text = chat.body) {
-                candidate ->
-                candidate.field(name)?.takeIf { candidate.controls[it].value.isEmpty() }
+            // On reopen an app may restore the requested text before or during
+            // the layout transition. Reuse only the exact draft in this chat.
+            fun Page.matchesDraft(): Boolean =
+                window == page.window &&
+                    field(name)?.let { controls[it].value == chat.body } == true
+            val existing = page.controls[i].value
+            if (existing != chat.body) {
+                stableAction(
+                    page.window,
+                    if (existing.isEmpty()) "The recipient or the draft changed."
+                    else "There’s a different draft in $name. Clear it and retry.",
+                    text = chat.body,
+                    alreadyFilled = { it.matchesDraft() },
+                ) { candidate ->
+                    candidate.field(name)?.takeIf { candidate.controls[it].value.isEmpty() }
+                }
             }
             waitFor("I couldn’t verify the draft. Check the conversation.") { p ->
-                p.field(name)?.takeIf {
-                    p.window == page.window && p.controls[it].value == chat.body
-                } ?: -1
+                if (p.matchesDraft()) 0 else -1
             }
         }
         return page.window to name
