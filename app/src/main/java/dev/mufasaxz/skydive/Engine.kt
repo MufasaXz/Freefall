@@ -59,6 +59,7 @@ class Engine(private val sky: Sky) {
         lastDraft = null
         lastConversation = null
         recentSearch = null
+        lastResearch = null
         sky.lastPhoto = null
         sky.ui?.closePicture()
         cancel()
@@ -235,7 +236,38 @@ class Engine(private val sky: Sky) {
                     return status("Use Blu over the app with the results list.")
                 return navigate(pkg, "the list") { status(orderedResult(request)) }
             }
-            Shopping.parse(text)?.let { shopping ->
+            val storeRequest = Shopping.parse(text)
+            if (storeRequest == null) {
+                Research.visual(text)?.let {
+                    return shop(it)
+                }
+                Research.parse(text)?.let { search ->
+                    val current =
+                        sky.ui ?: screen ?: return status("Open Freefall for price comparisons.")
+                    val previous =
+                        lastResearch?.takeIf {
+                            android.os.SystemClock.elapsedRealtime() - it.second < 180000L
+                        }
+                    val followUp =
+                        search.reddit &&
+                            Regex(
+                                    """(?i)^(?:read|check|show|search) (?:the )?reddit (?:comments|reviews|opinions)(?: (?:too|and tell me.*))?$"""
+                                )
+                                .matches(search.query)
+                    val topic =
+                        if (followUp && previous != null)
+                            search.copy(query = previous.first.query + " with Reddit reviews")
+                        else search
+                    fun lookup() {
+                        lastResearch = topic to android.os.SystemClock.elapsedRealtime()
+                        ResearchPage.open(current, topic)
+                    }
+                    if (Research.needsReview(topic.query, sky.reviews))
+                        return guard("Search the web?", topic.query) { lookup() }
+                    return lookup()
+                }
+            }
+            storeRequest?.let { shopping ->
                 if (!shopping.visual) {
                     if (shopping.query.isEmpty() && shopping.cart && prices != null)
                         return selectPrice(prices, 1, true)
@@ -1283,6 +1315,7 @@ class Engine(private val sky: Sky) {
             }
     }
 
+    private var lastResearch: Pair<Research, Long>? = null
     private var recentSearch: String? = null
     private var searchedAt = 0L
 

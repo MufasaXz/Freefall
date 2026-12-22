@@ -65,6 +65,8 @@ class Sky : Application() {
                     (screen != null || ui != null) &&
                         (Commands.fileRequest(text) != null ||
                             Shopping.parse(text) != null ||
+                            Research.visual(text) != null ||
+                            Research.parse(text) != null ||
                             RowRequest.parse(text) != null ||
                             Shopping.rupeeChoice(text) != null ||
                             GoogleRoute.parse(text) != null ||
