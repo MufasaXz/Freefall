@@ -1526,7 +1526,7 @@ class Main : ComponentActivity() {
         }
         choice(R.drawable.globe, "Country", Regions.name(Regions.selected(sky))) { chooseCountry() }
         space()
-        center("You can change this later in Settings.", 14, muted)
+        center("Change your accent later in Settings.", 14, muted)
         button("Continue", true) {
             setAccent(sky.indianEnglish)
             prefs.edit().putString("country", Regions.selected(sky)).apply()
