@@ -18,6 +18,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ResearchTest {
     @Test
+    fun directStoreOffersMustMatchCurrencyProductAndWebsite() {
+        val market = Market("IN")
+        val store = market.stores[1]
+        fun extract(html: String) = StoreSearch.extract(store, store.url("earbuds"), html, "INR")
+        val markup =
+            """<script type="application/ld+json">{"@type":"Product","name":"BoAt Airdopes 141 earbuds","offers":{"@type":"Offer","price":"1299","priceCurrency":"INR","url":"/p/123"}}</script>"""
+        val results = extract(markup)
+        assertEquals(
+            129900L,
+            market.prices(WebFindings(results, emptyList()), "earbuds").single().offer.pennies,
+        )
+        assertTrue(extract(markup.replace("INR", "USD")).isEmpty())
+        assertTrue(extract(markup.replace("/p/123", "https://attacker.example/abc")).isEmpty())
+        assertTrue(market.prices(WebFindings(results, emptyList()), "airpods").isEmpty())
+        val row =
+            """<div data-id="A123"><a title="boAt Airdopes 141" href="/boat/p/123?pid=A123">earbuds</a><a href="/boat/p/123?pid=A123"><div>₹1,299</div><div>₹3,500</div></a></div>"""
+        assertEquals(
+            "₹1,299",
+            market
+                .prices(WebFindings(extract(row), emptyList()), "boat airdopes 141")
+                .single()
+                .offer
+                .display,
+        )
+        assertTrue(extract(row.replace("earbuds", "Sponsored")).isEmpty())
+        System.getenv("FREEFALL_STORE_SAMPLE")?.let {
+            val captured = extract(java.io.File(it).readText())
+            assertTrue(
+                "No priced items in captured page",
+                market.prices(WebFindings(captured, emptyList()), "boat airdopes 141").isNotEmpty(),
+            )
+        }
+    }
+
+    @Test
     fun comparableEarphonesAndInlineWebSearch() {
         assertTrue(Research.parse("search the web for affordable earbuds")!!.web)
         val line = "Boat Airdopes TWS earbuds - INR 1299"

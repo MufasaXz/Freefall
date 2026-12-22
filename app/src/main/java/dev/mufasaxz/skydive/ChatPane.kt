@@ -257,25 +257,76 @@ internal class ChatPane(
                             setStroke(dp(1), palette.halo)
                         }
                     isFocusable = true
-                    addView(
+                    val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                    val logo =
+                        StoreSearch.logo(card.storeDomain?.let { "https://$it/" } ?: card.url)
+                    if (logo != null)
+                        head.addView(
+                            android.widget.ImageView(context).apply {
+                                setImageResource(logo)
+                                background =
+                                    GradientDrawable().apply {
+                                        setColor(Color.WHITE)
+                                        cornerRadius = dp(9).toFloat()
+                                    }
+                                clipToOutline = true
+                                setPadding(dp(3), dp(3), dp(3), dp(3))
+                            },
+                            LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) },
+                        )
+                    head.addView(
                         TextView(context).apply {
                             typeface = Typeface.create(font, 620, false)
-                            text = card.title + "   ↗"
-                            setTextColor(palette.accent)
+                            text = card.title
+                            setTextColor(palette.fg)
                             textSize = 15f
-                        }
-                    )
-                    addView(
-                        TextView(context).apply {
-                            typeface = font
-                            text = card.detail
-                            setTextColor(palette.muted)
-                            textSize = 14f
-                            maxLines = 3
+                            maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
-                            setPadding(0, dp(4), 0, 0)
+                        },
+                        LayoutParams(0, -2, 1f),
+                    )
+                    head.addView(
+                        TextView(context).apply {
+                            text = "↗"
+                            textSize = 18f
+                            setTextColor(palette.muted)
                         }
                     )
+                    addView(head, LayoutParams(-1, -2))
+                    card.price?.let { price ->
+                        addView(
+                            TextView(context).apply {
+                                typeface = Typeface.create(font, 680, false)
+                                text = price
+                                textSize = 23f
+                                setTextColor(palette.accent)
+                                setPadding(0, dp(8), 0, 0)
+                            }
+                        )
+                        if (i == 0 && result.cards.size > 1)
+                            addView(
+                                TextView(context).apply {
+                                    text = "Lowest found"
+                                    textSize = 12f
+                                    setTextColor(
+                                        if (palette.dark) 0xff81e7bd.toInt() else 0xff146844.toInt()
+                                    )
+                                    typeface = Typeface.create(font, 600, false)
+                                }
+                            )
+                    }
+                    if (card.detail != card.storeDomain)
+                        addView(
+                            TextView(context).apply {
+                                typeface = font
+                                text = card.detail
+                                setTextColor(palette.muted)
+                                textSize = 14f
+                                maxLines = 3
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                                setPadding(0, dp(5), 0, 0)
+                            }
+                        )
                     setOnClickListener { browse(card.url) }
                 }
             column.addView(tile, LayoutParams(-1, -2).apply { topMargin = dp(8) })
