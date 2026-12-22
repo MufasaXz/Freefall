@@ -24,6 +24,7 @@ class ConversationFlowTest {
         name: String,
         near: Boolean,
         readOnly: Boolean = false,
+        searchFirst: Boolean = false,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -65,7 +66,7 @@ class ConversationFlowTest {
             val box =
                 item(draft, 700, "entry").apply {
                     isEditable = true
-                    hintText = "Message"
+                    hintText = if (searchFirst) "Broadcast" else "Message"
                 }
             shadowOf(box).setOnPerformActionListener { action, args ->
                 if (action == Node.ACTION_SET_TEXT) {
@@ -83,19 +84,39 @@ class ConversationFlowTest {
                     isEditable = true
                     hintText = "Ask Meta AI or Search"
                 }
-            page(
-                search,
-                item(
-                    if (pkg == Apps.TG) "Channel. $name, 500 subscribers" else name,
-                    400,
-                    "contact_name",
-                ) {
-                    opened++
-                    thread()
-                },
-            )
+            if (searchFirst) {
+                shadowOf(search).setOnPerformActionListener { action, args ->
+                    if (action == Node.ACTION_SET_TEXT) {
+                        val typed =
+                            args
+                                .getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                                .toString()
+                        assertEquals(name.lowercase(), typed.lowercase())
+                        page(
+                            item(typed, 50, "search").apply { isEditable = true },
+                            item("Channel. $name, 500 subscribers", 400) {
+                                opened++
+                                thread()
+                            },
+                        )
+                    }
+                    action == Node.ACTION_SET_TEXT
+                }
+                page(item("Search", 0) { page(search) })
+            } else
+                page(
+                    search,
+                    item(
+                        if (pkg == Apps.TG) "Channel. $name, 500 subscribers" else name,
+                        400,
+                        "contact_name",
+                    ) {
+                        opened++
+                        thread()
+                    },
+                )
             sky.engine.run(request)
-            clock.idleFor(Duration.ofSeconds(3))
+            clock.idleFor(Duration.ofSeconds(8))
             if (near) {
                 assertTrue(sky.status, screen.reviewing)
                 assertEquals(0, opened)
@@ -105,10 +126,21 @@ class ConversationFlowTest {
                 clock.idleFor(Duration.ofSeconds(4))
             }
             assertEquals(sky.status, 1, opened)
-            assertEquals(sky.status, if (readOnly) "" else "hello", draft)
+            assertEquals(
+                sky.status,
+                if (readOnly) "" else if (searchFirst) "hey" else "hello",
+                draft,
+            )
             assertEquals(0, sent)
             if (readOnly) assertTrue(sky.status, sky.status.contains("read-only"))
             else assertEquals(sky.status, !near, screen.reviewing)
+            if (searchFirst) {
+                ShadowAlertDialog.getLatestAlertDialog()
+                    .getButton(AlertDialog.BUTTON_POSITIVE)
+                    .performClick()
+                clock.idleFor(Duration.ofSeconds(6))
+                assertEquals(sky.status, 1, sent)
+            }
         } finally {
             host.destroy()
         }
@@ -121,6 +153,16 @@ class ConversationFlowTest {
     @Test
     fun telegramEntersChannelThenReviewsMessage() =
         conversation(Apps.TG, "open telegram and send hello message in Repo channel", "Repo", false)
+
+    @Test
+    fun openThenWriteThenSendUsesSearchAndOneSimulatedSend() =
+        conversation(
+            Apps.TG,
+            "open telegram , open repo channel and send write hey and send iy",
+            "Repo",
+            false,
+            searchFirst = true,
+        )
 
     @Test
     fun noPostingInReadOnlyChannel() =

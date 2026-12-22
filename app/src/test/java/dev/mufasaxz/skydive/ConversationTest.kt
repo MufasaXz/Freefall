@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTest {
+    @Test
+    fun punctuationAndRestartsInChatCommands() {
+        for (phrase in
+            listOf(
+                "open telegram , open repo channel and send write hey and send iy",
+                "Open Telegram, open repo channel, write hey, then send it",
+                "Open telegram,open repo channel and write hey and send",
+                "open tg then open repo channel and send write hey and send it",
+                "open telegram and open repo channel and type hey and send it",
+            )) assertEquals(phrase, Request.Chat(Apps.TG, "repo", "hey", true), parse(phrase))
+        assertEquals(
+            Request.Chat(Apps.TG, "repo", "write tomorrow", true),
+            parse("open telegram and open repo channel and send write tomorrow"),
+        )
+        assertEquals(
+            Request.Chat(Apps.TG, "repo", "Hey, I'm here", false),
+            parse("open telegram , open repo channel and write Hey, I'm here"),
+        )
+    }
+
     private fun parse(text: String) = Requests.parse(Commands.request(text))
 
     @Test
