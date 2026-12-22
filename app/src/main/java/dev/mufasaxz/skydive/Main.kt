@@ -3894,6 +3894,20 @@ class Main : ComponentActivity() {
             space()
             return
         }
+        if (mesh != null && peers.size == 1 && mesh.mode == Mesh.Mode.IDLE) {
+            val slot = mesh.nextSlot()
+            val next = if (slot == 1) "Main Phone" else "Phone $slot"
+            button("Add $next", true) {
+                if (nearbyTab) {
+                    request(nearbyPermissions()) {
+                        if (sky.ui === this && page == "devices" && canNearby() && mesh.canHost)
+                            mesh.advertise()
+                        else if (page == "devices") sky.show("Allow Nearby devices to connect.")
+                    }
+                } else if (mesh.canHost) mesh.host()
+            }
+            center("Keep ${peers.keys.first()} connected. Pair the next phone below.", 14, muted)
+        }
         val tabs = LinearLayout(this).apply { isBaselineAligned = false }
         for (nearby in listOf(false, true)) {
             val selected = nearbyTab == nearby
