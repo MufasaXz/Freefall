@@ -137,7 +137,12 @@ class Engine(private val sky: Sky) {
     }
 
     /** Called only for a current authenticated link. A received request never routes back out. */
-    internal fun remote(peer: String, text: String, reply: (String) -> Unit = {}) {
+    internal fun remote(
+        peer: String,
+        text: String,
+        requestId: String,
+        reply: (String) -> Unit = {},
+    ) {
         val session = sky.session ?: return reply("unavailable")
         val link = session.mesh.peers[peer] ?: return reply("unavailable")
         if (!sky.unlocked || !Commands.remoteAllowed(text)) return reply("blocked")
@@ -187,7 +192,20 @@ class Engine(private val sky: Sky) {
             // Dispatch may release audio focus or reset the previous task synchronously.
             remoteOwner = link
         }
-        fun accept() = startRequest { run(command, source = peer) }
+        fun accept() = startRequest { run(command, source = peer, requestId = requestId) }
+        // The receiving owner explicitly turned off review. Keep this local to allowed
+        // commands on this authenticated, unlocked connection. A sender cannot set it.
+        if (
+            !sky.reviews &&
+                sky.prefs.contains("review") &&
+                session.mesh.permitsRoutine(link) &&
+                FollowUp.parse(command) == null &&
+                !command.equals("paste", true) &&
+                !command.contains("screenshot", true) &&
+                !command.contains("share this", true) &&
+                !command.contains("send this", true)
+        )
+            return accept()
         // A temporary grant covers a small set of reversible Android shortcuts only.
         if (session.mesh.quickAllowed(link) && !sky.reviews) {
             val excluded = dev.freedive.PrivateApps.get(sky)
@@ -259,19 +277,30 @@ class Engine(private val sky: Sky) {
         else send()
     }
 
-    fun run(input: String, source: String? = null, voiceFirst: String? = null) {
+    fun run(
+        input: String,
+        source: String? = null,
+        voiceFirst: String? = null,
+        requestId: String? = null,
+    ) {
         if (!sky.unlocked || input.isBlank()) return
         val ui = sky.ui?.takeIf { it.chatting && source == null }
         val turn = ui?.chatTurn
         val words = if (source == null) ChatIntent.words(input) else input.take(1500)
         if (source == null && screen?.answerMatch(words) == true) return
-        dispatch(words, source, voiceFirst, input.trim().take(1500))
+        dispatch(words, source, voiceFirst, input.trim().take(1500), requestId)
         // An explicit action returns to the existing Home controls. Follow-ups keep their thread.
         if (ui != null && ui.chatTurn == turn && Commands.clean(words) !in Commands.stop)
             ui.closeChat()
     }
 
-    private fun dispatch(input: String, source: String?, voiceFirst: String?, original: String) {
+    private fun dispatch(
+        input: String,
+        source: String?,
+        voiceFirst: String?,
+        original: String,
+        requestId: String?,
+    ) {
         val fromPeer = source != null
         val text = Commands.request(input)
         val mesh = sky.session?.mesh
@@ -289,6 +318,13 @@ class Engine(private val sky: Sky) {
             return status("Enter private details on this phone.")
         }
         if (!fromPeer && !sky.guide) {
+            if (mesh != null && sky.ui?.selectedImage == null) {
+                if (mesh.history.follow(text)) return
+                mesh.history.continueTask(text)?.let {
+                    cancel()
+                    return sendToPhone(it, mesh)
+                }
+            }
             MediaShare.parse(text)?.let { request ->
                 cancel()
                 return media(request)
@@ -751,6 +787,7 @@ class Engine(private val sky: Sky) {
                     capture.openAfter,
                     capture.viewZoom,
                     capture.previewOnly,
+                    captureId = requestId,
                 )
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
@@ -824,7 +861,7 @@ class Engine(private val sky: Sky) {
                     namedRequest,
                     voiceFirst,
                     direct =
-                        !fromPeer &&
+                        (!fromPeer || !sky.reviews && sky.prefs.contains("review")) &&
                             Regex("""(?i)\bsend\b""").containsMatchIn(original) &&
                             !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""")
                                 .containsMatchIn(original),

@@ -56,7 +56,12 @@ internal class PairedFiles(
         link.send(data.toString())
     }
 
-    fun send(uri: Uri, targets: Map<String, Mesh.Link>, complete: () -> Unit = {}) {
+    fun send(
+        uri: Uri,
+        targets: Map<String, Mesh.Link>,
+        complete: () -> Unit = {},
+        captureId: String? = null,
+    ) {
         if (
             uri.scheme != "content" ||
                 targets.isEmpty() ||
@@ -87,7 +92,9 @@ internal class PairedFiles(
                                             link,
                                             frame("offer", transfer.id)
                                                 .put("file", file)
-                                                .put("size", length),
+                                                .put("size", length)
+                                                .put("capture", captureId)
+                                                .put("copies", targets.size),
                                         )
                                         transfer.expect("ready", wait = 45000)
                                         withContext(Dispatchers.IO) {
@@ -233,7 +240,13 @@ internal class PairedFiles(
         }
         val length = packet.getLong("size")
         val file = safeName(packet.getString("file"))
-        if (length !in -1..LIMIT || link in inbound || (!auto(link) && reviewing != null)) {
+        val capture = packet.optString("capture")
+        val expected =
+            mesh.history.expects(link, capture) &&
+                file.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
+                length in 1..(40L * 1024 * 1024)
+        val allowed = auto(link) || expected && !sky.reviews
+        if (length !in -1..LIMIT || link in inbound || (!allowed && reviewing != null)) {
             send(link, frame("reject", id))
             return
         }
@@ -242,7 +255,7 @@ internal class PairedFiles(
         transfer.job =
             scope.launch {
                 try {
-                    if (!auto(link)) {
+                    if (!allowed) {
                         reviewing = link
                         val decision = CompletableDeferred<Boolean>()
                         val title = "Receive from $name?"
@@ -259,7 +272,8 @@ internal class PairedFiles(
                         if (reviewing === link) reviewing = null
                     }
                     check(live(link))
-                    save(transfer, link, file, length)
+                    val saved = save(transfer, link, file, length)
+                    if (expected) mesh.history.received(link, capture, saved)
                     send(link, frame("saved", id))
                     sky.show("Received $file from $name.")
                 } catch (_: Exception) {
@@ -324,6 +338,7 @@ internal class PairedFiles(
                     ) == 1
                 )
                 published = true
+                uri
             } finally {
                 if (!published) runCatching { resolver.delete(uri, null, null) }
             }

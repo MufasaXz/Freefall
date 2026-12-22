@@ -437,6 +437,13 @@ class Main : ComponentActivity() {
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
                             if (link == null) sky.lastPhoto = uri
+                            else if (
+                                connected() &&
+                                    pending.captureId != null &&
+                                    target == null &&
+                                    app == null
+                            )
+                                sky.session?.mesh?.history?.captured(link, pending.captureId, uri)
                             sky.engine.task?.apply {
                                 lastCapturedPhoto = uri
                                 remember("CameraX", "Saved to MediaStore", true)
@@ -497,6 +504,28 @@ class Main : ComponentActivity() {
                     }
                     .getOrNull()
         if (label == null) return sky.show("Sharing destination unavailable.")
+        if (
+            !sky.reviews &&
+                peer != null &&
+                request.source != null &&
+                sky.session?.mesh?.peers?.get(peer) === request.source
+        ) {
+            sky.session
+                ?.mesh
+                ?.files
+                ?.send(uri, mapOf(peer to request.source), captureId = request.captureId)
+            return
+        }
+        if (
+            !sky.reviews &&
+                app != null &&
+                !request.recipient.isNullOrBlank() &&
+                request.source == null &&
+                FollowUp.validName(request.recipient)
+        ) {
+            shareTo(uri, app, request.recipient, "image/*")
+            return
+        }
         sky.show("Preparing photo for review…")
         kotlin.concurrent.thread(name = "Preview captured photo") {
             val bitmap =
@@ -3674,7 +3703,7 @@ class Main : ComponentActivity() {
             behavior.setting(
                 R.drawable.shield,
                 "Review routine actions",
-                "Off allows short, explicit sends to exact matches. Sensitive actions still pause.",
+                "Turning this off lets paired phones run routine tasks while unlocked. Unclear targets and sensitive requests still pause.",
                 "review",
             )
             return
