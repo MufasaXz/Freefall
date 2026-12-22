@@ -3164,7 +3164,9 @@ class Main : ComponentActivity() {
             space()
             center("Connected", 26, fg, true)
             center(
-                "Try “Open Camera on ${peers.keys.first()}”. Keep both phones unlocked.",
+                if (peers.values.first().laptop)
+                    "Try “Open YouTube and GitHub in separate tabs on my laptop”."
+                else "Try “Open Camera on ${peers.keys.first()}”. Keep both phones unlocked.",
                 16,
                 muted,
             )
@@ -3264,11 +3266,7 @@ class Main : ComponentActivity() {
             LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL },
         )
         center("Pair with a code", 24, fg, true)
-        center(
-            "Connect both phones to the same Wi-Fi or hotspot. Show the code on one and scan it with the other.",
-            15,
-            muted,
-        )
+        center("On the same Wi-Fi, scan the code from another phone or Freefall Laptop.", 15, muted)
         pairingNotice(mesh)
         space()
         if (mesh != null && mesh.mode != Mesh.Mode.IDLE) {
@@ -3287,7 +3285,7 @@ class Main : ComponentActivity() {
                             scanner.launch(
                                 ScanOptions()
                                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                    .setPrompt("Point at the Freefall code on the other phone")
+                                    .setPrompt("Point at the Freefall code on your other device")
                                     .setBeepEnabled(false)
                                     .setOrientationLocked(false)
                             )

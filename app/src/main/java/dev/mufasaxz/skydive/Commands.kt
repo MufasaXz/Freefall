@@ -25,7 +25,9 @@ object Commands {
             """(?:open (?:camera|photos|gallery|maps|files|clock|settings|telegram|instagram|whatsapp|whats app|you ?tube|gmail|calculator)|battery level|volume (?:up|down)|(?:go )?home|scroll (?:up|down)|draw (?:a )?(?:cat|dog|heart|whale|tree|rainbow|star|flower|smiley)(?: on (?:my |the )?(?:home )?screen)?)"""
         )
 
-    internal fun immediate(heard: String) = quick.matches(clean(heard))
+    internal fun immediate(heard: String) =
+        quick.matches(clean(heard)) ||
+            BrowserTask.parse(heard)?.let { !it.laptop && it.mode != BrowserTask.Mode.HIDE } == true
 
     fun request(raw: String): String {
         val source =
