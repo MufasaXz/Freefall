@@ -32,6 +32,7 @@ internal class InkPlayback(private val palette: Palette) {
     private inner class Line(val stroke: Stroke) {
         val measure = PathMeasure(stroke.path, false)
         val length = measure.length
+        val filled = measure.isClosed && length > 4f
         private val tint = legible(stroke.color)
         val color
             get() = if (monochrome) palette.fg else tint
@@ -146,7 +147,7 @@ internal class InkPlayback(private val palette: Palette) {
             val length = line.length * (t - .073f * sin(2f * PI.toFloat() * t))
             segment.rewind()
             if (line.measure.getSegment(0f, length, segment, true))
-                ink(canvas, line, segment, overlay)
+                ink(canvas, line, segment, overlay, ((t - .74f) / .26f).coerceIn(0f, 1f))
             line.measure.getPosTan(length, nib, null)
             brush.style = Paint.Style.FILL
             for (k in 1..9) {
@@ -169,7 +170,13 @@ internal class InkPlayback(private val palette: Palette) {
         return false
     }
 
-    private fun ink(canvas: Canvas, line: Line, path: Path, overlay: Boolean) {
+    private fun ink(canvas: Canvas, line: Line, path: Path, overlay: Boolean, amount: Float = 1f) {
+        if (line.filled && !monochrome && amount > 0) {
+            brush.style = Paint.Style.FILL
+            brush.color = line.stroke.color or Color.BLACK
+            brush.alpha = (amount * 255).roundToInt()
+            canvas.drawPath(line.stroke.path, brush)
+        }
         brush.style = Paint.Style.STROKE
         val width = line.stroke.width
         if (overlay) {
