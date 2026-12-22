@@ -109,6 +109,14 @@ object DeviceControls {
             Commands.clean(text)
                 .replace(Regex("""\bwi[- ‑]?fi\b"""), "wifi")
                 .replace("blue tooth", "bluetooth")
+                .replace("bluetooh", "bluetooth")
+                .replace("wlan", "wifi")
+                .replace(
+                    Regex(
+                        """^(open |show )?(?:my |the )?(?:phone|android|system|device) settings?$"""
+                    ),
+                    "open settings",
+                )
                 .replace(Regex("""^turn(on|off) """), "turn $1 ")
                 .replace(Regex("""\bwhy fi\b"""), "wifi")
                 .replace(Regex(""" setting$"""), " settings")

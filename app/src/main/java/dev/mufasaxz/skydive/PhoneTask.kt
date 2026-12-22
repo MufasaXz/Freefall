@@ -4,7 +4,7 @@ package dev.mufasaxz.skydive
 internal data class PhoneTask(val peer: String?, val command: String) {
     companion object {
         private const val alias =
-            """(?:other|second|connected|paired) (?:phone|device|mobile(?: phone)?)|phone (?:two|2|three|3)"""
+            """(?:other|second|connected|paired) (?:phone|device|mobile(?: phone)?)|phone (?:two|2|three|3)|main (?:phone|device)"""
         private val prefix =
             Regex("""(?i)^(?:on|ask|tell|use) (?:my |the )?($alias)(?: to|,|:)? (.+)$""")
         private val suffix =
@@ -29,7 +29,16 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                 """(?i)^(?:open|launch|go to|switch to|search|find|look for|navigate|highlight|guide|scroll|show|hide|draw|sketch|paint|generate|create|solve|explain|compare|circle|type|reply|write|draft|select|choose|play|pause|set|take|capture|zoom|use blu to|use blue to|ask online|ask google|what|who|where|why|when|how|tell me|summari[sz]e|translate|increase|decrease|turn|double tap|long press|swipe from|pinch)\b"""
             )
 
-        fun peerName(spoken: String, connected: Collection<String>): String? {
+        fun reserved(name: String) =
+            generic.matches(Commands.clean(name)) ||
+                Commands.clean(name) in
+                    setOf("both phones", "all phones", "both devices", "all devices")
+
+        fun peerName(
+            spoken: String,
+            connected: Collection<String>,
+            aliases: Map<String, String> = emptyMap(),
+        ): String? {
             val key = Commands.clean(spoken).removePrefix("my ").removePrefix("the ")
             connected
                 .singleOrNull { it.equals(key, true) }
@@ -40,9 +49,15 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                 when (key) {
                     "phone two" -> "phone 2"
                     "phone three" -> "phone 3"
+                    "main device" -> "main phone"
                     else -> key
                 }
-            if (numbered in setOf("phone 2", "phone 3"))
+            aliases.entries
+                .singleOrNull { it.key.equals(numbered, true) && it.value in connected }
+                ?.let {
+                    return it.value
+                }
+            if (numbered in setOf("phone 2", "phone 3", "main phone"))
                 return connected.singleOrNull { it.equals(numbered, true) }
             return if (generic.matches(key)) connected.singleOrNull() else null
         }
@@ -51,6 +66,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             raw: String,
             connected: Collection<String>,
             known: Collection<String>,
+            aliases: Map<String, String> = emptyMap(),
         ): PhoneTask? {
             val text = raw.trim()
             if (!marker.containsMatchIn(text)) return null
@@ -58,7 +74,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             FollowUp.parse(text)?.let { if (it.app == null) return null }
             val peers = (connected + known).distinctBy { it.lowercase() }
             fun destination(name: String): String? =
-                peerName(name, connected)
+                peerName(name, connected, aliases)
                     ?: if (generic.matches(name) && !name.startsWith("phone ", true)) null
                     else peerName(name, peers)
             // Explicit prefixes take priority. Leave trailing punctuation in a dictated message.
@@ -106,12 +122,16 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                         it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()
                     } ||
                     !ChatIntent.safe(text) ||
+                    ConnectionRequest.sensitive(text) ||
                     sensitive.containsMatchIn(text)
             )
                 return false
             val s = Commands.clean(text)
             val follow = FollowUp.parse(text)
             if (s in Commands.stop) return true
+            ConnectionRequest.parse(text)?.let {
+                return it.radio != "phone"
+            }
             if (
                 s in
                     setOf(

@@ -76,11 +76,13 @@ class Sky : Application() {
                         (drawing.writing ||
                             drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
-                    PhoneTask.resolve(
-                        text,
-                        session?.mesh?.peers?.keys.orEmpty(),
-                        prefs.getStringSet("known", emptySet()).orEmpty(),
-                    ) != null ||
+                    ConnectionRequest.sensitive(raw) ||
+                        ConnectionRequest.parse(raw) != null ||
+                        PhoneTask.resolve(
+                            text,
+                            session?.mesh?.peers?.keys.orEmpty(),
+                            prefs.getStringSet("known", emptySet()).orEmpty(),
+                        ) != null ||
                         FollowUp.parse(text) != null ||
                         NumberCommand.parse(text) != null ||
                         BackgroundMusic.destination(text) != null ||
@@ -113,7 +115,7 @@ class Sky : Application() {
                 if (
                     unlocked && (guide || localArt || Commands.clean(text) == "clear" || workflow)
                 ) {
-                    engine.run(text, voiceFirst = raw.takeIf { spoken })
+                    engine.run(raw, voiceFirst = raw.takeIf { spoken })
                     true
                 } else false
             }
@@ -228,7 +230,7 @@ class Sky : Application() {
     }
 
     fun show(text: String) {
-        status = text
+        status = ConnectionRequest.display(text)
         screen?.progress()
         update()
     }
