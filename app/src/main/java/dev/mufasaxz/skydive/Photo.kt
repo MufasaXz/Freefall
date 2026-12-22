@@ -16,6 +16,8 @@ class Photo(
     private val ui: Main,
     private val connected: () -> Boolean,
     private val selfie: Boolean,
+    private var ratio: Int,
+    private var previewOnly: Boolean,
     private val done: (Uri?, String) -> Unit,
 ) {
     private val sky
@@ -26,6 +28,11 @@ class Photo(
     private var camera: ProcessCameraProvider? = null
     private var closed = false
     private var front = false
+    private var lens: Camera? = null
+    private var capture: ImageCapture? = null
+    private var revision = 0
+    private var taking = false
+    private val controls = zoomButtons(ui, ::zoom)
     private val timer =
         TextView(ui).apply {
             text = "Preparing camera…"
@@ -48,6 +55,11 @@ class Photo(
         frame.setBackgroundColor(Color.BLACK)
         frame.addView(preview, -1, -1)
         frame.addView(timer, FrameLayout.LayoutParams(-1, ui.dp(120), Gravity.BOTTOM))
+        frame.addView(
+            controls,
+            FrameLayout.LayoutParams(-2, ui.dp(54), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+                .apply { bottomMargin = ui.dp(132) },
+        )
         frame.setOnClickListener { close() }
         ui.findViewById<FrameLayout>(android.R.id.content).addView(frame, -1, -1)
         frame.postDelayed(
@@ -110,7 +122,9 @@ class Photo(
                                                 FocusMeteringAction.Builder(point).build()
                                             )
                                         }
-                                        count(3, capture)
+                                        this@Photo.lens = bound
+                                        this@Photo.capture = capture
+                                        zoom(ratio)
                                     }
                                 }
                             }
@@ -136,8 +150,43 @@ class Photo(
         )
     }
 
-    private fun count(n: Int, capture: ImageCapture) {
-        if (closed) return
+    fun shutter(): Boolean {
+        if (!previewOnly || closed || taking) return false
+        previewOnly = false
+        zoom(ratio)
+        return true
+    }
+
+    fun zoom(value: Int) {
+        if (closed || taking) return
+        ratio = value
+        val camera = lens ?: return
+        val shot = capture ?: return
+        val step = ++revision
+        val state = camera.cameraInfo.zoomState.value
+        if (state == null || ratio.toFloat() !in state.minZoomRatio..state.maxZoomRatio) {
+            return close(reason = "This camera doesn’t support $value× zoom. Try a lower zoom.")
+        }
+        timer.isClickable = false
+        timer.text = "Focusing at $value×…"
+        val pending = camera.cameraControl.setZoomRatio(ratio.toFloat())
+        pending.addListener(
+            {
+                if (!closed && revision == step) {
+                    if (runCatching { pending.get() }.isFailure)
+                        close(reason = "Camera couldn’t apply $value× zoom.")
+                    else if (previewOnly) {
+                        timer.text = "$value×  ·  Tap here to take a photo"
+                        timer.setOnClickListener { shutter() }
+                    } else count(3, shot, step)
+                }
+            },
+            ui.mainExecutor,
+        )
+    }
+
+    private fun count(n: Int, capture: ImageCapture, step: Int) {
+        if (closed || taking || step != revision) return
         if (!connected() || !sky.unlocked) return close()
         if (
             !ui.hasWindowFocus() ||
@@ -145,14 +194,17 @@ class Photo(
                 preview.previewStreamState.value != PreviewView.StreamState.STREAMING
         ) {
             timer.text = "Waiting for camera…"
-            frame.postDelayed({ count(3, capture) }, 200)
+            frame.postDelayed({ count(3, capture, step) }, 200)
             return
         }
         if (n > 0) {
-            timer.text = (if (front) "Front camera" else "Photo") + " in $n  ·  Tap to cancel"
-            frame.postDelayed({ count(n - 1, capture) }, 1000)
+            timer.text =
+                "$ratio×  ·  " + (if (front) "Selfie" else "Photo") + " in $n  ·  Tap to cancel"
+            frame.postDelayed({ count(n - 1, capture, step) }, 1000)
             return
         }
+        taking = true
+        controls.visibility = android.view.View.INVISIBLE
         timer.text = "Taking photo…"
         val values =
             ContentValues().apply {

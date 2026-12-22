@@ -70,6 +70,8 @@ class Sky : Application() {
                             GoogleRoute.parse(text) != null ||
                             AppSequence.parse(text) != null ||
                             Capture.parse(text) != null ||
+                            PhotoCommand.zoom(text) != null ||
+                            PhotoCommand.open(text) != null ||
                             DeviceControls.parse(text) != null ||
                             Requests.parse(text) is Request.Youtube ||
                             screen != null &&
@@ -124,7 +126,14 @@ class Sky : Application() {
         val source: Mesh.Link? = null,
         val recipient: String? = null,
         val selfie: Boolean = false,
+        val zoom: Int = 1,
+        val openAfter: Boolean = false,
+        val viewZoom: Int = 1,
+        val previewOnly: Boolean = false,
     )
+
+    internal var lastPhoto: android.net.Uri? = null
+    internal var pendingView: Int? = null
 
     var picker: Picker? = null
     var pendingTorch: Boolean? = null
