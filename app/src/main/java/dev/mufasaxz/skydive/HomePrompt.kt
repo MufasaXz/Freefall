@@ -4,10 +4,10 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.os.SystemClock
-import android.widget.TextView
+import androidx.appcompat.widget.AppCompatTextView
 
 /** Keep one accessible heading. Its measured word runs rise into place on first appearance. */
-internal class HomePrompt(context: Context) : TextView(context) {
+internal class HomePrompt(context: Context) : AppCompatTextView(context) {
     private val words = Regex("""\S+\s*""")
     private var start = -1L
     private var done = false

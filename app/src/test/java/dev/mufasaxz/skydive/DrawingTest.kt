@@ -88,7 +88,8 @@ class DrawingTest {
             PathMeasure(cat.illustration, false).length,
             0.01f,
         )
-        click("Clear")
+        editor.setText("Clear")
+        editor.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
         assertFalse(views(ui.window.decorView).any { it is Edge })
         editor.setText("Draw a whale")
         views(ui.window.decorView).first { it.contentDescription == "Send request" }.performClick()
