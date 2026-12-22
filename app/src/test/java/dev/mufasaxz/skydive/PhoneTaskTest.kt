@@ -78,6 +78,20 @@ class PhoneTaskTest {
             .toString()
 
     @Test
+    fun recentPhotosReuseTheAccessTheOwnerAlreadyChose() {
+        val selected = android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        val photos = android.Manifest.permission.READ_MEDIA_IMAGES
+        assertEquals(listOf(photos, selected), GalleryBatch.missingAccess({ false }, 34))
+        assertEquals(listOf(photos), GalleryBatch.missingAccess({ it == selected }, 33))
+        assertTrue(GalleryBatch.missingAccess({ it == photos }, 34).isEmpty())
+        assertTrue(GalleryBatch.missingAccess({ it == selected }, 34).isEmpty())
+        assertEquals(
+            listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+            GalleryBatch.missingAccess({ false }, 30),
+        )
+    }
+
+    @Test
     fun latestGalleryBatchIsBoundedAndReturnsOnlyToRequester() =
         connected { sky, mesh, link, packets ->
             sky.engine.run(

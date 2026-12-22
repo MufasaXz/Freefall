@@ -36,6 +36,19 @@ internal data class GalleryBatch(val count: Int, val destination: String) {
             return GalleryBatch(DeviceControls.number(m[2]) ?: return null, m[3])
         }
 
+        fun missingAccess(
+            granted: (String) -> Boolean,
+            sdk: Int = Build.VERSION.SDK_INT,
+        ): List<String> {
+            val read =
+                if (sdk >= 33) android.Manifest.permission.READ_MEDIA_IMAGES
+                else android.Manifest.permission.READ_EXTERNAL_STORAGE
+            if (granted(read)) return emptyList()
+            if (sdk < 34) return listOf(read)
+            val selected = android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            return if (granted(selected)) emptyList() else listOf(read, selected)
+        }
+
         fun latest(resolver: ContentResolver, count: Int): List<Uri> {
             require(count in 1..10)
             val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
