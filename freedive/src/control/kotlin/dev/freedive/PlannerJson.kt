@@ -165,7 +165,7 @@ internal fun plannerBody(
     } else {
         request.put("max_tokens", tokens)
         if (provider == ModelProvider.CUSTOM || provider.url.startsWith("http://")) request.put("temperature", 0)
-        if (turn != null && provider == ModelProvider.GEMINI) {
+        if (provider == ModelProvider.GEMINI && (turn != null || model.startsWith("gemini-4-") || model == "gemini-helium")) {
             geminiEffort(model)?.let { request.put("reasoning_effort", it) }
         }
         if (turn != null && provider == ModelProvider.DEEPSEEK &&
