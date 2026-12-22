@@ -70,10 +70,7 @@ class Sky : Application() {
                 val localArt =
                     drawing != null &&
                         (drawing.writing ||
-                            drawing.idea.isNotBlank() &&
-                                (dev.freedive.CloudVoice.connected ||
-                                    Markings.illustration(drawing.idea) != null ||
-                                    dev.freedive.BluControl.modelName == null))
+                            drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
                     ImagePrompt.create(text) ||
                         (screen != null || ui != null) &&

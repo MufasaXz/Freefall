@@ -3,6 +3,8 @@ package dev.mufasaxz.skydive
 import android.os.Build
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
+import dev.freedive.BluControl
+import dev.freedive.ChatRequest
 import dev.freedive.CloudVoice
 import dev.freedive.localAnswer
 import kotlinx.coroutines.*
@@ -12,8 +14,8 @@ import org.json.JSONObject
 /** A short conversation belongs to one visible chat and one provider session. */
 internal class BluChat {
     private val history = ArrayDeque<Pair<String, String>>()
-    private var connection: CloudVoice? = null
-    private var active: CloudVoice? = null
+    private var connection: ChatRequest? = null
+    private var active: ChatRequest? = null
     var shareableReply = false
         private set
 
@@ -31,7 +33,8 @@ internal class BluChat {
     fun ask(scope: CoroutineScope, question: String, done: (String) -> Unit) {
         stop()
         shareableReply = false
-        val client = if (Build.VERSION.SDK_INT >= 31 && CloudVoice.connected) CloudVoice() else null
+        val client =
+            if (Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null) ChatRequest() else null
         if (connection?.stillConnected() == false || (connection == null) != (client == null))
             history.clear()
         connection = client
@@ -47,7 +50,11 @@ internal class BluChat {
                     if (client != null && safe)
                         try {
                             withContext(Dispatchers.IO) {
-                                client.reply(instruction, newPrompt = prompt(question, emptyList()))
+                                client.reply(
+                                    question,
+                                    instruction,
+                                    newPrompt = prompt(question, emptyList()),
+                                )
                             }
                         } catch (e: Exception) {
                             ensureActive()

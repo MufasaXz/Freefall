@@ -127,7 +127,7 @@ class HomeRequest(
                 }
             } else report(getString(R.string.preview_expired))
         }
-        if (session.homeRequests && !reviewRoutine && permission == Decision.DIRECT) launch()
+        if (!reviewRoutine && (permission == Decision.DIRECT || destination is Destination)) launch()
         else review(getString(R.string.model_with_cost, preview, cost), ::launch)
     }
 }
