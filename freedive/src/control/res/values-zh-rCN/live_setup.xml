@@ -21,4 +21,5 @@
     <string name="live_joyride_open">打开 Joyride</string>
     <string name="live_joyride_github">在 GitHub 上查看 Joyride</string>
     <string name="live_joyride_error">无法打开 Joyride 或其网站。</string>
+    <string name="live_private_apps">有已排除的应用时，全屏共享会关闭。你仍可使用语音和单步屏幕操作。</string>
 </resources>
