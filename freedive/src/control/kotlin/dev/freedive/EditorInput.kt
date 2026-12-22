@@ -70,6 +70,20 @@ internal fun AccessibilityService.submitSearch(
     return true
 }
 
+/** Use only an action advertised by the original app. No injected global key events. */
+@RequiresApi(33)
+fun AccessibilityService.editorEnter(node: Node, text: String, searchOnly: Boolean): Boolean {
+    val editor = inputFor(node, searchOnly) ?: return false
+    val action = editor.info.imeOptions and EditorInfo.IME_MASK_ACTION
+    if (action !in setOf(EditorInfo.IME_ACTION_SEARCH,EditorInfo.IME_ACTION_DONE,
+            EditorInfo.IME_ACTION_GO,EditorInfo.IME_ACTION_SEND,EditorInfo.IME_ACTION_NEXT) ||
+        editor.info.actionId != 0 || !editor.info.actionLabel.isNullOrBlank()) return false
+    if (!node.refresh() || node.isShowingHintText || node.text?.toString().orEmpty() != text ||
+        inputFor(node, searchOnly)?.info !== editor.info) return false
+    editor.connection.performEditorAction(action)
+    return true
+}
+
 // Called on the accessibility read worker. Wait only for a focus transition or a missing IME.
 internal fun AccessibilityService.enterText(
     node: Node, value: String, allowIme: Boolean, running: () -> Boolean, refresh: () -> Boolean

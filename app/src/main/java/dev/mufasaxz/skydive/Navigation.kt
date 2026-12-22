@@ -982,11 +982,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 screen.root()?.windowId == updated.window &&
                     n.refresh() &&
                     n.isEditable &&
-                    n.text?.toString() == query &&
-                    n.actionList.any { it == Node.AccessibilityAction.ACTION_IME_ENTER }
+                    n.text?.toString() == query
             ) {
-                screen.acted()
-                n.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
+                screen.submitEditor(n, query, searchOnly = true)
             }
         }
         return input.window

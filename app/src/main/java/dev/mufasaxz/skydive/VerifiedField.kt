@@ -5,11 +5,79 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import dev.freedive.editorEnter
 import dev.freedive.tryEmptyEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+internal object KeyboardRequest {
+    private val combined =
+        Regex(
+            """(?i)^(?:type|enter|write|input)(?: on (?:the )?keyboard)?[,:]? +(.+?)[, ]+(?:(?:and then|then|and) )?(?:press|hit|tap) (?:the )?(?:keyboard )?(?:enter|return)(?: key)?[.!?]*$"""
+        )
+
+    fun text(input: String) =
+        combined
+            .matchEntire(input.trim())
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?.removeSurrounding("\"")
+            ?.takeIf {
+                it.length in 1..650 &&
+                    ChatIntent.safe(it) &&
+                    !Regex("""(?i)\b(?:never|not|don't|don’t|cancel|stop)$""").containsMatchIn(it)
+            }
+
+    fun only(input: String) =
+        input in
+            setOf(
+                "keyboard enter",
+                "press enter",
+                "tap enter",
+                "submit search",
+                "hit enter",
+                "press return",
+                "press enter key",
+                "press the enter key",
+            )
+}
+
+internal fun Screen.submitEditor(
+    node: Node,
+    expected: String,
+    searchOnly: Boolean = false,
+): Boolean {
+    val sky = application as Sky
+    val root = root() ?: return false
+    if (
+        sky.screen !== this ||
+            !sky.unlocked ||
+            sky.guide ||
+            !node.refresh() ||
+            !node.isFocused ||
+            !node.isVisibleToUser ||
+            !node.isEnabled ||
+            !node.isEditable ||
+            node.isPassword ||
+            secretInput(node.inputType) ||
+            node.isShowingHintText ||
+            node.windowId != root.windowId ||
+            node.packageName != root.packageName ||
+            node.text?.toString().orEmpty() != expected
+    )
+        return false
+    acted()
+    if (
+        Build.VERSION.SDK_INT >= 30 &&
+            node.actionList.any { it.id == Node.AccessibilityAction.ACTION_IME_ENTER.id }
+    )
+        return node.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
+    return Build.VERSION.SDK_INT >= 33 &&
+        runCatching { editorEnter(node, expected, searchOnly) }.getOrDefault(false)
+}
 
 /** A reviewed edit belongs only to the original focused field and draft. */
 internal class VerifiedField(private val node: Node) {
@@ -47,7 +115,7 @@ internal class VerifiedField(private val node: Node) {
     }
 
     /** A null value requests a user-reviewed paste. The clipboard stays with Android. */
-    suspend fun apply(screen: Screen, value: String?): String {
+    suspend fun apply(screen: Screen, value: String?, submit: Boolean = false): String {
         val sky = screen.application as Sky
         val start = SystemClock.elapsedRealtime()
         fun result(outcome: ActionLog.Outcome, message: String): String {
@@ -65,12 +133,23 @@ internal class VerifiedField(private val node: Node) {
                 value == null && selection != (field.textSelectionStart to field.textSelectionEnd)
         )
             return result(ActionLog.Outcome.FAILED, "The field changed. I left it alone.")
-        if (value == before)
-            return result(ActionLog.Outcome.VERIFIED, "That text is already there.")
+        fun verified(latest: Node, message: String): String {
+            if (!submit || value == null) return result(ActionLog.Outcome.VERIFIED, message)
+            if (current(screen) != latest || !screen.submitEditor(latest, value))
+                return result(
+                    ActionLog.Outcome.FAILED,
+                    "Text ready. This field didn’t accept Enter.",
+                )
+            return result(ActionLog.Outcome.VERIFIED, "Enter pressed.")
+        }
+        if (value == before) return verified(field, "That text is already there.")
         screen.acted()
+        val typed = empty && value != null && screen.retryKeyboard(field, value)
         val accepted =
-            if (value == null) field.performAction(Node.ACTION_PASTE)
-            else field.setTextAction(value)
+            if (typed) true
+            else if (value == null) field.performAction(Node.ACTION_PASTE)
+            else if (current(screen) == field && field.value() == before) field.setTextAction(value)
+            else return result(ActionLog.Outcome.FAILED, "The field changed. I stopped.")
 
         suspend fun verify(): String? {
             for (ms in longArrayOf(45, 95, 180, 340)) {
@@ -84,8 +163,7 @@ internal class VerifiedField(private val node: Node) {
                 val text = latest.value()
                 if (value == null && accepted && text != before)
                     return result(ActionLog.Outcome.CHANGED, "Pasted. Check the draft.")
-                if (value != null && text == value)
-                    return result(ActionLog.Outcome.VERIFIED, "Draft ready.")
+                if (value != null && text == value) return verified(latest, "Draft ready.")
             }
             return null
         }
