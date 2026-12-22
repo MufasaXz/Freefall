@@ -449,15 +449,22 @@ class Engine(private val sky: Sky) {
         cancel()
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
-        if (!sky.guide)
-            ConnectionRequest.parse(text)?.let {
-                if (fromPeer && it.radio == "phone") return status("Disconnect on this phone.")
-                return radio(it)
-            }
         val deviceAction = DeviceControls.parse(text)
         if (!sky.guide) {
             if (deviceAction is DeviceControls.Level)
                 return DeviceControls.perform(sky, deviceAction, ::launch)
+            PhoneCall.parse(text)?.let { request ->
+                if (fromPeer && request.action != PhoneCall.Action.OPEN)
+                    return status("Use that phone directly for a call.")
+                val unsure =
+                    voiceFirst != null &&
+                        PhoneCall.parse(Commands.request(ChatIntent.words(voiceFirst))) != request
+                return phoneCall(request, unsure)
+            }
+            ConnectionRequest.parse(text)?.let {
+                if (fromPeer && it.radio == "phone") return status("Disconnect on this phone.")
+                return radio(it)
+            }
             if (!fromPeer)
                 CallArtMode.parse(text)?.let { mode ->
                     val call = screen ?: return status("Enable screen assistance first.")
@@ -1675,6 +1682,150 @@ class Engine(private val sky: Sky) {
                     )
                 }
             }
+    }
+
+    private fun phoneAccess(vararg permissions: String, callback: (Boolean) -> Unit) {
+        if (
+            permissions.all {
+                sky.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        )
+            return callback(true)
+        val step = generation
+        val start = android.os.SystemClock.elapsedRealtime()
+        pendingRecipient = { ui ->
+            ui.phoneAccess(permissions.toList()) { allowed ->
+                if (
+                    sky.unlocked &&
+                        step == generation &&
+                        !sky.guide &&
+                        android.os.SystemClock.elapsedRealtime() - start in 0L..45000L
+                )
+                    callback(allowed)
+            }
+        }
+        sky.ui?.let(::resumeRecipient) ?: sky.bringUp()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun phoneCall(request: PhoneCall, uncertain: Boolean) {
+        val action = request.action
+        if (action == PhoneCall.Action.OPEN)
+            return launch(PhoneCall.intent(), "Opening the dialer.")
+        val telecom = sky.getSystemService(android.telecom.TelecomManager::class.java)
+        val dialer =
+            runCatching { telecom?.defaultDialerPackage }.getOrNull()
+                ?: PhoneCall.intent().resolveActivity(sky.packageManager)?.packageName
+        fun controls(pkg: String?, previous: Page? = null) {
+            val service = screen ?: return sky.show("Enable screen assistance for call buttons.")
+            if (pkg == null) return sky.show("Open the call screen first.")
+            sequence =
+                scope.launch {
+                    try {
+                        sky.show(Navigation(service, pkg).phoneControl(action, previous))
+                    } catch (e: Exception) {
+                        ensureActive()
+                        sky.show(
+                            (e as? Navigation.Changed)?.message
+                                ?: "Check the call controls on this phone."
+                        )
+                    }
+                }
+        }
+        if (action == PhoneCall.Action.DIAL || action == PhoneCall.Action.CALL) {
+            return recipient(request.target) { number ->
+                if (action == PhoneCall.Action.DIAL) {
+                    launch(PhoneCall.intent(number), "Number ready in Phone.")
+                    return@recipient
+                }
+                fun place() {
+                    phoneAccess(android.Manifest.permission.CALL_PHONE) { granted ->
+                        if (granted) {
+                            launch(
+                                PhoneCall.intent(number, place = true, speaker = request.speaker),
+                                "Calling…",
+                                quiet = true,
+                            )
+                        } else launch(PhoneCall.intent(number), "Tap Call in Phone.")
+                    }
+                }
+                if (sky.reviews || uncertain) guard("Call ${request.target}?", number, ::place)
+                else place()
+            }
+        }
+        fun applyControl() {
+            val owner = root?.packageName?.toString()
+            val service = screen
+            if (
+                owner != null &&
+                    service != null &&
+                    (owner == dialer ||
+                        owner in WhatsAppCall.supported ||
+                        PhoneCall.systemCallUI(sky.packageManager, owner))
+            ) {
+                Navigation(service, owner).callPage(action)?.let {
+                    return controls(owner, it)
+                }
+            }
+            val mode = sky.getSystemService(android.media.AudioManager::class.java).mode
+            val statePermission = android.Manifest.permission.READ_PHONE_STATE
+            if (
+                mode == android.media.AudioManager.MODE_NORMAL &&
+                    sky.checkSelfPermission(statePermission) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return sky.show("Open the call screen first.")
+            }
+            if (action == PhoneCall.Action.DECLINE || action == PhoneCall.Action.END) {
+                phoneAccess(
+                    android.Manifest.permission.READ_PHONE_STATE,
+                    android.Manifest.permission.ANSWER_PHONE_CALLS,
+                ) { allowed ->
+                    if (!allowed || telecom == null)
+                        return@phoneAccess sky.show("Open the call screen in Phone.")
+                    val ok =
+                        runCatching {
+                                val phone =
+                                    sky.getSystemService(
+                                        android.telephony.TelephonyManager::class.java
+                                    )
+                                sky.unlocked &&
+                                    request.matchesState(phone?.callState) &&
+                                    telecom.endCall()
+                            }
+                            .getOrDefault(false)
+                    sky.show(
+                        when {
+                            !ok -> "No matching call was available to dismiss."
+                            action == PhoneCall.Action.DECLINE -> "Call declined."
+                            else -> "Call ended."
+                        }
+                    )
+                }
+                return
+            }
+            if (screen == null) return sky.show("Enable screen assistance for call buttons.")
+            phoneAccess(android.Manifest.permission.READ_PHONE_STATE) { allowed ->
+                if (
+                    !allowed ||
+                        telecom == null ||
+                        !runCatching { telecom.isInCall }.getOrDefault(false)
+                )
+                    return@phoneAccess sky.show("Open the call screen first.")
+                if (runCatching { telecom.showInCallScreen(false) }.isFailure)
+                    return@phoneAccess sky.show("Open the call screen first.")
+                val current = root?.packageName?.toString()
+                controls(
+                    current?.takeIf { PhoneCall.systemCallUI(sky.packageManager, it) } ?: dialer
+                )
+            }
+        }
+        if (
+            uncertain ||
+                sky.reviews && action in setOf(PhoneCall.Action.DECLINE, PhoneCall.Action.END)
+        )
+            guard("${action.label}?", "Current call", ::applyControl)
+        else applyControl()
     }
 
     private fun whatsappCall(request: WhatsAppCall, spoken: String?) {

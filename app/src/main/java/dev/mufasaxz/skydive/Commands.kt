@@ -22,7 +22,7 @@ object Commands {
     // Skip the expensive second recognizer only for exact, reversible first-pass commands.
     private val quick =
         Regex(
-            """(?:open (?:camera|photos|gallery|maps|files|clock|settings|telegram|instagram|whatsapp|whats app|you ?tube|gmail|calculator)|battery level|volume (?:up|down)|(?:go )?home|scroll (?:up|down)|draw (?:a )?(?:cat|dog|heart|whale|tree|rainbow|star|flower|smiley)(?: on (?:my |the )?(?:home )?screen)?)"""
+            """(?:open (?:phone|diall?er|camera|photos|gallery|maps|files|clock|settings|telegram|instagram|whatsapp|whats app|you ?tube|gmail|calculator)|battery level|volume (?:up|down)|(?:go )?home|scroll (?:up|down)|draw (?:a )?(?:cat|dog|heart|whale|tree|rainbow|star|flower|smiley)(?: on (?:my |the )?(?:home )?screen)?)"""
         )
 
     internal fun immediate(heard: String) =

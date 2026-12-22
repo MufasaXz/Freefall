@@ -18,6 +18,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.freedive.BluControl
@@ -389,6 +390,17 @@ class Main : ComponentActivity() {
         )
             return null
         return clip.getItemAt(0).text?.toString()?.takeIf { it.length in 1..3500 && shareable(it) }
+    }
+
+    internal fun phoneAccess(list: List<String>, callback: (Boolean) -> Unit) {
+        request(list) {
+            lifecycleScope.launch {
+                lifecycle.withResumed {
+                    if (!isFinishing && sky.unlocked && sky.ui === this@Main)
+                        callback(list.all(::granted))
+                }
+            }
+        }
     }
 
     internal fun lookupMessageContact(name: String, complete: (String?) -> Unit) {
@@ -4539,7 +4551,7 @@ class Main : ComponentActivity() {
                 "MEDIA" to
                     "Open YouTube and search for PW lecture and open the channel videos • Take a photo and share it via Quick Share",
                 "PHONE & TABLET" to
-                    "Turn on the flashlight • Open Bluetooth settings • Set brightness to 45 percent • Set media volume to 30 percent • Battery level • Set a timer for 5 minutes",
+                    "Open the dialer • Call Riya • Decline the call • Put it on speaker • Mute the call • Hold the call • Resume the call • Increase volume • Lower brightness by 20 percent • Turn on the flashlight • Set a timer for 5 minutes",
                 "APP STEPS" to
                     "Open Photos then tap Albums then scroll down • Open Maps and go to saved places",
                 "CAMERA" to "Open camera and click a picture • Take a selfie",

@@ -1696,6 +1696,54 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         else "Selected ${target.label.take(65)}."
     }
 
+    internal fun callPage(action: PhoneCall.Action) =
+        snapshot()?.takeIf { CallControls.button(it, action) != null }
+
+    internal suspend fun phoneControl(action: PhoneCall.Action, previous: Page?): String {
+        val title = action.label
+        suspend fun press(routes: Boolean): CallControls.Button {
+            fun find(page: Page) =
+                if (routes) CallControls.route(page, action) else CallControls.button(page, action)
+            val page =
+                if (!routes && previous != null) previous
+                else
+                    waitFor("I couldn’t verify that control. Open the call screen.") {
+                            find(it)?.index ?: -1
+                        }
+                        .first
+            val button = find(page) ?: throw Changed("The call controls changed.")
+            val index = button.index
+            if (previous != null && !routes) screen.awaitUpdate(30)
+            val fresh = snapshot() ?: throw Changed("The call screen closed.")
+            if (
+                !sky.unlocked ||
+                    page.window != fresh.window ||
+                    fresh.controls.getOrNull(index) != page.controls[index] ||
+                    button != find(fresh)
+            )
+                throw Changed("The call controls changed.")
+            if (button.already) return button
+            act(fresh, index)
+            return button
+        }
+        val button = press(false)
+        if (button.already) return "Already set · $title"
+        if (button.routes) {
+            if (press(true).already) return "Already set · $title"
+            return "Selected · $title"
+        }
+        if (action in setOf(PhoneCall.Action.DECLINE, PhoneCall.Action.END))
+            return "Tapped · $title"
+        repeat(4) {
+            val current = snapshot() ?: throw Changed("The call screen closed.")
+            if (previous != null && previous.window != current.window)
+                throw Changed("The call screen changed.")
+            if (CallControls.button(current, action)?.already == true) return "Done · $title"
+            screen.awaitUpdate(105)
+        }
+        return "Tapped $title. Check the call screen."
+    }
+
     internal suspend fun call(
         request: WhatsAppCall,
         expected: Int? = null,
