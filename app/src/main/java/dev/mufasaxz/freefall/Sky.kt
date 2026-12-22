@@ -92,7 +92,9 @@ class Sky : Application() {
                         ) != null ||
                         AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
                         GalleryBatch.parse(text) != null ||
-                        NamedDownload.parse(raw) != null ||
+                        NamedDownload.parse(ChatIntent.words(raw)) != null ||
+                        NamedDownload.browsing(text) ||
+                        Apps.dolbyCommand(text) ||
                         WebQuery.parse(raw) != null ||
                         recent.isRetry(raw) ||
                         screen != null &&

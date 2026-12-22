@@ -69,7 +69,12 @@ internal data class DisplayRequest(val label: String, val option: String? = null
     val intent
         get() = Intent(if (refresh) Settings.ACTION_DISPLAY_SETTINGS else Settings.ACTION_SETTINGS)
 
-    fun matches(text: String) = Commands.clean(text).let { it == label || refresh && it in titles }
+    fun matches(text: String) =
+        Commands.clean(text).let {
+            it == label ||
+                refresh && it in titles ||
+                label == "dolby atmos" && Apps.key(it.removeSuffix("™")) == "dolbyatmos"
+        }
 
     fun selection(text: String) =
         option != null && text.trim().lowercase().replace(" ", "").replace("hertz", "hz") == option

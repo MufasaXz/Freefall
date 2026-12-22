@@ -5,6 +5,22 @@ import org.junit.Test
 
 class AndroidTasksTest {
     @Test
+    fun vendorAppsCanUseTheirOwnLauncherLabel() {
+        val samsung = Launcher("com.sec.android.app.myfiles", "My Files")
+        val generic = Launcher("example.manager", "File Manager")
+        val motorola = Launcher("com.motorola.dolby.dolbyui", "Dolby Audio")
+        assertEquals(samsung, Apps.matches("files", listOf(samsung)).single())
+        assertEquals(generic, Apps.matches("Files", listOf(generic)).single())
+        assertEquals(motorola, Apps.matches("dolby atmos app", listOf(motorola), false).single())
+        assertTrue(Apps.dolbyCommand("Open Dolby Atmos app"))
+        assertTrue(Apps.dolbyCommand("open dolby at moss"))
+        assertFalse(Apps.dolbyCommand("open dolby atmos and send the file"))
+        assertTrue(DisplayRequest("dolby atmos").matches("Dolby® Atmos™"))
+        assertTrue(NamedDownload.browsing("open files and go to download section"))
+        assertFalse(NamedDownload.browsing("open files and go to downloads and send it"))
+    }
+
+    @Test
     fun cameraAndVideo() {
         assertEquals(Capture(previewOnly = true), Capture.parse("open camera"))
         assertEquals(

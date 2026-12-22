@@ -65,6 +65,12 @@ object Apps {
             "gpay" to "googlepay",
             "filemanager" to "files",
             "myfiles" to "files",
+            "dolby" to "dolbyatmos",
+            "dolbyatmosapp" to "dolbyatmos",
+            "dolbyatmosapplication" to "dolbyatmos",
+            "dolbyatmostm" to "dolbyatmos",
+            "dolbyatmus" to "dolbyatmos",
+            "dolbyatmoss" to "dolbyatmos",
             "fileexplorer" to "files",
             "googlefiles" to "files",
             "filesbygoogle" to "files",
@@ -121,12 +127,43 @@ object Apps {
             "com.google.android.apps.photos",
         )
 
+    private val managers =
+        listOf(
+            "com.google.android.apps.nbu.files",
+            "com.sec.android.app.myfiles",
+            "com.mi.android.globalFileexplorer",
+            "com.android.fileexplorer",
+            "com.oneplus.filemanager",
+            "com.coloros.filemanager",
+            "com.oplus.filemanager",
+            "com.huawei.hidisk",
+            "com.vivo.filemanager",
+            "com.google.android.documentsui",
+            "com.android.documentsui",
+        )
+    private val audioPanels =
+        listOf(
+            "com.dolby.daxappui",
+            "com.dolby.dax2appUI",
+            "com.dolby.dax3appUI",
+            "com.dolby.ds1appUI",
+            "com.motorola.dolby.dolbyui",
+        )
+
+    internal fun dolbyCommand(text: String): Boolean {
+        val words =
+            Commands.clean(text).removePrefix("open ").removePrefix("the ").trimEnd('!', '?', '.')
+        return canonical(words) == "dolbyatmos"
+    }
+
     internal fun packageFor(name: String) = packages[canonical(name)]
 
     internal fun launchCandidates(name: String): List<String> =
         when (canonical(name)) {
             "gallery" -> galleries
             "photos" -> galleries.reversed()
+            "files" -> managers
+            "dolbyatmos" -> audioPanels
             else -> listOfNotNull(packageFor(name))
         }
 
@@ -150,6 +187,8 @@ object Apps {
                         packages[q] == it.pkg -> 110
                         raw == label -> 105
                         q == label -> 100
+                        q == "files" && (it.pkg in managers || canonical(label) == q) -> 97
+                        q == "dolbyatmos" && (it.pkg in audioPanels || canonical(label) == q) -> 97
                         q in setOf("gallery", "photos") && it.pkg in galleries -> 97
                         q in setOf("gallery", "photos") &&
                             label in
@@ -174,7 +213,7 @@ object Apps {
                 it to score
             }
         if (
-            q in setOf("gallery", "photos") &&
+            q in setOf("gallery", "photos", "files", "dolbyatmos") &&
                 scored.isNotEmpty() &&
                 scored.maxOf { it.second } == 97
         ) {
