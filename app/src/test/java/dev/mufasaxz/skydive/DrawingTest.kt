@@ -70,7 +70,7 @@ class DrawingTest {
         val sky = ui.application as Sky
         fun buttons() = views(ui.window.decorView).filterIsInstance<android.widget.TextView>()
         fun click(label: String) = buttons().first { it.text.startsWith(label) }.performClick()
-        click("Get started")
+        click("Continue")
         click("Continue")
         click("Continue without")
         val editor = buttons().filterIsInstance<EditText>().single()
@@ -93,6 +93,24 @@ class DrawingTest {
         views(ui.window.decorView).first { it.contentDescription == "Send request" }.performClick()
         assertTrue(views(ui.window.decorView).any { it is DotSketch })
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun externalDrawingSurvivesActivityPauseAndStopsOnClear() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = host.get()
+        val sky = ui.application as Sky
+        sky.engine.run("draw a heart on my home screen")
+        val intent = Shadows.shadowOf(sky).nextStartedActivity
+        assertTrue(intent.hasCategory(android.content.Intent.CATEGORY_HOME))
+        host.pause()
+        Shadows.shadowOf(ui.mainLooper).idleFor(Duration.ofMillis(800))
+        assertTrue(sky.drawing.visible)
+        assertFalse(views(ui.window.decorView).any { it is Edge })
+        sky.engine.run("clear")
+        assertFalse(sky.drawing.visible)
+        host.stop().destroy()
     }
 
     @Test

@@ -1,20 +1,15 @@
 <resources>
-    <string name="assist">During a session, Skydive reads visible controls, shows directions and follows your explicit commands. Screen text stays on this phone unless you choose to share it. Stop from the persistent notification.</string>
+    <string name="assist">During a session, Freefall reads visible controls, shows directions and follows your explicit commands. Screen text stays on this phone unless you choose to share it. Stop from the persistent notification.</string>
     <style name="SkyTheme" parent="Theme.Material3Expressive.Light.NoActionBar">
-        <item name="android:windowBackground">#FAFCF9</item>
-        <item name="colorPrimary">#145B39</item>
-        <item name="android:colorAccent">#145B39</item>
+        <item name="android:windowBackground">#F8F7FC</item>
+        <item name="colorPrimary">#5B419A</item>
+        <item name="android:colorAccent">#5B419A</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
     <style name="SkyDark" parent="Theme.Material3Expressive.Dark.NoActionBar">
-        <item name="android:windowBackground">#0E1411</item>
-        <item name="colorPrimary">#A0EDB1</item>
-        <item name="android:colorAccent">#A0EDB1</item>
-    </style>
-    <style name="SkyBlue" parent="SkyDark">
-        <item name="android:windowBackground">#080E23</item>
-        <item name="colorPrimary">#A4D4FF</item>
-        <item name="android:colorAccent">#A4D4FF</item>
+        <item name="android:windowBackground">#090A10</item>
+        <item name="colorPrimary">#D0BAFF</item>
+        <item name="android:colorAccent">#D0BAFF</item>
     </style>
 </resources>

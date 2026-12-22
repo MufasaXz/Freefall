@@ -55,7 +55,7 @@ data class Workflow(val app: String?, val actions: List<Step>) {
     }
 }
 
-/** The recipient is a review hint. Android or the chosen app owns recipient selection. */
+/** Carry the recipient through capture, preview and the verified app picker. */
 data class Capture(
     val via: String? = null,
     val hint: String? = null,
@@ -70,6 +70,16 @@ data class Capture(
             )
 
         fun parse(raw: String): Capture? {
+            if (raw.length > 740) return null
+            val lens =
+                Regex(
+                        """(?i)^(.*?(?:click|take|capture|snap) (?:a |the |one )?(?:photo|pic|picture|image)) (?:from|using|with|on) (?:the )?(back|rear|front) camera(.*)$"""
+                    )
+                    .matchEntire(raw.trim())
+            if (lens != null) {
+                val base = parse(lens.groupValues[1] + lens.groupValues[3]) ?: return null
+                return base.copy(selfie = lens.groupValues[2].equals("front", true))
+            }
             val clean =
                 raw.trim()
                     .replace(Regex("""(?i)(?: please| now)?[.!?]*$"""), "")
@@ -94,13 +104,16 @@ data class Capture(
                         Regex("""(?i)\b(click|take|capture|snap) (?:a )?snapshot\b"""),
                         "take a photo",
                     )
-            if (
+            val front =
                 Regex(
-                        """(?i)(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the |one |my )?selfie"""
+                        """(?i)(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |the |one |my )?selfie(,? $join (?:share|send) .+)?"""
                     )
-                    .matches(clean)
-            )
-                return Capture(selfie = true)
+                    .matchEntire(clean)
+            if (front != null) {
+                val tail = front.groupValues[1]
+                if (tail.isEmpty()) return Capture(selfie = true)
+                return parse("take a photo$tail")?.copy(selfie = true)
+            }
             val parts = start.matchEntire(clean) ?: return null
             val rest = parts.groupValues[1]
             if (rest.isBlank()) return Capture()

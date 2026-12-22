@@ -1,16 +1,16 @@
 <resources>
-    <string name="guide_brand" translatable="false">Skydive</string>
+    <string name="guide_brand" translatable="false">Freefall</string>
     <string name="guide_short_filter">Filter</string>
     <string name="guide_short_prompt">Ask</string>
     <string name="guide_search_hint">Where is Search?</string>
     <string name="guide_match">Match found. Tap Find to check.</string>
-    <string name="guide_review">Review %1$s in Skydive.</string>
+    <string name="guide_review">Review %1$s in Freefall.</string>
     <string name="guide_suggestion">Did you mean “%1$s”?</string>
-    <string name="guide_review_app">Look up the app “%1$s” in Skydive.</string>
-    <string name="guide_review_timer">Review a %1$s countdown in Skydive.</string>
-    <string name="guide_review_place">Review a map search for “%1$s” in Skydive.</string>
-    <string name="guide_review_date">Review the calendar for %1$s in Skydive.</string>
-    <string name="guide_review_failed">Could not open the preview. Try the command in Skydive.</string>
+    <string name="guide_review_app">Look up the app “%1$s” in Freefall.</string>
+    <string name="guide_review_timer">Review a %1$s countdown in Freefall.</string>
+    <string name="guide_review_place">Review a map search for “%1$s” in Freefall.</string>
+    <string name="guide_review_date">Review the calendar for %1$s in Freefall.</string>
+    <string name="guide_review_failed">Could not open the preview. Try the command in Freefall.</string>
     <string name="guide_labels">Labels</string>
     <string name="guide_back">Back</string>
     <string name="guide_filter">Filter visible labels</string>

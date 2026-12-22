@@ -59,6 +59,7 @@ internal class ModelSession(
     val rates: TokenRates?,
     private val transport: ModelTransport = ModelTransport()
 ) {
+    @Volatile internal var voiceConsent = false
     @Volatile var access = ScreenAccess.GOAL
         set(value) {
             if (field != value) LiveCallService.revoke(this)

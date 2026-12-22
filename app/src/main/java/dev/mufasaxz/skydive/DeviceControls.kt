@@ -187,17 +187,17 @@ object DeviceControls {
     fun torch(sky: Sky, on: Boolean) {
         if (!sky.unlocked) return
         runCatching {
-            val manager = sky.getSystemService(CameraManager::class.java)
-            val id =
-                manager.cameraIdList.firstOrNull {
-                    val c = manager.getCameraCharacteristics(it)
-                    c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
-                        c.get(CameraCharacteristics.LENS_FACING) ==
-                            CameraCharacteristics.LENS_FACING_BACK
-                } ?: return sky.speak("This device has no available rear flashlight.")
-            manager.setTorchMode(id, on)
-            sky.speak(if (on) "Flashlight on." else "Flashlight off.")
-        }
+                val manager = sky.getSystemService(CameraManager::class.java)
+                val id =
+                    manager.cameraIdList.firstOrNull {
+                        val c = manager.getCameraCharacteristics(it)
+                        c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                            c.get(CameraCharacteristics.LENS_FACING) ==
+                                CameraCharacteristics.LENS_FACING_BACK
+                    } ?: return sky.speak("This device has no available rear flashlight.")
+                manager.setTorchMode(id, on)
+                sky.speak(if (on) "Flashlight on." else "Flashlight off.")
+            }
             .onFailure { sky.speak("Flashlight unavailable. The camera may be busy.") }
     }
 
@@ -214,7 +214,8 @@ object DeviceControls {
                     else if (sky.ui != null || sky.screen != null) {
                         sky.pendingTorch = action.on
                         sky.bringUp()
-                    } else sky.speak("Open Skydive once to grant camera access for the flashlight.")
+                    } else
+                        sky.speak("Open Freefall once to grant camera access for the flashlight.")
                 }
                 is Panel -> {
                     val label = if (action.key == "wifi") "Wi-Fi" else action.key

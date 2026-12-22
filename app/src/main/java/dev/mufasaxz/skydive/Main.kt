@@ -22,6 +22,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.freedive.BluControl
+import dev.freedive.GeminiVoice
 
 class Main : ComponentActivity() {
     private val sky
@@ -33,9 +34,11 @@ class Main : ComponentActivity() {
     private lateinit var backdrop: Backdrop
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
+    private var reveal = emptyList<View>()
     private var page = ""
     private var status: TextView? = null
     private var art: BluIntro? = null
+    private var modeLabel: TextView? = null
     private var floatLabel: TextView? = null
     private var floatRequested = false
     private var drawLabel: TextView? = null
@@ -43,7 +46,7 @@ class Main : ComponentActivity() {
     private var direct: dev.freedive.LocalVoice? = null
     private var modelRequest: dev.freedive.HomeRequest? = null
     private val font by lazy { resources.getFont(dev.freedive.R.font.pip_sans) }
-    private val strong by lazy { Typeface.create(font, 680, false) }
+    private val strong by lazy { Typeface.create(font, 590, false) }
     private var mic: ImageButton? = null
     private var permissionLabel: TextView? = null
     private var nanoLabel: TextView? = null
@@ -78,6 +81,8 @@ class Main : ComponentActivity() {
         }
     private var fileTarget: String? = null
     private var fileApp: String? = null
+    private var fileType = "*/*"
+    private var fileRecipient: String? = null
     private var picking = false
 
     private var photo: Photo? = null
@@ -96,6 +101,81 @@ class Main : ComponentActivity() {
 
     val takingPhoto
         get() = photo != null || capturePending
+
+    internal fun chooseText(peer: String, send: (String) -> Unit) {
+        val field =
+            EditText(this).apply {
+                hint = "Paste or type a short note"
+                isSaveEnabled = false
+                filters = arrayOf(InputFilter.LengthFilter(512))
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                if (Build.VERSION.SDK_INT >= 30)
+                    importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+                imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            }
+        val popup =
+            AlertDialog.Builder(this)
+                .setTitle("Share text with $peer?")
+                .setMessage(
+                    "Choose ordinary text only. Keep passwords and verification codes private."
+                )
+                .setView(field)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Review") { _, _ ->
+                    val value = field.text.toString().trim()
+                    if (sky.ui !== this || !sky.unlocked) return@setPositiveButton
+                    if (value.isBlank() || !shareable(value))
+                        return@setPositiveButton sky.show("Choose a short, non-sensitive note.")
+                    confirm("Send to $peer?", value) { send(value) }
+                }
+                .create()
+        popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        popup.show()
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+    }
+
+    internal fun clipboardText(): String? {
+        if (sky.ui !== this || !hasWindowFocus() || !sky.unlocked) return null
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip ?: return null
+        if (
+            clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true ||
+                clip.itemCount != 1
+        )
+            return null
+        return clip.getItemAt(0).text?.toString()?.takeIf { it.length in 1..3500 && shareable(it) }
+    }
+
+    internal fun resolveContact(name: String) {
+        val task = sky.engine.task
+        request(listOf(READ_CONTACTS)) {
+            if (!granted(READ_CONTACTS))
+                return@request sky.show(
+                    "Contacts access is off. You can still search inside WhatsApp."
+                )
+            kotlin.concurrent.thread(name = "Freefall contact lookup") {
+                val number = runCatching { contactNumber(contentResolver, name) }.getOrNull()
+                runOnUiThread {
+                    if (sky.engine.task !== task || sky.ui !== this || !sky.unlocked)
+                        return@runOnUiThread
+                    if (number == null)
+                        return@runOnUiThread sky.show(
+                            "I need one exact contact with a number including its country code."
+                        )
+                    confirm("Open $name in WhatsApp?", "Number ending in ${number.takeLast(4)}") {
+                        if (sky.engine.task !== task || !sky.unlocked) return@confirm
+                        val view =
+                            Intent(
+                                    Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://wa.me/$number"),
+                                )
+                                .setPackage(Apps.WA)
+                        runCatching { startActivity(view) }
+                            .onFailure { sky.show("WhatsApp couldn’t open the contact.") }
+                    }
+                }
+            }
+        }
+    }
 
     fun checkPicker() {
         sky.pendingTorch?.let { on ->
@@ -130,6 +210,10 @@ class Main : ComponentActivity() {
                     Photo(this, ::connected, pending.selfie) { uri, reason ->
                         photo = null
                         if (uri != null && sky.unlocked && sky.ui === this) {
+                            sky.engine.task?.apply {
+                                lastCapturedPhoto = uri
+                                remember("CameraX", "Saved to MediaStore", true)
+                            }
                             when {
                                 !connected() ->
                                     sky.show("Photo saved. The requesting phone disconnected.")
@@ -145,9 +229,21 @@ class Main : ComponentActivity() {
             return
         }
         fileApp = app
+        fileType = type
+        fileRecipient = pending.recipient
         fileTarget = target
         picking = true
         files.launch(arrayOf(type))
+    }
+
+    private fun shareTo(uri: android.net.Uri, pkg: String, name: String?, type: String) {
+        if (!sky.unlocked || sky.ui !== this) return
+        runCatching { startActivity(attachment(this, uri, type).setPackage(pkg)) }
+            .onSuccess {
+                if (name != null && pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG))
+                    sky.engine.selectShareTarget(pkg, name, type == "image/*")
+            }
+            .onFailure { sky.show("This app couldn’t open the selected attachment.") }
     }
 
     private fun reviewCapture(uri: android.net.Uri, request: Sky.Picker) {
@@ -163,7 +259,7 @@ class Main : ComponentActivity() {
                             .toString()
                     }
                     .getOrNull()
-        if (label == null) return sky.show("Photo saved. Sharing destination unavailable.")
+        if (label == null) return sky.show("Sharing destination unavailable.")
         sky.show("Preparing photo for review…")
         kotlin.concurrent.thread(name = "Preview captured photo") {
             val bitmap =
@@ -183,9 +279,7 @@ class Main : ComponentActivity() {
                 )
                     return@runOnUiThread
                 if (bitmap == null)
-                    return@runOnUiThread sky.show(
-                        "Saved the photo. Preview unavailable, so sharing stopped."
-                    )
+                    return@runOnUiThread sky.show("Preview unavailable, so sharing stopped.")
                 val preview =
                     ImageView(this).apply {
                         setImageBitmap(bitmap)
@@ -218,14 +312,7 @@ class Main : ComponentActivity() {
                             ) {
                                 mesh.sendFile(peer, uri)
                             } else if (app != null) {
-                                val intent =
-                                    Intent(Intent.ACTION_SEND)
-                                        .setType("image/jpeg")
-                                        .setPackage(app)
-                                        .putExtra(Intent.EXTRA_STREAM, uri)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                runCatching { startActivity(intent) }
-                                    .onFailure { sky.show("$label can’t receive this photo.") }
+                                shareTo(uri, app, request.recipient, "image/*")
                             }
                         }
                         .create()
@@ -233,17 +320,16 @@ class Main : ComponentActivity() {
                 popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 popup.show()
                 popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
-                sky.show("Photo saved to Pictures.")
+                sky.show(
+                    if (request.capture) "Photo saved to Pictures."
+                    else "Review the selected image."
+                )
             }
         }
     }
 
     private fun quickShare(uri: android.net.Uri) {
-        val send =
-            Intent(Intent.ACTION_SEND)
-                .setType(contentResolver.getType(uri) ?: "*/*")
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val send = attachment(this, uri, "*/*")
         val name =
             runCatching {
                     val key = android.provider.OpenableColumns.DISPLAY_NAME
@@ -289,29 +375,34 @@ class Main : ComponentActivity() {
                 if (quick) return@registerForActivityResult quickShare(uri)
                 val target = fileTarget
                 if (target == null) {
-                    val share =
-                        Intent(Intent.ACTION_SEND)
-                            .setType(contentResolver.getType(uri) ?: "*/*")
-                            .putExtra(Intent.EXTRA_STREAM, uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    if (fileApp != null) {
-                        share.setPackage(fileApp)
-                        if (share.resolveActivity(packageManager) == null) {
-                            sky.show("That app can’t receive this file.")
-                            return@registerForActivityResult
-                        }
+                    val pkg = fileApp
+                    if (pkg != null && fileType == "image/*")
+                        reviewCapture(
+                            uri,
+                            Sky.Picker(null, fileType, pkg, recipient = fileRecipient),
+                        )
+                    else if (pkg != null) {
+                        val appLabel =
+                            runCatching {
+                                    packageManager.getApplicationLabel(
+                                        packageManager.getApplicationInfo(pkg, 0)
+                                    )
+                                }
+                                .getOrNull()
+                                ?: return@registerForActivityResult sky.show(
+                                    "The destination app isn’t available."
+                                )
+                        val name = fileRecipient
                         confirm(
-                            "Share this file?",
-                            "Send the selected file to " +
-                                packageManager.getApplicationLabel(
-                                    packageManager.getApplicationInfo(requireNotNull(fileApp), 0)
-                                ) +
-                                "?",
+                            "Share via $appLabel?",
+                            "Check the file and ${name ?: "the recipient"} before sending.",
                         ) {
-                            runCatching { startActivity(share) }
-                                .onFailure { sky.show("Sharing unavailable.") }
+                            shareTo(uri, pkg, name, fileType)
                         }
-                    } else startActivity(Intent.createChooser(share, "Share using"))
+                    } else
+                        startActivity(
+                            Intent.createChooser(attachment(this, uri, fileType), "Share using")
+                        )
                 } else
                     confirm(
                         "Send file?",
@@ -476,9 +567,8 @@ class Main : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(
             when (colors) {
-                Palette.DARK -> R.style.SkyDark
-                Palette.GEMINI -> R.style.SkyBlue
-                Palette.LIGHT -> R.style.SkyTheme
+                Palette.NIGHT -> R.style.SkyDark
+                Palette.DAY -> R.style.SkyTheme
             }
         )
         super.onCreate(savedInstanceState)
@@ -489,6 +579,8 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !colors.dark
         }
         quick = savedInstanceState?.getBoolean("quick") == true
+        fileType = savedInstanceState?.getString("mime") ?: "*/*"
+        fileRecipient = savedInstanceState?.getString("recipient")
         fileApp = savedInstanceState?.getString("app")
         fileTarget = savedInstanceState?.getString("target")
         picking = savedInstanceState?.getBoolean("picking") == true
@@ -514,11 +606,26 @@ class Main : ComponentActivity() {
             }
         }
         content =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                val margin = maxOf(dp(23), (resources.displayMetrics.widthPixels - dp(570)) / 2)
-                setPadding(margin, dp(12), margin, dp(18))
-            }
+            object : LinearLayout(this@Main) {
+                    override fun dispatchDraw(canvas: Canvas) {
+                        if (reveal.isNotEmpty()) {
+                            val seconds = backdrop.seconds()
+                            reveal.forEachIndexed { index, view ->
+                                val opacity = Arrival.ease((seconds - 2.31f - index * .074f) / .38f)
+                                view.alpha = opacity
+                                view.translationY = (1 - opacity) * dp(12)
+                            }
+                            if (seconds < 2.94f) postInvalidateOnAnimation()
+                            else reveal = emptyList()
+                        }
+                        super.dispatchDraw(canvas)
+                    }
+                }
+                .apply {
+                    orientation = LinearLayout.VERTICAL
+                    val margin = maxOf(dp(23), (resources.displayMetrics.widthPixels - dp(570)) / 2)
+                    setPadding(margin, dp(12), margin, dp(18))
+                }
         scroll.addView(content)
         setContentView(
             FrameLayout(this).apply {
@@ -534,6 +641,8 @@ class Main : ComponentActivity() {
                     when (page) {
                         "home",
                         "welcome" -> moveTaskToBack(true)
+                        "gemini" ->
+                            showPage(if (prefs.getBoolean("setup", false)) "home" else "access")
                         "setup" -> showPage("welcome")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
@@ -549,7 +658,7 @@ class Main : ComponentActivity() {
         val initial =
             when {
                 !setup -> "welcome"
-                !prefs.getBoolean("metBlu8", false) && requestedPage == null -> "welcome"
+                !prefs.getBoolean("metBlu9", false) && requestedPage == null -> "welcome"
                 !prefs.contains("handsFree") -> "access"
                 else -> requestedPage ?: "home"
             }
@@ -560,6 +669,8 @@ class Main : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putBoolean("quick", quick)
         outState.putString("app", fileApp)
+        outState.putString("mime", fileType)
+        outState.putString("recipient", fileRecipient)
         outState.putString("target", fileTarget)
         outState.putBoolean("picking", picking)
         outState.putString("page", page)
@@ -593,12 +704,13 @@ class Main : ComponentActivity() {
             startForegroundService(Intent(this, Session::class.java).setAction("voice"))
         }
         devicesChanged()
+        sky.engine.resumeDrawing()
         if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         checkPicker()
     }
 
     override fun onPause() {
-        sky.drawing.clear()
+        sky.drawing.leaveActivity()
         stopInput()
         transcript?.text = ""
         transcript?.visibility = View.GONE
@@ -621,7 +733,7 @@ class Main : ComponentActivity() {
         val session = sky.session
         val ready = session?.ready == true
         val live = session?.listening == true
-        val talking = direct?.isListening == true
+        val talking = direct?.isListening == true || voiceTap != null
         val active = sky.active || talking || modelRequest?.busy == true
         val waiting = talking || sky.active && sky.status == "Listening…"
         art?.live = sky.active || talking
@@ -632,7 +744,7 @@ class Main : ComponentActivity() {
                 waiting -> "Listening…"
                 ready -> "Say “Hey ${sky.wake}”"
                 live -> "Getting ready…"
-                else -> "Hi, I’m Blu!"
+                else -> "How can I help?"
             }
         status?.text =
             when {
@@ -651,6 +763,7 @@ class Main : ComponentActivity() {
             if (sky.screen != null) "Screen assistance  ·  On" else "Enable screen assistance"
         nanoLabel?.text = sky.engine.nanoState
         voiceLabel?.text = if (session != null) "End session" else "Enable hands-free voice"
+        modeLabel?.text = if (sky.guide) "Guide" else "Drive"
         val send = !editor?.text.isNullOrBlank()
         mic?.setImageResource(
             if (send) R.drawable.send else if (active) R.drawable.pause else R.drawable.mic
@@ -660,12 +773,14 @@ class Main : ComponentActivity() {
     }
 
     private fun showPage(next: String) {
-        sky.drawing.clear()
+        sky.drawing.leaveActivity()
         stopInput()
         page = next
         val intro = next == "welcome"
+        reveal = emptyList()
+        content.clipChildren = !intro
         backdrop.intro = intro
-        val surface = if (intro) 0xff080e23.toInt() else colors.base
+        val surface = if (intro) Color.BLACK else colors.base
         window.statusBarColor = surface
         window.navigationBarColor = surface
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -673,9 +788,11 @@ class Main : ComponentActivity() {
             isAppearanceLightNavigationBars = !intro && !colors.dark
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (next == "devices") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (next in setOf("devices", "gemini"))
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
+        modeLabel = null
         floatLabel = null
         drawLabel = null
         transcript = null
@@ -699,7 +816,7 @@ class Main : ComponentActivity() {
                 title("Make it yours.")
                 tag("WAKE NAME")
                 val wake = field("Try Nova", sky.wake, 28)
-                text("Try “Blu” or keep “Skydive” to use both “Hey Blu” and “Hey Skydive”.")
+                text("Try “Blu” or keep “Freefall” to use both “Hey Blu” and “Hey Freefall”.")
                 tag("THIS PHONE")
                 val name = field("Name this phone", sky.name, 24)
                 text("Give each phone a different name, like Main Phone or Second Phone.")
@@ -736,6 +853,15 @@ class Main : ComponentActivity() {
                     "Say “Hey ${sky.wake}” while your phone is unlocked, even in other apps. Listening pauses on lock. End it from the notification or Settings.",
                     16,
                 )
+                if (geminiAvailable) {
+                    button(if (GeminiVoice.connected) "Manage Gemini" else "Connect Gemini") {
+                        showPage("gemini")
+                    }
+                    text(
+                        "Use a Google AI Studio key for voice transcription and help with requests.",
+                        14,
+                    )
+                }
                 tag("SPEECH")
                 button(accentLabel()) { chooseAccent() }
                 text(
@@ -754,14 +880,14 @@ class Main : ComponentActivity() {
                 }
                 tag("OPTIONAL SCREEN CONTROLS")
                 text(
-                    "Skydive uses Android Accessibility to read labels and screenshot text, tap, type and draw when you ask. Built-in commands run locally. Model sharing is optional.",
+                    "Freefall uses Android Accessibility to read labels and screenshot text, tap, type and draw when you ask. Built-in commands run locally. Model sharing is optional.",
                     14,
                 )
                 permissionLabel =
                     button("Enable screen assistance") {
                         confirm(
                             "Allow screen controls?",
-                            "Select Skydive screen assistance for local actions in other apps. Float Blu on Home uses the separate Blu Control service. You can disable either in Android Accessibility.",
+                            "Select Freefall screen assistance for local actions in other apps. Float Blu on Home uses the separate Blu Control service. You can disable either in Android Accessibility.",
                         ) {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
@@ -769,6 +895,7 @@ class Main : ComponentActivity() {
                 if (sky.screen == null && !Settings.canDrawOverlays(this))
                     button("Allow drawings and the listening wave") { borderPermission() }
             }
+            "gemini" -> gemini()
             "devices" -> devices()
             "help" -> help()
             "sketch" -> sketchPage()
@@ -797,18 +924,16 @@ class Main : ComponentActivity() {
     private fun welcome() {
         val known = prefs.getBoolean("setup", false)
         val white = Color.WHITE
-        val soft = 0xffc3d1ef.toInt()
-        val brand = center("SKYDIVE", 12, soft, true).apply { letterSpacing = .24f }
+        val soft = 0xffc4bfd3.toInt()
         val bot = BluIntro(this)
         content.addView(bot, LinearLayout.LayoutParams(-1, dp(245), 1f))
-        val title = center("Meet Blu", 37, white, true)
-        val subtitle =
-            center("Ask me to open an app, draw on your screen or help on another phone.", 17, soft)
+        val title = center("Meet Blu", 27, white, true)
+        val subtitle = center("Open a chat, share a photo or draw something. Just ask.", 16, soft)
         space()
         val note = center("You choose when to enable the microphone and screen access.", 13, soft)
         val next =
-            button(if (known) "Continue" else "Get started", true) {
-                prefs.edit().putBoolean("metBlu8", true).apply()
+            button("Continue", true) {
+                prefs.edit().putBoolean("metBlu9", true).apply()
                 showPage(
                     when {
                         !known -> "setup"
@@ -817,7 +942,7 @@ class Main : ComponentActivity() {
                     }
                 )
             }
-        next.setTextColor(0xff071637.toInt())
+        next.setTextColor(0xff100e17.toInt())
         next.background =
             RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x443879cf),
@@ -827,20 +952,9 @@ class Main : ComponentActivity() {
                 },
                 null,
             )
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            listOf(brand, title, subtitle, note, next).forEachIndexed { i, view ->
-                view.alpha = 0f
-                view.translationY = dp(12).toFloat()
-                view
-                    .animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setStartDelay(if (i == 0) 50L else 480L + i * 80)
-                    .setDuration(380)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.7f))
-                    .start()
-            }
-        }
+        // Use the same frame clock for the background, launch and text reveals.
+        bot.timeline = backdrop::seconds
+        reveal = listOf(title, subtitle, note, next)
     }
 
     private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
@@ -887,19 +1001,42 @@ class Main : ComponentActivity() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(
             ImageView(this).apply {
-                setImageResource(R.drawable.plane)
+                setImageResource(R.drawable.mark)
                 setColorFilter(accent)
             },
             dp(27),
             dp(27),
         )
         row.addView(
-            label("Skydive", 22, fg, true).apply {
+            label("Freefall", 22, fg, true).apply {
                 letterSpacing = -.045f
                 setPadding(dp(10), 0, 0, 0)
             },
             LinearLayout.LayoutParams(0, -2, 1f),
         )
+        if (page == "home") {
+            val mode =
+                label("", 14, accent, true).apply {
+                    gravity = Gravity.CENTER
+                    background = glass(24)
+                    isFocusable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(this@Main)
+                            .setTitle("How should Blu help?")
+                            .setItems(
+                                arrayOf(
+                                    "Drive  ·  Follow my requests",
+                                    "Guide  ·  Show me where to tap",
+                                )
+                            ) { _, i ->
+                                sky.engine.run(if (i == 0) "drive mode" else "guide mode")
+                            }
+                            .show()
+                    }
+                }
+            modeLabel = mode
+            row.addView(mode, LinearLayout.LayoutParams(dp(74), dp(48)).apply { marginEnd = dp(8) })
+        }
         if (page == "home")
             row.addView(icon(R.drawable.tune, "Settings") { showPage("settings") }, dp(48), dp(48))
         add(row, 52, 0)
@@ -994,7 +1131,7 @@ class Main : ComponentActivity() {
             }
             save.isEnabled = false
             kotlin.concurrent.thread(name = "Export Blu drawing") {
-                val message = if (write()) "Saved to Pictures/Skydive" else "Couldn’t save drawing"
+                val message = if (write()) "Saved to Pictures/Freefall" else "Couldn’t save drawing"
                 runOnUiThread {
                     save.isEnabled = true
                     Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
@@ -1102,7 +1239,16 @@ class Main : ComponentActivity() {
         }
     }
 
+    private var voiceTap: VoiceTap? = null
+    private var verification: GeminiVoice? = null
+    private val geminiAvailable
+        get() = Build.VERSION.SDK_INT >= 31
+
     private fun stopInput() {
+        voiceTap?.stop()
+        voiceTap = null
+        verification?.cancel()
+        verification = null
         direct?.cancel()
         direct = null
         cancelModel()
@@ -1125,8 +1271,32 @@ class Main : ComponentActivity() {
         request.ask(text)
     }
 
-    // A tap is a single on-device utterance, even without a hands-free session.
     private fun listenOnce() {
+        if (geminiAvailable && GeminiVoice.enabled) {
+            request(listOf(RECORD_AUDIO)) {
+                if (!sky.unlocked || sky.ui !== this || page != "home" || voiceTap != null)
+                    return@request
+                if (!granted(RECORD_AUDIO))
+                    return@request sky.show("Allow microphone access to speak.")
+                val tap =
+                    VoiceTap(sky) { words, detail ->
+                        voiceTap = null
+                        if (
+                            sky.ui === this &&
+                                page == "home" &&
+                                !words.isNullOrBlank() &&
+                                editor?.text.isNullOrEmpty()
+                        ) {
+                            editor?.setText(words)
+                            editor?.setSelection(words.length)
+                        }
+                        sky.show(detail)
+                    }
+                voiceTap = tap
+                tap.start()
+            }
+            return
+        }
         if (sky.session?.ready == true) return voice(true)
         val voice = dev.freedive.LocalVoice(this)
         if (Build.VERSION.SDK_INT < 31 || !voice.isAvailable()) {
@@ -1159,11 +1329,151 @@ class Main : ComponentActivity() {
         }
     }
 
+    private fun gemini() {
+        fun back() = showPage(if (prefs.getBoolean("setup", false)) "home" else "access")
+        nav("Back") { back() }
+        title("Google Gemini")
+        if (!geminiAvailable) {
+            text("Available on Android 12 and above.")
+            return
+        }
+        if (GeminiVoice.connected) {
+            text("Connected to ${BluControl.modelName} for this session.", 17)
+            tag("MICROPHONE")
+            text(
+                "When enabled, tapping the Home microphone sends one recording of up to 16 seconds to Google. Review and edit the transcript before sending. Hands-free listening stays on this phone."
+            )
+            button(if (GeminiVoice.enabled) "Use offline voice" else "Use Gemini for voice", true) {
+                GeminiVoice.enable(!GeminiVoice.enabled)
+                showPage("gemini")
+            }
+            tag("APP CONTROL")
+            text(
+                "When you ask Blu to use Gemini, choose what Google may receive for each step. Screen content can contain private information. You can switch this off at any time."
+            )
+            val options =
+                if (Build.VERSION.SDK_INT >= 34)
+                    arrayOf("Request only", "Visible controls", "Controls and screenshots")
+                else arrayOf("Request only", "Visible controls")
+            button(options[GeminiVoice.sharing.coerceAtMost(options.lastIndex)] + "  ·  Change") {
+                AlertDialog.Builder(this)
+                    .setTitle("Share with Gemini")
+                    .setSingleChoiceItems(options, GeminiVoice.sharing) { popup, index ->
+                        popup.dismiss()
+                        GeminiVoice.sharing(index)
+                        showPage("gemini")
+                    }
+                    .show()
+            }
+            if (!BluControl.connected) button("Enable Blu Control") { BluControl.toggle(this) }
+            text("Try “Use Blu to find the sort menu in Files”.")
+            button("Disconnect Gemini") {
+                GeminiVoice.disconnect()
+                back()
+            }
+            return
+        }
+        text(
+            "Sign in to Google AI Studio in your browser. Create a Gemini API key, then paste it here. Google may apply usage limits or charges.",
+            16,
+        )
+        button("Sign in to Google AI Studio") {
+            runCatching {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://aistudio.google.com/apikey"),
+                        )
+                    )
+                }
+                .onFailure { sky.show("Open aistudio.google.com/apikey in a browser.") }
+        }
+        tag("API KEY")
+        val input =
+            field("Paste your key", "", 256).apply {
+                inputType =
+                    android.text.InputType.TYPE_CLASS_TEXT or
+                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+                imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                isSaveEnabled = false
+            }
+        text(
+            "The key stays in memory until you disconnect or Android ends this process. Connecting replaces any active model. Google receives requests you approve."
+        )
+        val opt =
+            CheckBox(this).apply {
+                setTextColor(fg)
+                text = "Use Gemini for voice"
+                textSize = 16f
+                minHeight = dp(48)
+            }
+        add(opt)
+        text(
+            "If selected, each Home mic tap sends up to 16 seconds of audio to Google. You can edit the result. Wake phrases and hands-free audio stay local.",
+            14,
+        )
+        status = text("", 14, accent)
+        button("Connect Gemini", true) {
+            if (verification != null) return@button
+            val key = input.text.toString().trim()
+            if (key.length !in 16..256 || key.any { it !in '!'..'~' }) {
+                input.error = "Enter a valid API key"
+                return@button
+            }
+            input.text.clear()
+            val useVoice = opt.isChecked
+            val client = GeminiVoice()
+            verification = client
+            sky.show("Checking available Gemini models…")
+            kotlin.concurrent.thread(name = "Gemini setup") {
+                val check = runCatching { client.verify(key) }
+                runOnUiThread {
+                    if (
+                        verification !== client ||
+                            !sky.unlocked ||
+                            sky.ui !== this ||
+                            page != "gemini"
+                    )
+                        return@runOnUiThread
+                    verification = null
+                    check
+                        .onSuccess { model ->
+                            client.connect(key, model, useVoice)
+                            sky.show("Gemini connected for this session.")
+                            back()
+                        }
+                        .onFailure { error ->
+                            sky.show(
+                                (error as? GeminiVoice.Failure)?.detail
+                                    ?: "Couldn’t reach Google. Check your connection and try again."
+                            )
+                        }
+                }
+            }
+        }
+        button("Keep using offline voice") { back() }
+    }
+
     private fun home() {
         brand()
+        if (geminiAvailable)
+            center(
+                    if (GeminiVoice.enabled) "Gemini voice  ·  On"
+                    else if (GeminiVoice.connected) "Gemini  ·  Connected" else "Connect Gemini",
+                    14,
+                    accent,
+                    true,
+                )
+                .apply {
+                    minHeight = dp(48)
+                    isFocusable = true
+                    setOnClickListener { showPage("gemini") }
+                }
         art = BluIntro(this, false)
         content.addView(art, LinearLayout.LayoutParams(-1, dp(188), 1f))
-        headline = center("", 32, fg, true)
+        headline = center("", 29, fg, true)
         status =
             center("", 16, muted).apply {
                 maxLines = 3
@@ -1217,10 +1527,10 @@ class Main : ComponentActivity() {
         fun action(title: String, symbol: Int, color: Int, onTap: () -> Unit): TextView {
             val chip =
                 label(title, 14, fg, true).apply {
-                    minHeight = dp(84)
+                    minHeight = dp(72)
                     gravity = Gravity.CENTER
-                    background = glass(23)
-                    setPadding(dp(3), dp(14), dp(3), dp(13))
+                    background = glass(19)
+                    setPadding(dp(3), dp(11), dp(3), dp(11))
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0, symbol, 0, 0)
                     compoundDrawablePadding = dp(7)
                     androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
@@ -1248,10 +1558,10 @@ class Main : ComponentActivity() {
                     refresh()
                 }
         drawLabel =
-            action("Draw", R.drawable.paint, 0xffffc581.toInt()) {
+            action("Draw", R.drawable.paint, accent) {
                 if (sky.drawing.visible) sky.engine.run("clear") else sketch("Blu")
             }
-        action("Phones", R.drawable.phones, 0xffc1acff.toInt()) { showPage("devices") }
+        action("Phones", R.drawable.phones, accent) { showPage("devices") }
         add(actions, gap = 0)
         val row =
             LinearLayout(this).apply {
@@ -1288,7 +1598,7 @@ class Main : ComponentActivity() {
         fun go() {
             val request = input.text.toString()
             if (request.isBlank()) {
-                if (direct?.isListening == true || modelRequest?.busy == true) {
+                if (voiceTap != null || direct?.isListening == true || modelRequest?.busy == true) {
                     stopInput()
                     sky.show("")
                 } else if (sky.active) sky.session?.pause() else listenOnce()
@@ -1329,10 +1639,10 @@ class Main : ComponentActivity() {
         add(row, 66, 14)
     }
 
-    private fun borderPermission() {
+    fun borderPermission() {
         confirm(
             "Show drawings over apps?",
-            "Allow Skydive to show temporary drawings and the listening wave. You can still touch the app underneath. This permission alone cannot read your screen or press buttons.",
+            "Allow Freefall to show temporary drawings and the listening wave. You can still touch the app underneath. This permission alone cannot read your screen or press buttons.",
         ) {
             val i =
                 Intent(
@@ -1347,8 +1657,8 @@ class Main : ComponentActivity() {
         nav("Home") { showPage("home") }
         title("Settings")
         tag("APPEARANCE")
-        val options = listOf("System", "Light", "Dark", "Gemini")
-        val selection = prefs.getString("theme", "Gemini")
+        val options = listOf("Day", "Night")
+        val selection = prefs.getString("theme", "Night")
         val group =
             com.google.android.material.button.MaterialButtonToggleGroup(this).apply {
                 isSingleSelection = true
@@ -1359,7 +1669,7 @@ class Main : ComponentActivity() {
             val button =
                 com.google.android.material.button.MaterialButton(this).apply {
                     id = View.generateViewId()
-                    text = if (option == "Gemini") "Sky" else option
+                    text = option
                     textSize = 13f
                     isAllCaps = false
                     minWidth = 0
@@ -1526,7 +1836,7 @@ class Main : ComponentActivity() {
             system.setting(R.drawable.tile, "Add Quick Settings tile") {
                 getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
                     ComponentName(this, VoiceTile::class.java),
-                    "Skydive",
+                    "Freefall",
                     Icon.createWithResource(this, R.drawable.mark),
                     mainExecutor,
                 ) { result ->
@@ -1617,6 +1927,18 @@ class Main : ComponentActivity() {
             "Start with “Hey ${sky.wake}”. You have ${if(prefs.getBoolean("followUp",true))45 else 12} seconds for follow-ups. Say “stop” to interrupt or “end session” to turn off voice and links."
         )
         if (Commands.isDefaultWake(sky.wake)) text("You can also say “Hey Blu”.")
+        tag("DRIVE & GUIDE")
+        text(
+            "Tap Drive on Home to switch to Guide. Say “Highlight Search” to see a target. In Drive, say “stop” or tap Stop to take over."
+        )
+        text("Open Telegram, search for Study, open it, and read the latest post.")
+        text("Take a photo from the back camera and send it to Rahul on WhatsApp.")
+        text("Open Google and search for Lonavala then open the first result.")
+        text("Open Files then tap Downloads then switch to Photos then tap Albums.")
+        text("Draw a heart on my home screen. Or try “Home screen pe ek heart banao”.")
+        text(
+            "Copy text from Phone 2 and paste it into Chrome on Phone 1. Confirm the note on each phone."
+        )
         if (Build.VERSION.SDK_INT >= 31) {
             tag("BLU CONTROL")
             text(
@@ -1663,4 +1985,20 @@ class Main : ComponentActivity() {
             "Some actions require a tap to confirm. Open questions and custom line drawings use Gemini Nano on supported phones."
         )
     }
+}
+
+internal fun attachment(context: Context, uri: android.net.Uri, fallback: String): Intent {
+    val mime =
+        runCatching { context.contentResolver.getType(uri) }
+            .getOrNull()
+            ?.takeIf {
+                it.contains('/') &&
+                    it != "*/*" &&
+                    (fallback != "image/*" || it.startsWith("image/"))
+            } ?: fallback
+    return Intent(Intent.ACTION_SEND)
+        .setType(mime)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .apply { clipData = ClipData.newRawUri("Attachment", uri) }
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }

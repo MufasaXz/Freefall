@@ -19,14 +19,14 @@ class VoiceDecoder(model: Model, name: String, indian: Boolean) : AutoCloseable 
     private val speech =
         Recognizer(model, 16000f).apply {
             // Allow a short pause after the group name. Never exceed the 16 s PCM buffer.
-            setEndpointerDelays(5f, .85f, 15f)
+            setEndpointerDelays(5f, 1.24f, 15f)
         }
     private val wake =
         if (Commands.acceptsBlu(name)) {
             val pronunciation = if (indian) "ski dive" else "ski div"
             val grammar =
                 if (Commands.isDefaultWake(name))
-                    """["hey blue","hey sky dive","sky dive","sky diving","sky dive eye","$pronunciation","[unk]"]"""
+                    """["hey blue","hey free fall","free fall","hey sky dive","sky dive","sky diving","sky dive eye","$pronunciation","[unk]"]"""
                 else """["hey blue","[unk]"]"""
             Recognizer(model, 16000f, grammar)
         } else null

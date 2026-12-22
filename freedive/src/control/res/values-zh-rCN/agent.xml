@@ -71,7 +71,7 @@
     <string name="agent_challenge">应用需要你同意条款或完成验证。请在应用中继续。</string>
     <string name="agent_save">保存</string>
     <string name="agent_saving">正在保存图画…</string>
-    <string name="agent_saved">已保存到「图片 / Skydive」</string>
+    <string name="agent_saved">已保存到「图片 / Freefall」</string>
     <string name="agent_save_error">保存失败，请检查存储空间。</string>
     <string name="agent_too_long">无法完整显示这一步，请缩短请求。</string>
     <string name="page_general">设置</string>

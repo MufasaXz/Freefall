@@ -5,7 +5,7 @@ import android.content.Intent
 import java.time.Instant
 import java.util.Locale
 
-/** Entry points for Skydive. Goals never arrive via exported intents. */
+/** Entry points for Freefall. Goals never arrive via exported intents. */
 object BluControl {
     // Both recognizers and live calls run on the main thread. The host yields
     // its hotword microphone while another input owns an active request.
@@ -60,6 +60,6 @@ object BluControl {
     }
 }
 
-/** Pure phone tools also work on the older releases supported by Skydive. */
+/** Pure phone tools also work on the older releases supported by Freefall. */
 fun localAnswer(text: String): String? = calculate(text) ?: convertUnits(text)
     ?: worldClockAnswer(text, Instant.now(), Locale.getDefault())

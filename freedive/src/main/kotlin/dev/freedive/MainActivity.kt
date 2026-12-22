@@ -88,6 +88,7 @@ open class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Appearance(this).apply(this)
         if (Build.VERSION.SDK_INT in 30..34) {
             // HomeScreen applies the system bar and keyboard insets.
             @Suppress("DEPRECATION")

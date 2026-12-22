@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="160dp" android:height="160dp" android:viewportWidth="160" android:viewportHeight="160">
+    <path android:pathData="M64,95 H96 Q105,95 105,104 V126 Q105,135 96,135 H87 L80,142 L73,135 H64 Q55,135 55,126 V104 Q55,95 64,95 Z" android:strokeWidth=".6" android:strokeColor="#7BF6DFFF">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="75" android:centerY="128" android:gradientRadius="41">
+                <item android:offset="0.0000" android:color="#D4ACF0" />
+                <item android:offset="0.3333" android:color="#BF99E2" />
+                <item android:offset="0.6667" android:color="#B490D7" />
+                <item android:offset="1.0000" android:color="#CAAAEB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M64,95 H96 Q105,95 105,104 V126 Q105,135 96,135 H87 L80,142 L73,135 H64 Q55,135 55,126 V104 Q55,95 64,95 Z" >
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="80" android:centerY="119" android:gradientRadius="20">
+                <item android:offset="0.0000" android:color="#63430C72" />
+                <item android:offset="0.5000" android:color="#47430C72" />
+                <item android:offset="1.0000" android:color="#00430C72" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M80,128 C75,124 65,118 65.8,111.2 C66.2,103 76,101.5 80,107 C84,101.5 93.8,103 94.2,111.2 C95,118 85,124 80,128Z" >
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="106" android:endX="0" android:endY="128">
+                <item android:offset="0.0000" android:color="#FFFFFE" />
+                <item android:offset="1.0000" android:color="#FFF0FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

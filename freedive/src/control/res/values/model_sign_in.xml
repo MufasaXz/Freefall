@@ -6,7 +6,7 @@
     <string name="sign_in_another">Use another ChatGPT account</string>
     <string name="sign_in_openrouter">Continue with OpenRouter</string>
     <string name="sign_in_waiting">Waiting for browser sign-in…</string>
-    <string name="sign_in_return">Return to Skydive to finish signing in. You can close this tab.</string>
+    <string name="sign_in_return">Return to Freefall to finish signing in. You can close this tab.</string>
     <string name="sign_in_ready">Signed in. Pick a model to use for this session.</string>
     <string name="sign_in_again">Access expired or was denied. Sign in again or choose another model.</string>
     <string name="sign_in_limit">Usage limit reached. Wait before retrying or check your provider’s credits and limits.</string>
@@ -17,12 +17,12 @@
     <string name="sign_in_no_models">Could not load models. Retry or sign in again.</string>
     <string name="sign_in_manage">Manage usage</string>
     <string name="sign_in_out">Sign out</string>
-    <string name="sign_in_signed_out">Signed out of ChatGPT in Skydive.</string>
+    <string name="sign_in_signed_out">Signed out of ChatGPT in Freefall.</string>
     <string name="sign_in_revoke_failed">Signed out on this phone. Check connected apps in ChatGPT to confirm revocation.</string>
     <string name="chatgpt_usage">Using ChatGPT plan</string>
     <string name="chatgpt_welcome">Eligible requests use your ChatGPT plan. You can review limits and manage usage in ChatGPT settings.</string>
     <string name="openrouter_usage">Uses your OpenRouter credits. Manage the key and its spending limit on OpenRouter.</string>
-    <string name="openrouter_signed_out">Key removed from Skydive. You can revoke it in OpenRouter settings.</string>
+    <string name="openrouter_signed_out">Key removed from Freefall. You can revoke it in OpenRouter settings.</string>
     <item type="id" name="login_chatgpt" />
     <item type="id" name="login_openrouter" />
     <item type="id" name="login_cancel" />

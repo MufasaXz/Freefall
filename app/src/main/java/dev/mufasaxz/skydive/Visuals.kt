@@ -186,53 +186,94 @@ class Backdrop(c: Context) : View(c) {
     private val p = Paint()
     private val colors = c.palette()
     private var sky: Shader? = null
+    private var violet: Shader? = null
     private var night: Shader? = null
-    private var started = 0L
+    private var started = -1L
+    internal var clock: () -> Long = android.os.SystemClock::uptimeMillis
+
+    internal fun seconds(): Float {
+        val now = clock()
+        if (started < 0) started = now
+        return if (ValueAnimator.areAnimatorsEnabled()) (now - started) / 1000f else 4f
+    }
+
+    private val d = resources.displayMetrics.density
     var intro = false
         set(value) {
             field = value
-            started = android.os.SystemClock.uptimeMillis()
+            started = -1L
             invalidate()
         }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        night =
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        violet =
             RadialGradient(
                 w * .5f,
-                h * .35f,
-                max(1f, h * .55f),
-                intArrayOf(
-                    0xff334f9a.toInt(),
-                    0xff1c3069.toInt(),
-                    0xff0e193a.toInt(),
-                    0xff080e23.toInt(),
-                ),
-                floatArrayOf(0f, .43f, .75f, 1f),
+                h * .45f,
+                max(1f, h * .44f),
+                intArrayOf(0xff403962.toInt(), 0xff26284e.toInt(), 0x00191a32),
+                floatArrayOf(0f, .42f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        night =
+            LinearGradient(
+                0f,
+                0f,
+                0f,
+                h.coerceAtLeast(1).toFloat(),
+                intArrayOf(0xff101934.toInt(), 0xff171f41.toInt(), 0xff1f1924.toInt(), Color.BLACK),
+                floatArrayOf(0f, .36f, .62f, .86f),
                 Shader.TileMode.CLAMP,
             )
         sky =
             RadialGradient(
                 w * .5f,
                 h * .34f,
-                max(1f, min(w * .76f, h * .52f)),
+                max(1f, min(w * .81f, h * .51f)),
                 colors.halo,
                 colors.base,
                 Shader.TileMode.CLAMP,
             )
+        p.isAntiAlias = true
+        p.textAlign = Paint.Align.CENTER
     }
 
-    override fun onDraw(canvas: Canvas) {
-        p.shader = if (intro || colors == Palette.GEMINI) night else sky
+    override fun onDraw(c: Canvas) {
         p.alpha = 255
-        if (intro) {
-            canvas.drawColor(0xff080e23.toInt())
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                val f = Arrival.ease((android.os.SystemClock.uptimeMillis() - started) / 680f)
-                p.alpha = (f * 255).toInt()
-                if (f < 1f) postInvalidateOnAnimation()
-            }
+        if (!intro) {
+            p.shader = sky
+            c.drawPaint(p)
+            return
         }
-        canvas.drawPaint(p)
+        val t = seconds()
+        c.drawColor(Color.BLACK)
+        if (t < .45f) {
+            p.shader = null
+            p.color = Color.WHITE
+            p.alpha = (255 * (1 - Arrival.ease((t - .18f) / .25f))).toInt()
+            p.textSize = 16 * d
+            c.drawText("Welcome to Freefall", width * .5f, height * .47f, p)
+            p.alpha = p.alpha / 2
+            c.drawText("What’s on your mind?", width * .5f, height * .47f + 22 * d, p)
+        }
+        val glow = Arrival.ease((t - .7f) / .65f)
+        if (glow > 0) {
+            p.shader = night
+            p.alpha = (255 * Arrival.ease((t - .87f) / 1.1f)).toInt()
+            c.drawPaint(p)
+            c.save()
+            c.translate(
+                0f,
+                height *
+                    (.64f * (1 - Arrival.ease((t - .72f) / .61f)) -
+                        .18f * (1 - Arrival.ease((t - 1.44f) / .83f))),
+            )
+            p.shader = violet
+            p.alpha = (255 * glow).toInt()
+            c.drawRect(0f, -height.toFloat(), width.toFloat(), height * 2f, p)
+            c.restore()
+        }
+        if (t < 2.45f) postInvalidateOnAnimation()
     }
 }
 

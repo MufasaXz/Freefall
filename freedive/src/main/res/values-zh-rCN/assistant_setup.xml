@@ -1,6 +1,6 @@
 <resources>
     <string name="setup_title">助理设置</string>
-    <string name="setup_gesture">手势唤起 Skydive</string>
+    <string name="setup_gesture">手势唤起 Freefall</string>
     <string name="setup_assigned">已设置</string>
     <string name="setup_unassigned">未设置</string>
     <string name="setup_unknown">未知</string>

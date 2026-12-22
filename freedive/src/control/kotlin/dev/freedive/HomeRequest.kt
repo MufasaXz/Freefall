@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.os.SystemClock
 
-/** A request from Skydive Home without screen access. No accessibility service is required. */
+/** A request from Freefall Home without screen access. No accessibility service is required. */
 class HomeRequest(
     private val activity: Activity,
     private val report: (String) -> Unit,

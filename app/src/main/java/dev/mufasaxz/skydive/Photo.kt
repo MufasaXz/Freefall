@@ -62,64 +62,69 @@ class Photo(
             {
                 if (closed) return@addListener
                 runCatching {
-                    val provider = future.get()
-                    camera = provider
-                    val display = Preview.Builder().build()
-                    display.setSurfaceProvider(preview.surfaceProvider)
-                    val capture =
-                        ImageCapture.Builder()
-                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                            .build()
-                    val lens =
-                        when {
-                            selfie && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            selfie -> {
-                                close(reason = "No front camera is available.")
-                                return@runCatching
-                            }
-                            provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            else -> {
-                                close(reason = "No camera is available on this device.")
-                                return@addListener
-                            }
-                        }
-                    front = lens == CameraSelector.DEFAULT_FRONT_CAMERA
-                    provider.bindToLifecycle(
-                        ui,
-                        lens,
-                        display,
-                        capture,
-                    )
-                    var started = false
-                    val observer =
-                        object : Observer<PreviewView.StreamState> {
-                            override fun onChanged(value: PreviewView.StreamState) {
-                                if (
-                                    value == PreviewView.StreamState.STREAMING &&
-                                        !started &&
-                                        !closed
-                                ) {
-                                    started = true
-                                    preview.previewStreamState.removeObserver(this)
-                                    count(3, capture)
+                        val provider = future.get()
+                        camera = provider
+                        val display = Preview.Builder().build()
+                        display.setSurfaceProvider(preview.surfaceProvider)
+                        val capture =
+                            ImageCapture.Builder()
+                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                .build()
+                        val lens =
+                            when {
+                                selfie && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
+                                    CameraSelector.DEFAULT_FRONT_CAMERA
+                                selfie -> {
+                                    close(reason = "No front camera is available.")
+                                    return@runCatching
+                                }
+                                provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
+                                    CameraSelector.DEFAULT_BACK_CAMERA
+                                provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
+                                    CameraSelector.DEFAULT_FRONT_CAMERA
+                                else -> {
+                                    close(reason = "No camera is available on this device.")
+                                    return@addListener
                                 }
                             }
-                        }
-                    preview.previewStreamState.observe(ui, observer)
-                    frame.addOnAttachStateChangeListener(
-                        object : android.view.View.OnAttachStateChangeListener {
-                            override fun onViewAttachedToWindow(v: android.view.View) {}
-
-                            override fun onViewDetachedFromWindow(v: android.view.View) {
-                                preview.previewStreamState.removeObserver(observer)
+                        front = lens == CameraSelector.DEFAULT_FRONT_CAMERA
+                        val bound = provider.bindToLifecycle(ui, lens, display, capture)
+                        var started = false
+                        val observer =
+                            object : Observer<PreviewView.StreamState> {
+                                override fun onChanged(value: PreviewView.StreamState) {
+                                    if (
+                                        value == PreviewView.StreamState.STREAMING &&
+                                            !started &&
+                                            !closed
+                                    ) {
+                                        started = true
+                                        preview.previewStreamState.removeObserver(this)
+                                        runCatching {
+                                            val point =
+                                                preview.meteringPointFactory.createPoint(
+                                                    preview.width / 2f,
+                                                    preview.height / 2f,
+                                                )
+                                            bound.cameraControl.startFocusAndMetering(
+                                                FocusMeteringAction.Builder(point).build()
+                                            )
+                                        }
+                                        count(3, capture)
+                                    }
+                                }
                             }
-                        }
-                    )
-                }
+                        preview.previewStreamState.observe(ui, observer)
+                        frame.addOnAttachStateChangeListener(
+                            object : android.view.View.OnAttachStateChangeListener {
+                                override fun onViewAttachedToWindow(v: android.view.View) {}
+
+                                override fun onViewDetachedFromWindow(v: android.view.View) {
+                                    preview.previewStreamState.removeObserver(observer)
+                                }
+                            }
+                        )
+                    }
                     .onFailure {
                         close(
                             reason =
@@ -153,10 +158,10 @@ class Photo(
             ContentValues().apply {
                 put(
                     MediaStore.Images.Media.DISPLAY_NAME,
-                    "Skydive-${System.currentTimeMillis()}.jpg",
+                    "Freefall-${System.currentTimeMillis()}.jpg",
                 )
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Skydive")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Freefall")
             }
         val output =
             ImageCapture.OutputFileOptions.Builder(

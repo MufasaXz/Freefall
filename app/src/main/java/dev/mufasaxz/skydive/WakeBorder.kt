@@ -27,12 +27,13 @@ class WakeBorder(private val sky: Sky) {
     fun sync() {
         val target: Context? =
             when {
-                !sky.active || !sky.unlocked -> null
+                (!sky.active && !sky.engine.navigating) || !sky.unlocked -> null
                 sky.screen != null -> sky.screen
                 sky.ui != null -> sky.ui
                 Settings.canDrawOverlays(sky) -> sky
                 else -> null
             }
+        sky.screen?.progress()
         if (host === target) return
         runCatching { remove?.invoke() }
         host = null
@@ -179,17 +180,23 @@ internal class ScreenDrawing(private val sky: Sky) {
         if (sky.status == "Say clear to dismiss.") sky.show("") else sky.update()
     }
 
-    fun show(path: Path? = null, words: String? = null): Boolean {
+    private var external = false
+
+    fun leaveActivity() {
+        if (!external) clear()
+    }
+
+    fun overlayHost(): Context? =
+        sky.screen
+            ?: (if (android.os.Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.overlayService
+            else null)
+            ?: sky.takeIf { Settings.canDrawOverlays(it) }
+
+    fun show(path: Path? = null, words: String? = null, outside: Boolean = false): Boolean {
         clear()
         if (!sky.unlocked) return false
-        val target: Context =
-            sky.ui
-                ?: sky.screen
-                ?: (if (android.os.Build.VERSION.SDK_INT >= 31)
-                    dev.freedive.BluControl.overlayService
-                else null)
-                ?: sky.takeIf { Settings.canDrawOverlays(it) }
-                ?: return false
+        val target: Context = sky.ui?.takeUnless { outside } ?: overlayHost() ?: return false
+        external = target !is Main
         val picture =
             Edge(target).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

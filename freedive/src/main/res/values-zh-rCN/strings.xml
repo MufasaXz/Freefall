@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Skydive 工具</string>
-    <string name="title">Skydive</string>
+    <string name="app_name">Freefall 工具</string>
+    <string name="title">Freefall</string>
     <string name="badge_tools">工具</string>
     <string name="badge_assist">助手版</string>
     <string name="input_hint">输入指令</string>
@@ -45,8 +45,8 @@
     <string name="microphone_allowed">已允许使用麦克风。点按“说话”开始。</string>
     <string name="microphone_denied">麦克风未开启。请直接输入指令。</string>
     <string name="choose_assistant">选择数字助理</string>
-    <string name="assistant_disclosure">此设置可选。将 Skydive 设为默认助理后，唤起助理时 Android 可能会向 Skydive 提供屏幕文字。</string>
-    <string name="assistant_unavailable">请在“设置 › 默认应用 › 数字助理”中选择 Skydive 助手。</string>
+    <string name="assistant_disclosure">此设置可选。将 Freefall 设为默认助理后，唤起助理时 Android 可能会向 Freefall 提供屏幕文字。</string>
+    <string name="assistant_unavailable">请在“设置 › 默认应用 › 数字助理”中选择 Freefall 助手。</string>
     <string name="assistant_selected">在其他应用中使用系统手势即可唤起助理。</string>
     <string name="assistant_intro">无需更换默认助理，也可以在这里输入指令。</string>
     <string name="run_request">执行</string>

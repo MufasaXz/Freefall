@@ -79,7 +79,7 @@
     <string name="agent_challenge">The app needs your consent or verification. Continue there.</string>
     <string name="agent_save">Save</string>
     <string name="agent_saving">Saving drawing…</string>
-    <string name="agent_saved">Saved to Pictures / Skydive</string>
+    <string name="agent_saved">Saved to Pictures / Freefall</string>
     <string name="agent_save_error">Could not save. Check your storage.</string>
     <string name="agent_too_long">The full step won’t fit. Try a shorter request.</string>
     <string name="page_general">Settings</string>

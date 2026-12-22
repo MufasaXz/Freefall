@@ -5,6 +5,7 @@ import java.text.Normalizer
 data class Launcher(val pkg: String, val label: String, val activity: String = "")
 
 object Apps {
+    const val INSTAGRAM = "com.instagram.android"
     const val YOUTUBE = "com.google.android.youtube"
     const val TG = "org.telegram.messenger"
     const val WA = "com.whatsapp"
@@ -127,6 +128,7 @@ sealed interface Request {
         val recipient: String,
         val body: String = "",
         val send: Boolean = false,
+        val readLatest: Boolean = false,
     ) : Request
 
     data class Youtube(
@@ -175,7 +177,45 @@ object Requests {
             raw.trim()
                 .replace(Regex("""\s+"""), " ")
                 .replace(Regex("""(?i), (?=and |then )"""), " ")
+                .replaceFirst(
+                    Regex(
+                        """(?i)^(open (?:telegram|tg|whats ?app|instagram)), (?=search|find|open)"""
+                    ),
+                    "$1 then ",
+                )
+                .replaceFirst(
+                    Regex("""(?i), (?:and )?open it(?=,? (?:and|then) read|$)"""),
+                    " then open it",
+                )
         if (s.length > 740) return null
+        val read =
+            match(
+                """(.{1,200}?) (?:and then|and|then) read(?: me)? (?:the )?(?:latest|last|most recent) (?:post|message)""",
+                s,
+            )
+        if (read != null) {
+            val base = parse(read[1]) as? Request.Chat ?: return null
+            return base.takeIf { it.body.isBlank() && !it.readLatest }?.copy(readLatest = true)
+        }
+        val insta =
+            match(
+                """(?:open )?(?:instagram|insta)(?: app)?(?: $join)? (?:find|search(?: for)?|open|go to) (?:user |profile )?(@?[a-z0-9_.]{1,30})(?: $join (?:send (?:them |him |her )?(?:a )?message|message (?:them|him|her)|type|draft)(?: saying)?[,:]? (.{1,480}))?""",
+                s,
+            )
+        if (insta != null)
+            return Request.Chat(
+                Apps.INSTAGRAM,
+                insta[1].removePrefix("@"),
+                insta[2],
+                insta[2].isNotBlank() &&
+                    Regex("""(?i) (?:and|then) (?:send|message) """).containsMatchIn(s),
+            )
+        val tg =
+            match(
+                """(?:open )?(?:telegram|tg)(?: app)?(?: $join)? (?:open |go to )?(?:https?://)?t\.me/([a-zA-Z0-9_]{5,32})/?""",
+                s,
+            )
+        if (tg != null) return Request.Chat(Apps.TG, "@" + tg[1])
         val photo =
             match(
                 """(?:open (?:the )?camera $join )?(?:take|click|capture|snap) (?:a |the )?(?:picture|photo|pic)(?: (?:in|with) (?:the )?camera)?( $join (?:go to files? $join )?share (?:it|this|this file|the photo|this photo)(?: $quick)?)?""",
@@ -267,7 +307,9 @@ object Requests {
         if (
             recipient.isBlank() ||
                 recipient.length > 80 ||
-                Regex("""(?i) (?:and|then) (?:send|type|open|share|delete|tap|write|draft) """)
+                Regex(
+                        """(?i) (?:and|then) (?:send|type|open|share|delete|tap|write|draft|read|switch|forward) """
+                    )
                     .containsMatchIn(recipient)
         )
             return null

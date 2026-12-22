@@ -36,10 +36,11 @@ internal class HomeScreen(
     private val columnWidth = if (wide) (config.screenWidthDp - 68) / 2 else config.screenWidthDp - 40
     private val stackControls = minOf(500, columnWidth) < 220 * config.fontScale
     private val artworkHeight = dp(if (compact && !wide) 68 else 82)
-    private val ink = context.getColor(R.color.pip_night)
-    private val panel = context.getColor(R.color.pip_night_surface)
-    private val mint = context.getColor(R.color.pip_night_accent)
-    private val muted = context.getColor(R.color.pip_night_muted)
+    private val theme=Appearance(context)
+    private val ink = theme.base
+    private val panel = theme.panel
+    private val mint = theme.accent
+    private val muted = theme.muted
     private val strong = Typeface.create(context.resources.getFont(R.font.pip_sans), Typeface.BOLD)
     private val selected = intArrayOf(android.R.attr.state_selected)
     private val normal = intArrayOf()
@@ -50,7 +51,7 @@ internal class HomeScreen(
         cornerRadius = dp(15).toFloat()
     }
 
-    private fun label(id: Int, size: Int, tint: Int = Color.WHITE) = TextView(context).apply {
+    private fun label(id: Int, size: Int, tint: Int = theme.text) = TextView(context).apply {
         setText(id)
         textSize = size.toFloat()
         setTextColor(tint)
@@ -61,7 +62,7 @@ internal class HomeScreen(
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
-    private fun button(id: Int, color: Int = panel, textColor: Int = Color.WHITE) = Button(context).apply {
+    private fun button(id: Int, color: Int = panel, textColor: Int = theme.text) = Button(context).apply {
         setText(id)
         textSize = 15f
         typeface = strong
@@ -79,7 +80,7 @@ internal class HomeScreen(
         foreground = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), tile(0x33FFFFFF))
             addState(intArrayOf(android.R.attr.state_focused), tile(Color.TRANSPARENT).apply {
-                setStroke(dp(2), Color.WHITE)
+                setStroke(dp(2), theme.text)
             })
         }
     }
@@ -132,7 +133,7 @@ internal class HomeScreen(
             textSize = 18f
             typeface = strong
             setPadding(0, dp(10), 0, dp(10))
-            setTextColor(ColorStateList(arrayOf(selected, normal), intArrayOf(ink, Color.WHITE)))
+            setTextColor(ColorStateList(arrayOf(selected, normal), intArrayOf(ink, theme.text)))
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
@@ -142,16 +143,16 @@ internal class HomeScreen(
         orientation = LinearLayout.VERTICAL
         isFocusableInTouchMode = true
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(32, 56, 115), ink, ink))
+            intArrayOf(theme.halo, ink, ink))
     }
     val root = ScrollView(context)
     val input = EditText(context).apply {
         id = R.id.command
         setHint(R.string.input_hint)
-        setTextColor(Color.WHITE)
+        setTextColor(theme.text)
         setHintTextColor(muted)
         textSize = 18f
-        background = tile(panel).apply { setStroke(dp(1), context.getColor(R.color.pip_night_stroke)) }
+        background = tile(panel).apply { setStroke(dp(1), theme.stroke) }
         setPadding(dp(16), dp(17), dp(16), dp(17))
         setSingleLine()
         imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
@@ -186,7 +187,7 @@ internal class HomeScreen(
     } else null
     val confirm = button(R.string.confirm)
         .apply { id = R.id.confirm }
-    private fun stopButton() = button(R.string.stop, Color.rgb(76, 46, 61), context.getColor(R.color.pip_night_rose))
+    private fun stopButton() = button(R.string.stop, if(theme.day) 0xfffce5ea.toInt() else Color.rgb(76,46,61), theme.rose)
     val stop = stopButton().apply { id = R.id.stop }
     private val pinnedStop = stopButton().apply {
         id = R.id.pinned_stop
@@ -399,7 +400,7 @@ internal class HomeScreen(
                 false -> no
                 null -> R.string.setup_unknown
             })
-            value.setTextColor(if (enabled == true) mint else Color.WHITE)
+            value.setTextColor(if (enabled == true) mint else theme.text)
         }
         status(R.id.setup_gesture, assigned, R.string.setup_assigned, R.string.setup_unassigned)
         status(R.id.setup_speech, speech, R.string.setup_detected, R.string.setup_missing)

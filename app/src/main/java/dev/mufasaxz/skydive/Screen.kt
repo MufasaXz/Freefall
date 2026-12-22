@@ -34,6 +34,89 @@ class Screen : AccessibilityService() {
     }
 
     private var lastAction = 0L
+    private var pill: android.widget.LinearLayout? = null
+    private var line: android.widget.TextView? = null
+
+    fun progress() {
+        val active =
+            sky.unlocked && sky.ui == null && (sky.active || sky.engine.navigating) && !reviewing
+        if (!active) {
+            pill?.let { runCatching { wm.removeView(it) } }
+            pill = null
+            line = null
+            return
+        }
+        if (pill == null) {
+            val colors = palette()
+            val row =
+                android.widget.LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background =
+                        android.graphics.drawable.GradientDrawable().apply {
+                            setColor(colors.card)
+                            cornerRadius = dp(28).toFloat()
+                            setStroke(dp(1), colors.accent)
+                        }
+                    setPadding(dp(16), 0, dp(2), 0)
+                    elevation = dp(4).toFloat()
+                }
+            val label =
+                android.widget.TextView(this).apply {
+                    setTextColor(colors.fg)
+                    textSize = 14f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+            row.addView(label, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(
+                android.widget.TextView(this).apply {
+                    text = "Stop"
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    setTextColor(colors.accent)
+                    isFocusable = true
+                    filterTouchesWhenObscured = true
+                    setOnClickListener {
+                        sky.engine.cancel()
+                        sky.session?.pause()
+                        if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
+                        clear()
+                        sky.show("Stopped.")
+                    }
+                },
+                dp(68),
+                dp(48),
+            )
+            val params =
+                WindowManager.LayoutParams(
+                        minOf(dp(324), resources.displayMetrics.widthPixels - dp(28)),
+                        -2,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                            WindowManager.LayoutParams.FLAG_SECURE,
+                        PixelFormat.TRANSLUCENT,
+                    )
+                    .apply {
+                        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                        y = dp(8)
+                    }
+            if (runCatching { wm.addView(row, params) }.isFailure) return
+            pill = row
+            line = label
+        }
+        line?.text = sky.status.ifBlank { if (sky.active) "Listening…" else "Working…" }
+    }
+
+    internal fun blocks(bounds: Rect): Boolean {
+        val overlay = pill ?: return false
+        val xy = IntArray(2)
+        overlay.getLocationOnScreen(xy)
+        return Rect.intersects(
+            bounds,
+            Rect(xy[0], xy[1], xy[0] + overlay.width, xy[1] + overlay.height),
+        )
+    }
 
     override fun onServiceConnected() {
         sky.screen = this
@@ -45,6 +128,9 @@ class Screen : AccessibilityService() {
         sky.engine.cancel()
         clear()
         dismiss()
+        pill?.let { runCatching { wm.removeView(it) } }
+        pill = null
+        line = null
         sky.screen = null
         sky.border.sync()
         sky.update()
@@ -64,11 +150,9 @@ class Screen : AccessibilityService() {
             return
         if (
             e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
-                (e.eventType in
-                    listOf(
-                        AccessibilityEvent.TYPE_VIEW_SCROLLED,
-                        AccessibilityEvent.TYPE_VIEW_CLICKED,
-                    ) && SystemClock.elapsedRealtime() - lastAction > 800L)
+                // Results can scroll automatically. Touch still cancels immediately.
+                (e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+                    SystemClock.elapsedRealtime() - lastAction > 800L)
         ) {
             if (sky.session != null) sky.session?.takeOver()
             else {
@@ -161,11 +245,13 @@ class Screen : AccessibilityService() {
         dialog = popup
         popup.setOnDismissListener {
             if (dialog === popup) dialog = null
+            progress()
             if (!accepted) reject()
         }
         popup.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         popup.show()
+        progress()
         popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
         handler.postDelayed({ if (popup.isShowing) popup.dismiss() }, 25000)
     }

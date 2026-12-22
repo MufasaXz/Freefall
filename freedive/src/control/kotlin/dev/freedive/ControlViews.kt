@@ -32,6 +32,7 @@ import androidx.core.text.scale
 import kotlin.math.roundToInt
 
 internal fun Activity.preparePipWindow() {
+    Appearance(this).apply(this)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     if (Build.VERSION.SDK_INT < 35) {
         @Suppress("DEPRECATION")
@@ -41,13 +42,14 @@ internal fun Activity.preparePipWindow() {
 
 internal class ControlViews(val context: Context) {
     private val activity = context is Activity
-    val ink = context.getColor(R.color.pip_night)
-    val mint = context.getColor(R.color.pip_night_accent)
-    val muted = context.getColor(R.color.pip_night_muted)
-    val surface = context.getColor(R.color.pip_night_surface)
-    val rose = context.getColor(R.color.pip_night_rose)
-    val primaryText = context.getColor(R.color.pip_paper)
-    val stroke = context.getColor(R.color.pip_night_stroke)
+    private val theme = Appearance(context)
+    val ink = theme.base
+    val mint = theme.accent
+    val muted = theme.muted
+    val surface = theme.panel
+    val rose = theme.rose
+    val primaryText = theme.text
+    val stroke = theme.stroke
     val font by lazy { context.resources.getFont(R.font.pip_sans) }
     val strong by lazy { Typeface.create(font, 650, false) }
     val config = context.resources.configuration
@@ -114,7 +116,7 @@ internal class ControlViews(val context: Context) {
         stateListAnimator = null
         elevation = 0f
         background = ripple(color, if (activity) 22 else 15)
-        setTextColor(if (color == surface) mint else if (Color.luminance(color) > .45f) ink else primaryText)
+        setTextColor(if (color == surface) mint else if (Color.luminance(color) > .45f) 0xff19162b.toInt() else Color.WHITE)
         filterTouchesWhenObscured = true
         isSaveEnabled = false
     }
@@ -204,7 +206,7 @@ internal class ControlViews(val context: Context) {
     }
 
     fun page(maxWidth: Int = 540, body: LinearLayout.() -> Unit) = ScrollView(context).apply {
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xff172957.toInt(), ink, ink))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(theme.halo, ink, ink))
         isFillViewport = true
         isFocusableInTouchMode = true
         setOnApplyWindowInsetsListener { view, insets ->

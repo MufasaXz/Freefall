@@ -180,7 +180,7 @@ internal class LiveFeed(
     }
 
     private fun picture(token: Int, source: SelectionSource, view: AgentScreen, text: String?) {
-        service.agentImage(source) { image ->
+        service.agentImage(source, view) { image ->
             if (token != generation) return@agentImage
             if (image == null || !valid(token)) {
                 frame = null

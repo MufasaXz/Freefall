@@ -172,9 +172,9 @@ class BluTest {
     @Test
     fun entranceOvershootsAndSettles() {
         assertEquals(0f, Arrival.rise(.25f), .001f)
-        assertTrue(Arrival.rise(.87f) > 1.07f)
-        assertEquals(1f, Arrival.rise(2f), .002f)
-        assertTrue(Arrival.blink(1.16f) < .2f)
+        assertTrue(Arrival.rise(1.93f) > 1.07f)
+        assertEquals(1f, Arrival.rise(2.7f), .002f)
+        assertTrue(Arrival.blink(2.33f) < .2f)
         assertEquals(1f, Arrival.blink(1.5f), .001f)
     }
 }

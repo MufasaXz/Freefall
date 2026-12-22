@@ -109,7 +109,7 @@ internal class ControlPanel(
     private val useAgent = ui.check(R.string.agent_use_model, R.id.agent_enabled).apply { isChecked = model != null }
     private val share = ui.check(R.string.screen_include, R.id.screen_share)
     private val app = ui.label(R.string.screen_title, 14, ui.mint).apply { id = R.id.screen_info }
-    private val status = ui.label(R.string.screen_checking, 15, Color.WHITE).apply {
+    private val status = ui.label(R.string.screen_checking, 15, ui.primaryText).apply {
         setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
         id = R.id.screen_progress
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -117,7 +117,7 @@ internal class ControlPanel(
     private val labels = ui.label(size = 15).apply { id = R.id.screen_readout }
     private val body = object : ScrollView(service) {
         init {
-            background = ui.shape(0xF5262628.toInt(), 20).apply { setStroke(1, 0x42FFFFFF) }
+            background = ui.shape(ui.surface, 20).apply { setStroke(1, ui.stroke) }
             setPadding(ui.dp(6), ui.dp(5), ui.dp(6), ui.dp(5))
         }
 
@@ -610,7 +610,7 @@ internal class ControlPanel(
             service.showHandle()
             return
         }
-        if (!withModel && !fromVoiceFollowUp && service.promptUnlocked() &&
+        if (((!withModel && !fromVoiceFollowUp) || service.getSharedPreferences("setup",0).getBoolean("guide",false)) && service.promptUnlocked() &&
             BluControl.localRequest?.invoke(text, spoken != null) == true) {
             endFeed()
             service.showHandle()

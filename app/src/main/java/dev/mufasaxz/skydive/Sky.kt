@@ -17,8 +17,21 @@ class Sky : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        if (!prefs.contains("setup") && !prefs.contains("theme"))
-            prefs.edit().putString("theme", "Gemini").apply()
+        // Typed tasks can run without the hands-free service. Drop their state on lock too.
+        registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) engine.forgetOnLock()
+                }
+            },
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+        )
+        val theme = if (prefs.getString("theme", null) in setOf("Light", "Day")) "Day" else "Night"
+        prefs
+            .edit()
+            .putString("theme", theme)
+            .apply { if (Commands.isDefaultWake(wake)) putString("wake", "Freefall") }
+            .apply()
         if (Build.VERSION.SDK_INT >= 31) {
             dev.freedive.BluControl.setEnglish(indianEnglish)
             dev.freedive.BluControl.localRequest = { raw, spoken ->
@@ -34,11 +47,16 @@ class Sky : Application() {
                                     dev.freedive.BluControl.modelName == null))
                 val workflow =
                     (screen != null || ui != null) &&
-                        (Capture.parse(text) != null ||
+                        (Commands.fileRequest(text) != null ||
+                            GoogleRoute.parse(text) != null ||
+                            AppSequence.parse(text) != null ||
+                            Capture.parse(text) != null ||
                             Requests.parse(text) is Request.Youtube ||
                             screen != null && Requests.parse(text) is Request.Chat ||
                             Commands.otherRequest(text) != null)
-                if (unlocked && (localArt || Commands.clean(text) == "clear" || workflow)) {
+                if (
+                    unlocked && (guide || localArt || Commands.clean(text) == "clear" || workflow)
+                ) {
                     engine.run(text, voiceFirst = raw.takeIf { spoken })
                     true
                 } else false
@@ -46,6 +64,9 @@ class Sky : Application() {
             dev.freedive.BluControl.microphoneChanged = { session?.bluMicrophone(it) }
         }
     }
+
+    val guide
+        get() = prefs.getBoolean("guide", false)
 
     val reviews
         get() = prefs.getBoolean("review", true)
@@ -62,7 +83,7 @@ class Sky : Application() {
         get() = prefs.getString("name", "Main Phone")!!
 
     val wake
-        get() = prefs.getString("wake", "Skydive")!!
+        get() = prefs.getString("wake", "Freefall")!!
 
     data class Picker(
         val target: String?,
@@ -110,6 +131,7 @@ class Sky : Application() {
 
     fun show(text: String) {
         status = text
+        screen?.progress()
         update()
     }
 
@@ -231,12 +253,12 @@ class Session : Service() {
             Notification.Builder(this, "live")
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle(
-                    if (locked) "Skydive · paused while locked"
-                    else if (bluListening) "Skydive · Blu Control has the mic"
-                    else if (blocked) "Skydive · microphone unavailable"
-                    else if (sky.active && ready) "Skydive · listening now"
-                    else if (ready) "Skydive · listening for ${sky.wake}"
-                    else if (listening) "Skydive · preparing voice" else "Skydive · local session"
+                    if (locked) "Freefall · paused while locked"
+                    else if (bluListening) "Freefall · Blu Control has the mic"
+                    else if (blocked) "Freefall · microphone unavailable"
+                    else if (sky.active && ready) "Freefall · listening now"
+                    else if (ready) "Freefall · listening for ${sky.wake}"
+                    else if (listening) "Freefall · preparing voice" else "Freefall · local session"
                 )
                 .setContentText(if (locked) "Unlock to resume" else sky.connections)
                 .setContentIntent(open)
@@ -398,7 +420,10 @@ class Session : Service() {
     private val followUpMs
         get() = if (sky.prefs.getBoolean("followUp", true)) 45000L else 12000L
 
+    private val speechFocus by lazy { dev.freedive.SpeechFocus(this) { pause() } }
+
     private fun arm() {
+        speechFocus.acquire()
         awakeUntil = SystemClock.elapsedRealtime() + followUpMs
         sky.active = true
         preview = false
@@ -420,6 +445,7 @@ class Session : Service() {
                         if (awakeUntil > 0L) awakeUntil = now + followUpMs
                     } else if (now >= awakeUntil) break
                 }
+                speechFocus.close()
                 sky.active = false
                 preview = false
                 sky.border.sync()
@@ -445,6 +471,7 @@ class Session : Service() {
     }
 
     fun pause() {
+        speechFocus.close()
         inputVersion++
         decodeJob?.cancel()
         awakeUntil = 0
@@ -526,7 +553,7 @@ class Session : Service() {
             if (sky.ui == null && !sky.border.visible)
                 android.widget.Toast.makeText(
                         this,
-                        "Skydive is listening",
+                        "Freefall is listening",
                         android.widget.Toast.LENGTH_SHORT,
                     )
                     .show()
@@ -557,7 +584,12 @@ class Session : Service() {
                         !Commands.verifiedBluGreeting(phrase, second, sky.wake, key) &&
                         !(Commands.isDefaultWake(sky.wake) &&
                             Commands.clean(second.orEmpty()).trimEnd('.', ',', '!', '?') in
-                                setOf("hey skydive", "hey sky dive"))
+                                setOf(
+                                    "hey freefall",
+                                    "hey free fall",
+                                    "hey skydive",
+                                    "hey sky dive",
+                                ))
                 ) {
                     pause()
                     sky.show("")

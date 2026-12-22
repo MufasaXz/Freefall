@@ -1,5 +1,5 @@
 <resources>
-    <string name="widget_name">Skydive shortcuts</string>
+    <string name="widget_name">Freefall shortcuts</string>
     <string name="widget_description">Enter a command, set a timer, find a place or browse commands.</string>
     <string name="widget_compose">Type</string>
     <string name="widget_catalog">Browse</string>
