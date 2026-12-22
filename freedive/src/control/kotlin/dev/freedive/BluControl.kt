@@ -38,6 +38,8 @@ object BluControl {
     fun options(context: Context) = Intent(context, PipSettings::class.java)
     val modelName get() = ModelSession.current?.config?.model
     val connected get() = ControlService.connected != null
+    val busy get() = ControlService.connected?.busy == true || LiveCallService.active
+    fun cancellation(): (() -> Unit)? = ControlService.connected?.cancellation()
     val floating get() = ControlService.connected?.showing == true
     val overlayService: android.accessibilityservice.AccessibilityService?
         get() = ControlService.connected?.takeIf { it.promptUnlocked() }

@@ -736,8 +736,35 @@ class Main : ComponentActivity() {
         }
     }
 
+    private var phoneReview: Pair<Mesh.Link, AlertDialog>? = null
+
+    internal fun dismissPhone(link: Mesh.Link) {
+        phoneReview?.takeIf { it.first === link }?.second?.dismiss()
+    }
+
+    internal fun confirmPhone(
+        link: Mesh.Link,
+        title: String,
+        body: String,
+        reject: () -> Unit,
+        accept: () -> Unit,
+    ) {
+        val popup = reviewDialog(title, body, reject, accept) ?: return reject()
+        phoneReview = link to popup
+        popup.setOnDismissListener { if (phoneReview?.second === popup) phoneReview = null }
+    }
+
     fun confirm(title: String, body: String, reject: () -> Unit = {}, accept: () -> Unit) {
-        if (isFinishing || isDestroyed || !sky.unlocked) return
+        reviewDialog(title, body, reject, accept)
+    }
+
+    private fun reviewDialog(
+        title: String,
+        body: String,
+        reject: () -> Unit,
+        accept: () -> Unit,
+    ): AlertDialog? {
+        if (isFinishing || isDestroyed || !sky.unlocked) return null
         val popup =
             AlertDialog.Builder(this)
                 .setTitle(title)
@@ -749,6 +776,7 @@ class Main : ComponentActivity() {
         popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         popup.show()
         popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+        return popup
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -3248,8 +3276,72 @@ class Main : ComponentActivity() {
         title("Phones")
         text("This phone  ·  ${sky.name}", 16, accent, 5, true)
         for ((name, link) in peers) {
-            choice(R.drawable.phones, name, "${link.transport}  ·  Tap to disconnect") {
-                mesh?.disconnect(name)
+            val current = mesh ?: continue
+            val quick = current.quickAllowed(link)
+            val policy = if (quick) "Quick commands on" else "Review each request"
+            choice(R.drawable.phones, name, "${link.transport}  ·  $policy") {
+                val version = current.grantVersion
+                val actions =
+                    arrayOf(
+                        "Ask Blu on $name",
+                        if (sky.reviews) "Review routine actions is on"
+                        else if (quick) "Turn off quick commands" else "Allow quick commands",
+                        "Disconnect",
+                    )
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setItems(actions) { _, index ->
+                        if (
+                            !sky.unlocked ||
+                                current.grantVersion != version ||
+                                current.peers[name] !== link
+                        )
+                            return@setItems
+                        when (index) {
+                            0 -> {
+                                showPage("home")
+                                editor?.apply {
+                                    setText("On $name, ")
+                                    setSelection(text.length)
+                                    requestFocus()
+                                    post {
+                                        getSystemService(InputMethodManager::class.java)
+                                            .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                                    }
+                                }
+                            }
+                            1 -> {
+                                if (sky.reviews) {
+                                    AlertDialog.Builder(this)
+                                        .setTitle("Review routine actions")
+                                        .setMessage(
+                                            "To allow quick commands, turn off Review routine actions in Settings → Phone tools."
+                                        )
+                                        .setPositiveButton("OK", null)
+                                        .show()
+                                } else if (quick) {
+                                    current.allowQuick(link, false)
+                                    devicesChanged()
+                                } else
+                                    confirm(
+                                        "Allow quick commands from $name?",
+                                        "$name can open apps and Chrome tabs, minimize or resume Chrome and play music until you lock this phone or disconnect. Other tasks need approval.",
+                                        accept = {
+                                            if (
+                                                sky.session?.mesh === current &&
+                                                    current.grantVersion == version &&
+                                                    current.peers[name] === link
+                                            )
+                                                current.allowQuick(link, true)
+                                            devicesChanged()
+                                        },
+                                    )
+                            }
+                            2 -> current.disconnect(name)
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
         }
         if (peers.isNotEmpty() && mesh?.canHost != true) {

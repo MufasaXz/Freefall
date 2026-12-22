@@ -402,6 +402,14 @@ class Mesh(private val session: Session, private val sky: Sky) {
 
     private fun remove(id: String) {
         val name = peers.entries.firstOrNull { it.value.id == id }?.key ?: return
+        peers[name]?.let {
+            sky.engine.dropPhone(it)
+            sky.ui?.dismissPhone(it)
+            quick.remove(it)
+            outstanding.remove(it)
+            received.remove(it)
+            if (reviewing?.first === it) reviewing = null
+        }
         partial.remove(name)
         peers.remove(name)?.let { runCatching { it.stop() } }
         if (peers.isEmpty() && mode == Mode.IDLE) {
@@ -612,8 +620,108 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
     }
 
+    // Grants and request identifiers belong to one live link. No address or phone name grants
+    // access.
+    private val quick = mutableSetOf<Link>()
+    private val outstanding = mutableMapOf<Link, String>()
+    private val received = mutableMapOf<Link, ArrayDeque<String>>()
+    private var reviewing: Pair<Link, String>? = null
+
+    internal var grantVersion = 0
+        private set
+
+    internal fun quickAllowed(link: Link) =
+        !sky.reviews && sky.unlocked && link in quick && link in peers.values
+
+    internal fun allowQuick(link: Link, allow: Boolean) {
+        if (allow && !sky.reviews && sky.unlocked && link in peers.values) quick.add(link)
+        else quick.remove(link)
+    }
+
+    internal fun clearApprovals() {
+        grantVersion++
+        peers.values.forEach { sky.ui?.dismissPhone(it) }
+        quick.clear()
+        outstanding.clear()
+        reviewing = null
+    }
+
     fun sendCommand(peer: String, text: String) {
-        if (Commands.remoteAllowed(text)) send(peer, packet("action", text))
+        if (!sky.unlocked || !Commands.remoteAllowed(text)) return
+        val link = peers[peer] ?: return sky.show("Device disconnected.")
+        val id = token()
+        val payload = JSONObject().put("type", "action").put("id", id).put("value", text)
+        outstanding[link] = id
+        sky.show("Sending to $peer…")
+        if (runCatching { link.send(payload.toString()) }.isFailure) {
+            outstanding.remove(link)
+            return sky.show("Link busy. Try again.")
+        }
+        scope.launch {
+            delay(35000)
+            if (outstanding[link] == id) {
+                outstanding.remove(link)
+                if (
+                    sky.unlocked &&
+                        sky.status in setOf("Sending to $peer…", "Waiting for $peer to approve.")
+                )
+                    sky.show("No reply from $peer. Check that it’s unlocked and up to date.")
+            }
+        }
+    }
+
+    private fun incoming(peer: String, id: String, text: String) {
+        val link = peers[peer] ?: return
+        if (id.isNotEmpty()) {
+            if (id.length != 36 || UUID.fromString(id).toString() != id) return
+            val recent = received.getOrPut(link) { ArrayDeque() }
+            if (id in recent) return
+            if (recent.size >= 64) recent.removeFirst()
+            recent.addLast(id)
+        }
+        fun acknowledge(state: String) {
+            if (id.isBlank() || peers[peer] !== link || !sky.unlocked) return
+            val message = JSONObject().put("type", "receipt").put("id", id).put("value", state)
+            runCatching { link.send(message.toString()) }
+        }
+        if (reviewing != null && Commands.clean(text) !in Commands.stop) return acknowledge("busy")
+        val ticket = link to id
+        sky.engine.remote(peer, text) { state ->
+            if (state == "review") {
+                reviewing = ticket
+                scope.launch {
+                    delay(30000)
+                    if (reviewing === ticket) {
+                        reviewing = null
+                        sky.ui?.dismissPhone(link)
+                        acknowledge("expired")
+                    }
+                }
+            } else if (reviewing === ticket) reviewing = null
+            acknowledge(state)
+        }
+    }
+
+    private fun receipt(peer: String, id: String, state: String) {
+        val link = peers[peer] ?: return
+        if (outstanding[link] != id) return
+        val note =
+            when (state) {
+                "started" -> "$peer started the request."
+                "missing" -> "Chrome isn’t installed on $peer."
+                "access" -> "Enable screen assistance on $peer."
+                "review" -> "Waiting for $peer to approve."
+                "declined" -> "$peer declined the request."
+                "busy" -> "$peer is busy or in Guide mode."
+                "unavailable" -> "Open Freefall on $peer to review this request."
+                "blocked" -> "Use $peer directly for that request."
+                "stopped" -> "Stopped on $peer."
+                "expired" -> "The request to $peer expired."
+                else -> return
+            }
+        if (state != "review") outstanding.remove(link)
+        if (sky.status in setOf("Sending to $peer…", "Waiting for $peer to approve."))
+            sky.show(note)
     }
 
     fun sendText(peer: String, text: String) = send(peer, packet("text", text.take(3500)))
@@ -691,8 +799,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
         return sky.screen?.confirm(title, body, accept)
     }
 
-    private fun receive(peer: String, msg: String) {
-        if (!sky.unlocked || !scope.isActive || msg.length > 30000) return
+    internal fun receive(peer: String, msg: String) {
+        if (peers[peer] == null || !sky.unlocked || !scope.isActive || msg.length > 30000) return
         runCatching {
             val obj = JSONObject(msg)
             val data = obj.optString("value")
@@ -737,7 +845,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     pendingText = null
                     request.received(data)
                 }
-                "action" -> sky.engine.remote(peer, data.take(1500))
+                "action" -> incoming(peer, obj.optString("id"), data)
+                "receipt" -> receipt(peer, obj.optString("id"), data)
                 "text" ->
                     if (shareable(data))
                         review("Copy from $peer?", data.take(500)) {
@@ -808,6 +917,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
     }
 
     fun close() {
+        clearApprovals()
+        received.clear()
         cancelPairing(notify = false)
         peers.values.toList().forEach { runCatching { it.stop() } }
         peers.clear()

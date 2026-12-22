@@ -18,6 +18,15 @@ class Engine(private val sky: Sky) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var generation = 0
+    private var remoteOwner: Mesh.Link? = null
+    private var stopRemoteModel: (() -> Unit)? = null
+
+    internal fun dropPhone(link: Mesh.Link) {
+        if (remoteOwner !== link) return
+        cancel()
+        screen?.clear()
+    }
+
     val working
         get() = navigating || job?.isActive == true || sky.ui?.takingPhoto == true
 
@@ -72,6 +81,10 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        remoteOwner = null
+        val stop = stopRemoteModel
+        stopRemoteModel = null
+        stop?.invoke()
         spokenChat?.stop()
         spokenChat = null
         cancelInk()
@@ -116,18 +129,127 @@ class Engine(private val sky: Sky) {
         guard("Did you ask for a photo?", proposal) { run(proposal) }
     }
 
-    fun remote(peer: String, text: String) {
-        if (!sky.unlocked || !Commands.remoteAllowed(text)) return
-        if (Commands.clean(text) in Commands.stop) {
-            sky.session?.pause()
-            return
+    /** Called only for a current authenticated link. A received request never routes back out. */
+    internal fun remote(peer: String, text: String, reply: (String) -> Unit = {}) {
+        val session = sky.session ?: return reply("unavailable")
+        val link = session.mesh.peers[peer] ?: return reply("unavailable")
+        if (!sky.unlocked || !Commands.remoteAllowed(text)) return reply("blocked")
+        val command = Commands.request(text)
+        if (Commands.clean(command) in Commands.stop) {
+            if (remoteOwner !== link) return reply("unavailable")
+            dropPhone(link)
+            return reply("stopped")
         }
-        val link = sky.session?.mesh?.peers?.get(peer) ?: return
-        val session = sky.session
-        guard("Request from $peer", text) {
-            if (session === sky.session && session?.mesh?.peers?.get(peer) === link)
-                run(text, source = peer)
+        if (PhoneTask.resolve(command, session.mesh.peers.keys, emptyList()) != null)
+            return reply("blocked")
+        if (
+            sky.guide ||
+                screen?.reviewing == true ||
+                working ||
+                sky.picker != null ||
+                sky.ui?.replying == true ||
+                sketching ||
+                (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.busy)
+        )
+            return reply("busy")
+        if (
+            sky.ui == null &&
+                screen == null &&
+                DeviceControls.parse(command) !is DeviceControls.Playback
+        )
+            return reply("unavailable")
+        val browse = BrowserTask.parse(command)
+        if (browse != null) {
+            if (sky.packageManager.getLaunchIntentForPackage(BrowserTask.CHROME) == null)
+                return reply("missing")
+            if (browse.mode == BrowserTask.Mode.HIDE && screen == null) return reply("access")
         }
+        val step = generation
+        val start = android.os.SystemClock.elapsedRealtime()
+        fun valid() =
+            step == generation &&
+                session === sky.session &&
+                session.mesh.peers[peer] === link &&
+                sky.unlocked &&
+                !sky.guide &&
+                android.os.SystemClock.elapsedRealtime() - start < 30000L
+        fun startRequest(action: () -> Unit) {
+            if (!valid()) return reply("expired")
+            reply("started")
+            action()
+            // Dispatch may release audio focus or reset the previous task synchronously.
+            remoteOwner = link
+        }
+        fun accept() = startRequest { run(command, source = peer) }
+        // A temporary grant covers a small set of reversible Android shortcuts only.
+        if (session.mesh.quickAllowed(link) && !sky.reviews) {
+            val excluded = dev.freedive.PrivateApps.get(sky)
+            if (browse != null && BrowserTask.CHROME !in excluded)
+                return startRequest {
+                    cancel()
+                    browser(browse)
+                }
+            if (DeviceControls.parse(command) is DeviceControls.Playback) return accept()
+            MusicRequest.parse(command)?.let { song ->
+                if (
+                    song.player.pkg !in excluded &&
+                        !Dictation.requiresReview(song.query, false, null)
+                )
+                    return startRequest {
+                        cancel()
+                        music(song)
+                    }
+            }
+            if (command.startsWith("open ", true)) {
+                val name = command.drop(5)
+                val target = appIntent(name, false)
+                val pkg = target?.component?.packageName
+                if (
+                    pkg != null &&
+                        pkg != sky.packageName &&
+                        !Commands.protectedPackage(pkg) &&
+                        pkg !in excluded
+                )
+                    return startRequest {
+                        cancel()
+                        launch(target, "Opening $name for $peer.")
+                    }
+            }
+        }
+        val title = "Request from $peer"
+        val ui = sky.ui
+        val service = screen
+        if (ui == null && service == null) return reply("unavailable")
+        reply("review")
+        val reject = { reply("declined") }
+        if (ui != null) ui.confirmPhone(link, title, command, reject, ::accept)
+        else service?.confirm(title, command, ::accept, reject)
+    }
+
+    private fun sendToPhone(request: PhoneTask, mesh: Mesh?) {
+        val peer =
+            request.peer
+                ?: return status(
+                    if (mesh?.peers.isNullOrEmpty()) "Pair another phone first."
+                    else "Say the name shown in Phones."
+                )
+        val link =
+            mesh?.peers?.get(peer) ?: return status("$peer is offline. Pair it again in Phones.")
+        val command = Commands.returnPhoto(Commands.request(request.command), sky.name)
+        if (
+            !Commands.remoteAllowed(command) ||
+                PhoneTask.resolve(command, mesh.peers.keys, emptyList()) != null
+        )
+            return status("Use that phone directly for this request.")
+        task = TaskState.plan(command, peer)
+        fun send() {
+            if (sky.session?.mesh === mesh && mesh.peers[peer] === link && sky.unlocked)
+                mesh.sendCommand(peer, command)
+            else status("The connection changed. Try again.")
+        }
+        if (sky.reviews || !shareable(command) && DeviceControls.parse(command) == null)
+            guard("Send to $peer?", command, ::send)
+        else send()
     }
 
     fun run(input: String, source: String? = null, voiceFirst: String? = null) {
@@ -144,9 +266,28 @@ class Engine(private val sky: Sky) {
     private fun dispatch(input: String, source: String?, voiceFirst: String?, original: String) {
         val fromPeer = source != null
         val text = Commands.request(input)
-        val numbering = if (!fromPeer) NumberCommand.parse(text) else null
+        val mesh = sky.session?.mesh
+        if (!fromPeer) {
+            val peers = mesh?.peers?.keys.orEmpty()
+            val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
+            val remote = PhoneTask.resolve(text, peers, known)
+            if (remote != null) {
+                if (sky.guide) return status("Switch to Drive to request actions on another phone.")
+                cancel()
+                screen?.clear()
+                return sendToPhone(remote, mesh)
+            }
+            if (
+                !sky.guide &&
+                    (BrowserTask.parse(text) != null ||
+                        MailSearch.parse(text) != null ||
+                        BackgroundMusic.destination(text) != null)
+            )
+                sky.recent.rememberAction(text)
+        }
+        val numbering = NumberCommand.parse(text)
         if (numbering == null && screen?.numbers != null) screen?.clear()
-        if (!fromPeer && !sky.guide) {
+        if (!sky.guide) {
             if (
                 sky.ui?.takingPhoto == true &&
                     Capture.parse(text) == Capture() &&
@@ -158,10 +299,10 @@ class Engine(private val sky: Sky) {
                 return status("Open the picture first, or say “Open camera and zoom to ${zoom}x”.")
             }
         }
-        val prices = if (fromPeer) null else screen?.visiblePrices()
+        val prices = screen?.visiblePrices()
         cancel()
+        if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
-        val mesh = sky.session?.mesh
         if (numbering != null) return numbered(numbering)
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()
@@ -190,7 +331,7 @@ class Engine(private val sky: Sky) {
                 else "Drive mode. I’ll follow your requests."
             )
         }
-        if (!fromPeer && !sky.guide) {
+        if (!sky.guide) {
             BackgroundMusic.destination(text)?.let { name ->
                 val intent = appIntent(name, false) ?: return status("I couldn’t identify $name.")
                 sky.session?.pause()
@@ -201,23 +342,19 @@ class Engine(private val sky: Sky) {
                 return browser(it)
             }
         }
-        if (!fromPeer && !sky.guide)
+        if (!sky.guide)
             MailSearch.parse(input)?.let {
                 return mailSearch(it)
             }
-        if (!fromPeer && !sky.guide && sky.ui?.canChat == true && Study.requested(text)) {
+        if (!sky.guide && sky.ui?.canChat == true && Study.requested(text)) {
             sky.ui?.study(text)
             return
         }
-        if (!fromPeer && sky.ui?.canChat == true && ChatIntent.first(input, text))
+        if (!sky.guide)
+            FollowUp.parse(text)?.let { if (!fromPeer || it.app != null) return handoff(it) }
+        if (sky.ui?.canChat == true && ChatIntent.first(input, text))
             return converse(original, voiceFirst != null)
-        if (!fromPeer && !sky.guide) {
-            FollowUp.parse(text)?.let {
-                return handoff(it)
-            }
-            if (Commands.route(text, mesh?.peers?.keys.orEmpty()).first == null)
-                sky.recent.rememberAction(text)
-        }
+        if (!sky.guide && !fromPeer) sky.recent.rememberAction(text)
         if (sky.guide && s !in setOf("clear", "help")) {
             if (
                 s.startsWith("tap ") ||
@@ -238,9 +375,9 @@ class Engine(private val sky: Sky) {
                 "FreefallVoice",
                 "transcript=received length=${text.length} indian=${sky.indianEnglish}",
             )
-        if (!fromPeer) {
+        if (!sky.guide) {
             if (voiceFirst != null) sky.ui?.heard(text)
-            if (sky.ui?.handleAttachment(text) == true) return
+            if (!fromPeer && sky.ui?.handleAttachment(text) == true) return
             (MusicRequest.parse(input) ?: MusicRequest.parse(text))?.let {
                 return music(it)
             }
@@ -409,14 +546,13 @@ class Engine(private val sky: Sky) {
                             !Regex("(?i) (and|then) ").containsMatchIn(request) ||
                         Commands.otherRequest(request) != null
                 ) {
-                    return run(request, voiceFirst = voiceFirst)
+                    return run(request, source, voiceFirst)
                 }
                 return offerModel(request)
             }
         }
-        if (!fromPeer && s.startsWith("ask online "))
-            return online(text.substringAfter(" ").substringAfter(" "))
-        if (!fromPeer && s.startsWith("ask google ")) {
+        if (s.startsWith("ask online ")) return online(text.substringAfter(" ").substringAfter(" "))
+        if (s.startsWith("ask google ")) {
             val question = text.substringAfter(" ").substringAfter(" ")
             val url =
                 android.net.Uri.parse("https://www.google.com/search")
@@ -445,10 +581,10 @@ class Engine(private val sky: Sky) {
                 java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL)
                     .format(java.util.Date())
             )
-        if (!fromPeer && Requests.parse(text) == Request.QuickFile)
-            return execute(Request.QuickFile)
-        if (!fromPeer)
-            Commands.fileRequest(text)?.let { file ->
+        if (Requests.parse(text) == Request.QuickFile) return execute(Request.QuickFile)
+        Commands.fileRequest(text)
+            ?.takeIf { !fromPeer || it.destination == null }
+            ?.let { file ->
                 val peer =
                     file.destination?.let { requested ->
                         mesh?.peers?.keys?.firstOrNull { it.equals(requested, true) }
@@ -526,34 +662,8 @@ class Engine(private val sky: Sky) {
                 guard("Send text to $to?", value) { mesh.sendText(to, value) }
                 return
             }
-            val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
-            val connected = mesh?.peers?.keys.orEmpty()
-            val alias = Commands.otherRequest(text)
-            if (alias != null && connected.size != 1)
-                return status(
-                    if (connected.isEmpty()) "Pair another phone first."
-                    else "Which phone? Use its paired name."
-                )
-            val (target, command) =
-                Commands.route(text, if (alias == null) connected + known else connected)
-            if (target != null) {
-                if (mesh?.peers?.get(target) == null)
-                    return status("$target is offline. Pair it again in Local devices.")
-                if (!Commands.remoteAllowed(Commands.returnPhoto(command, sky.name)))
-                    return status(
-                        "Try taking a photo, opening an app or changing a device setting."
-                    )
-                val link = mesh.peers[target]
-                val routed = Commands.returnPhoto(command, sky.name)
-                task = TaskState.plan(routed, target)
-                guard("Send to $target?", routed) {
-                    if (mesh.peers[target] === link) mesh.sendCommand(target, routed)
-                    else status("The connection changed. Try again.")
-                }
-                return
-            }
         }
-        if (!fromPeer)
+        if (!sky.guide)
             PhotoCommand.open(text)?.let { zoom ->
                 sky.pendingView = zoom
                 sky.ui?.checkPicker() ?: sky.bringUp()
@@ -582,14 +692,14 @@ class Engine(private val sky: Sky) {
                     capture.hint,
                     capture.selfie,
                     capture.zoom,
-                    capture.openAfter && !fromPeer,
+                    capture.openAfter,
                     capture.viewZoom,
                     capture.previewOnly,
                 )
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
-        if (!fromPeer) {
+        if (!sky.guide) {
             Touch.parse(s)?.let {
                 return gesture(it)
             }
@@ -645,7 +755,7 @@ class Engine(private val sky: Sky) {
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
         }
-        if (!fromPeer) {
+        if (!sky.guide) {
             GoogleRoute.parse(text)?.let {
                 return google(it)
             }
@@ -658,7 +768,8 @@ class Engine(private val sky: Sky) {
                     namedRequest,
                     voiceFirst,
                     direct =
-                        Regex("""(?i)\bsend\b""").containsMatchIn(original) &&
+                        !fromPeer &&
+                            Regex("""(?i)\bsend\b""").containsMatchIn(original) &&
                             !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""")
                                 .containsMatchIn(original),
                 )
@@ -991,7 +1102,7 @@ class Engine(private val sky: Sky) {
             status(if (ok) "Done" else "No matching control.")
             return
         }
-        if (!fromPeer && !ChatIntent.task(text)) return converse(original, voiceFirst != null)
+        if (!ChatIntent.task(text)) return converse(original, voiceFirst != null)
         if (Commands.sensitive(s))
             return status("Please review that action in the app and complete it yourself.")
         ask(text, allowModel = !fromPeer)
@@ -1649,15 +1760,7 @@ class Engine(private val sky: Sky) {
             val command =
                 sky.recent.action()
                     ?: return status("I don’t have a recent phone action I can repeat.")
-            return guard("Repeat on $peer?", command) {
-                if (
-                    peer != null &&
-                        link != null &&
-                        mesh?.peers?.get(peer) === link &&
-                        sky.recent.action() == command
-                )
-                    mesh.sendCommand(peer, command)
-            }
+            return sendToPhone(PhoneTask(peer, command), mesh)
         }
         if (!prepared && request.kind in setOf(FollowUp.Kind.IMAGE, FollowUp.Kind.LAST))
             sky.ui?.keepSketch()
@@ -2052,10 +2155,13 @@ class Engine(private val sky: Sky) {
                     sketch == null && access != BluControl.connected
             )
                 return status("Model or access changed. Try again.")
+            val owner = remoteOwner
             sky.session?.pause()
+            remoteOwner = owner
             if (!access) {
                 sky.ui?.askModel(question, sketch) ?: status("Open Freefall to ask your model.")
             } else if (BluControl.submit(question)) {
+                if (owner != null) stopRemoteModel = BluControl.cancellation()
                 sky.show("Blu is working on it.")
                 sky.ui?.moveTaskToBack(true)
             } else status("Finish the current task, then try again.")

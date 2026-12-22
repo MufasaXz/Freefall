@@ -863,17 +863,7 @@ object Commands {
                 "menu",
             )
 
-    fun remoteAllowed(text: String): Boolean {
-        val s = clean(text)
-        if (
-            DeviceControls.parse(s) != null ||
-                Capture.parse(s) != null ||
-                Requests.parse(s) is Request.Photo
-        )
-            return true
-        return s in setOf("camera", "open camera", "stop", "pause", "take over") ||
-            listOf("open ", "guide ", "highlight ", "search for ", "type ").any { s.startsWith(it) }
-    }
+    fun remoteAllowed(text: String) = PhoneTask.allowed(text)
 
     fun device(s: String) = s.trim().replace(Regex("[^A-Za-z0-9 _-]"), "").take(24).trim()
 

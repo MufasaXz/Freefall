@@ -148,6 +148,12 @@ class ControlService : AccessibilityService() {
         }
     }
 
+    // A paired task may be cancelled without disturbing a later task or live call.
+    internal fun cancellation(): (() -> Unit)? {
+        val active = agent ?: return null
+        return { if (agent === active) collapse() }
+    }
+
     internal fun startGoal(text: String): Boolean {
         if (!showHandle()) return false
         val model = ModelSession.current

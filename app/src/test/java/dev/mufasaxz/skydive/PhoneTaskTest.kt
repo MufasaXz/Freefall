@@ -1,0 +1,381 @@
+package dev.mufasaxz.skydive
+
+import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Looper
+import android.provider.Browser
+import java.time.Duration
+import java.util.UUID
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PhoneTaskTest {
+    private val clock
+        get() = shadowOf(Looper.getMainLooper())
+
+    private fun connected(test: (Sky, Mesh, Mesh.Link, MutableList<JSONObject>) -> Unit) {
+        val session = Robolectric.buildService(Session::class.java).create()
+        val sky = session.get().sky
+        sky.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .apply()
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val mesh = session.get().mesh
+        val packets = mutableListOf<JSONObject>()
+        val link = Mesh.Link("test", "Wi-Fi", { packets.add(JSONObject(it)) }, {})
+        mesh.peers["Phone 2"] = link
+        try {
+            test(sky, mesh, link, packets)
+        } finally {
+            host.pause().stop().destroy()
+            session.destroy()
+        }
+    }
+
+    private fun installChrome(sky: Sky) {
+        val pm = shadowOf(sky.packageManager)
+        val component = ComponentName(BrowserTask.CHROME, "AndroidChrome")
+        pm.addActivityIfNotPresent(component).exported = true
+        pm.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+        )
+        pm.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addDataScheme("https")
+            },
+        )
+    }
+
+    private fun request(command: String) =
+        JSONObject()
+            .put("type", "action")
+            .put("id", UUID.randomUUID().toString())
+            .put("value", command)
+            .toString()
+
+    @Test
+    fun routesTheEntireInstructionBeforeAnyLocalHandler() = connected { sky, _, _, packets ->
+        installChrome(sky)
+        val cases =
+            listOf(
+                "Open YouTube in one tab and GitHub in another on my other phone" to
+                    "Open YouTube in one tab and GitHub in another",
+                "On Phone two, open Chrome" to "open Chrome",
+                "Open Chrome on my other phone then open YouTube and GitHub in separate tabs" to
+                    "Open Chrome then open YouTube and GitHub in separate tabs",
+                "Play Kesariya on Spotify on my connected phone" to "Play Kesariya on Spotify",
+                "Find email from Ravi in Gmail on Phone 2" to "Find email from Ravi in Gmail",
+                "On my other phone, open Telegram then open Repo channel and type hey and send it" to
+                    "open Telegram then open Repo channel and type hey and send it",
+                "Show numbers on my second phone" to "Show numbers",
+                "Tap number three on Phone 2" to "tap number three",
+                "On Phone 2, draw a cat on my screen" to "draw a cat on my screen",
+                "On Phone 2 set an alarm for 7 am" to "set an alarm for 7 am",
+                "On Phone 2 open Photos then tap Albums then switch to Camera" to
+                    "open Photos then tap Albums then switch to Camera",
+                "Dusre phone pe camera kholo" to "open camera",
+                "Open Apple Music on my other phone" to "Open Apple Music",
+                "Close Chrome on my other phone" to "Close Chrome",
+                "Restore all tabs on Phone 2" to "Restore all tabs",
+            )
+        for ((phrase, body) in cases) {
+            packets.clear()
+            sky.ui!!.submitVoice("Hey Blu, $phrase")
+            assertEquals("$phrase · ${sky.status}", 1, packets.size)
+            assertEquals("action", packets.single().getString("type"))
+            assertEquals(phrase, body.lowercase(), packets.single().getString("value").lowercase())
+            assertNull(phrase, shadowOf(sky).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun receiverRunsReviewedBrowserTaskAndIgnoresDuplicatePacket() =
+        connected { sky, mesh, _, sent ->
+            installChrome(sky)
+            val packet = request("Open YouTube in one tab and GitHub in another")
+            mesh.receive("Phone 2", packet)
+            assertEquals("review", sent.single().getString("value"))
+            assertNull(shadowOf(sky).nextStartedActivity)
+            ShadowAlertDialog.getLatestAlertDialog()
+                .getButton(AlertDialog.BUTTON_POSITIVE)
+                .performClick()
+            clock.idle()
+            assertEquals("started", sent.last().getString("value"))
+            for (site in listOf("www.youtube.com", "github.com")) {
+                val intent = requireNotNull(shadowOf(sky).nextStartedActivity)
+                assertEquals(site, intent.data?.host)
+                assertEquals(BrowserTask.CHROME, intent.getPackage())
+                assertTrue(intent.getBooleanExtra(Browser.EXTRA_CREATE_NEW_TAB, false))
+                clock.idleFor(Duration.ofMillis(400))
+            }
+            mesh.receive("Phone 2", packet)
+            assertEquals(2, sent.size)
+            assertNull(shadowOf(sky).nextStartedActivity)
+        }
+
+    @Test
+    fun quickPermissionIsBoundToLinkAndClearedOnLock() = connected { sky, mesh, link, sent ->
+        installChrome(sky)
+        mesh.allowQuick(link, true)
+        mesh.receive("Phone 2", request("Open Chrome"))
+        assertEquals("started", sent.last().getString("value"))
+        assertEquals(Intent.ACTION_MAIN, shadowOf(sky).nextStartedActivity.action)
+        mesh.receive(
+            "Phone 2",
+            request("open Telegram then open Repo channel and type hello and send it"),
+        )
+        assertEquals("review", sent.last().getString("value"))
+        ShadowAlertDialog.getLatestAlertDialog()
+            .getButton(AlertDialog.BUTTON_NEGATIVE)
+            .performClick()
+        clock.idle()
+        assertEquals("declined", sent.last().getString("value"))
+        sky.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        clock.idle()
+        assertFalse(mesh.quickAllowed(link))
+        mesh.allowQuick(link, true)
+        mesh.disconnect("Phone 2")
+        assertFalse(mesh.quickAllowed(link))
+        mesh.peers["Phone 2"] = Mesh.Link("new", "Nearby", {}, {})
+        assertFalse(mesh.quickAllowed(mesh.peers.getValue("Phone 2")))
+    }
+
+    @Test
+    fun previousConnectionCannotApproveAfterReconnect() = connected { sky, mesh, _, _ ->
+        installChrome(sky)
+        mesh.receive("Phone 2", request("open Chrome"))
+        val old = ShadowAlertDialog.getLatestAlertDialog()
+        mesh.disconnect("Phone 2")
+        mesh.peers["Phone 2"] = Mesh.Link("new", "Nearby", {}, {})
+        old.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        clock.idle()
+        assertNull(shadowOf(sky).nextStartedActivity)
+    }
+
+    @Test
+    fun receiptsAreMatchedAndNeverDisplayOtherPhoneContent() = connected { sky, mesh, _, packets ->
+        mesh.sendCommand("Phone 2", "Open Chrome")
+        val packet = packets.single()
+        val id = packet.getString("id")
+        fun receipt(value: String, key: String = id) =
+            mesh.receive(
+                "Phone 2",
+                JSONObject().put("type", "receipt").put("value", value).put("id", key).toString(),
+            )
+        receipt("started", "stale")
+        receipt("my private inbox")
+        assertEquals("Sending to Phone 2…", sky.status)
+        receipt("review")
+        assertEquals("Waiting for Phone 2 to approve.", sky.status)
+        receipt("started")
+        assertEquals("Phone 2 started the request.", sky.status)
+        receipt("declined")
+        assertEquals("Phone 2 started the request.", sky.status)
+    }
+
+    @Test
+    fun repeatChromeOnOtherPhoneUsesOriginalTabs() = connected { sky, _, _, sent ->
+        installChrome(sky)
+        sky.engine.run("open GitHub in Chrome")
+        assertEquals("github.com", shadowOf(sky).nextStartedActivity.data?.host)
+        sky.engine.run("do the same on my other phone")
+        assertEquals(sky.status, 1, sent.size)
+        assertEquals(sky.status, "open GitHub in Chrome", sent.single().getString("value"))
+    }
+
+    @Test
+    fun ambiguousOfflineAndPrivateCommandsNeverRunLocally() = connected { sky, mesh, _, packets ->
+        installChrome(sky)
+        mesh.peers["Tablet"] = Mesh.Link("tablet", "Nearby", { fail("Wrong phone") }, {})
+        sky.engine.run("open Chrome on my other phone")
+        assertTrue(sky.status, sky.status.contains("name"))
+        sky.prefs.edit().putStringSet("known", setOf("Spare")).apply()
+        sky.engine.run("open Chrome on Spare")
+        assertTrue(sky.status.contains("offline"))
+        sky.engine.run("On Phone 2, type my password")
+        sky.engine.run("On Phone 2, open Chrome on Tablet")
+        assertTrue(packets.isEmpty())
+        assertNull(shadowOf(sky).nextStartedActivity)
+    }
+
+    @Test
+    fun routingKeepsLiteralTextAndUsesLivePeersForAliases() {
+        val connected = listOf("Phone 2")
+        fun route(text: String) =
+            PhoneTask.resolve(text, connected, listOf("Second Phone", "Spare"))
+        assertEquals(PhoneTask("Phone 2", "open Chrome"), route("open Chrome on my second phone"))
+        assertEquals("Phone 2", FollowUp.parse("do the same on phone two")!!.peer(connected))
+        assertEquals(
+            "Phone 2",
+            FollowUp.parse("share this with my connected phone")!!.peer(connected),
+        )
+        assertNull(route("share this image on my connected phone"))
+        assertNull(route("do the same on Phone two"))
+        assertNull(route("type it is on my other phone"))
+        assertNull(route("open Telegram then type I saw it on Phone 2"))
+        assertNull(route("write a note about what is on Spare"))
+        assertEquals("type Hello!", route("On Phone 2, type Hello!")?.command)
+        assertNull(route("open Chrome on Phone 3")?.peer)
+    }
+
+    @Test
+    fun disconnectStopsRemainingTabsButLeavesALocalTaskAlone() = connected { sky, mesh, link, _ ->
+        installChrome(sky)
+        mesh.allowQuick(link, true)
+        mesh.receive("Phone 2", request("open YouTube and GitHub in separate tabs"))
+        assertEquals("www.youtube.com", shadowOf(sky).nextStartedActivity.data?.host)
+        mesh.disconnect("Phone 2")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertNull(shadowOf(sky).nextStartedActivity)
+        mesh.peers["Phone 2"] = link
+        sky.engine.run("open YouTube and GitHub in separate tabs")
+        assertEquals("www.youtube.com", shadowOf(sky).nextStartedActivity.data?.host)
+        mesh.disconnect("Phone 2")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals("github.com", shadowOf(sky).nextStartedActivity.data?.host)
+    }
+
+    @Test
+    fun missingChromeAndMandatoryReviewAreReportedBeforeStarting() =
+        connected { sky, mesh, link, packets ->
+            mesh.allowQuick(link, true)
+            mesh.receive("Phone 2", request("Open Chrome"))
+            assertEquals("missing", packets.last().getString("value"))
+            installChrome(sky)
+            sky.prefs.edit().putBoolean("review", true).apply()
+            assertFalse(mesh.quickAllowed(link))
+            mesh.receive("Phone 2", request("Open Chrome"))
+            assertEquals("review", packets.last().getString("value"))
+            assertNull(shadowOf(sky).nextStartedActivity)
+            mesh.disconnect("Phone 2")
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing)
+        }
+
+    @Test
+    fun phonesMenuControlsQuickAccessAndPrefillsTheRightDestination() =
+        connected { sky, mesh, link, packets ->
+            val ui = requireNotNull(sky.ui)
+            fun views(v: android.view.View): Sequence<android.view.View> = sequence {
+                yield(v)
+                if (v is android.view.ViewGroup)
+                    for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
+            }
+            val content = ui.findViewById<android.view.View>(android.R.id.content)
+            fun label(title: String) =
+                views(content).filterIsInstance<android.widget.TextView>().first {
+                    it.text == title
+                }
+            fun option(index: Int) {
+                (label("Phone 2").parent.parent as android.view.View).performClick()
+                val popup = ShadowAlertDialog.getLatestAlertDialog()
+                shadowOf(popup).clickOnItem(index)
+                clock.idle()
+            }
+            label("Phones").performClick()
+            option(1)
+            ShadowAlertDialog.getLatestAlertDialog()
+                .getButton(AlertDialog.BUTTON_POSITIVE)
+                .performClick()
+            clock.idle()
+            assertTrue(mesh.quickAllowed(link))
+            assertNotNull(label("Wi-Fi  ·  Quick commands on"))
+            option(1)
+            assertFalse(mesh.quickAllowed(link))
+            option(0)
+            val editor = views(content).filterIsInstance<android.widget.EditText>().single()
+            assertEquals("On Phone 2, ", editor.text.toString())
+            assertEquals(editor.length(), editor.selectionStart)
+            editor.append("open Chrome")
+            views(content).first { it.contentDescription == "Send request" }.performClick()
+            assertEquals("open Chrome", packets.single().getString("value"))
+            label("Phones").performClick()
+            option(2)
+            assertTrue(mesh.peers.isEmpty())
+        }
+
+    @Test
+    fun twoAndroidSessionsExchangeCommandsOverActualWifiTransport() {
+        val first = Robolectric.buildService(Session::class.java).create()
+        val receiver = first.get().sky
+        receiver.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .apply()
+        val activity = Robolectric.buildActivity(Main::class.java).setup()
+        installChrome(receiver)
+        // Two isolated Application and service lifetimes share the test machine's private network.
+        val sender = Sky()
+        org.robolectric.util.ReflectionHelpers.setField(sender, "mBase", receiver.baseContext)
+        val second = Robolectric.buildService(Session::class.java)
+        org.robolectric.util.ReflectionHelpers.setField(second.get(), "mApplication", sender)
+        second.create()
+        val host = first.get().mesh
+        val client = second.get().mesh
+        fun await(condition: () -> Boolean) {
+            val end = System.nanoTime() + 9_000_000_000L
+            while (!condition() && System.nanoTime() < end) {
+                clock.idle()
+                Thread.sleep(10)
+            }
+            assertTrue(
+                "${host.pairingStatus} / ${client.pairingStatus} / ${sender.status} / ${receiver.status}",
+                condition(),
+            )
+        }
+        try {
+            assertSame(first.get(), receiver.session)
+            assertSame(second.get(), sender.session)
+            host.host()
+            await { host.invite != null }
+            client.join(requireNotNull(host.invite))
+            await { host.peers.size == 1 && client.peers.size == 1 }
+            val other = host.peers.values.single()
+            assertEquals("Phone 2", sender.name)
+            assertEquals("Main Phone", receiver.name)
+            host.allowQuick(other, true)
+            sender.engine.run("Open YouTube in one tab and GitHub in another on my other phone")
+            await { sender.status == "Main Phone started the request." }
+            assertEquals("www.youtube.com", shadowOf(receiver).nextStartedActivity.data?.host)
+            clock.idleFor(Duration.ofMillis(410))
+            assertEquals("github.com", shadowOf(receiver).nextStartedActivity.data?.host)
+            assertEquals("Requested 2 Chrome tabs.", receiver.status)
+            sender.engine.run("On Main Phone, open Chrome and retrieve all three tabs")
+            await { sender.status == "Main Phone started the request." }
+            assertEquals(Intent.ACTION_MAIN, shadowOf(receiver).nextStartedActivity.action)
+            host.allowQuick(other, false)
+            sender.engine.run("On Main Phone, open Chrome")
+            await { sender.status == "Waiting for Main Phone to approve." }
+            ShadowAlertDialog.getLatestAlertDialog()
+                .getButton(AlertDialog.BUTTON_NEGATIVE)
+                .performClick()
+            await { sender.status == "Main Phone declined the request." }
+            assertNull(shadowOf(receiver).nextStartedActivity)
+            client.disconnect("Main Phone")
+            await { host.peers.isEmpty() }
+        } finally {
+            second.destroy()
+            activity.pause().stop().destroy()
+            first.destroy()
+        }
+    }
+}
