@@ -53,33 +53,34 @@ class Sky : Application() {
             dev.freedive.BluControl.localRequest = { raw, spoken ->
                 val text = Commands.request(raw)
                 val drawing = DrawingRequest.parse(text)
-                // Use the same offline paths as Home for known subjects. Keep custom
-                // illustrations with the chosen model when its own panel is open.
+                // Home and floating Blu share the same pen and connected drawing model.
                 val localArt =
                     drawing != null &&
                         (drawing.writing ||
                             drawing.idea.isNotBlank() &&
-                                (Markings.illustration(drawing.idea) != null ||
+                                (dev.freedive.CloudVoice.connected ||
+                                    Markings.illustration(drawing.idea) != null ||
                                     dev.freedive.BluControl.modelName == null))
                 val workflow =
-                    (screen != null || ui != null) &&
-                        (Commands.fileRequest(text) != null ||
-                            Shopping.parse(text) != null ||
-                            Research.visual(text) != null ||
-                            Research.parse(text) != null ||
-                            RowRequest.parse(text) != null ||
-                            Shopping.rupeeChoice(text) != null ||
-                            GoogleRoute.parse(text) != null ||
-                            AppSequence.parse(text) != null ||
-                            Capture.parse(text) != null ||
-                            PhotoCommand.zoom(text) != null ||
-                            PhotoCommand.open(text) != null ||
-                            DeviceControls.parse(text) != null ||
-                            Requests.parse(text) is Request.Youtube ||
-                            screen != null &&
-                                (Requests.parse(text) is Request.Chat ||
-                                    Requests.replyToCurrent(text) != null) ||
-                            Commands.otherRequest(text) != null)
+                    ImagePrompt.create(text) ||
+                        (screen != null || ui != null) &&
+                            (Commands.fileRequest(text) != null ||
+                                Shopping.parse(text) != null ||
+                                Research.visual(text) != null ||
+                                Research.parse(text) != null ||
+                                RowRequest.parse(text) != null ||
+                                Shopping.rupeeChoice(text) != null ||
+                                GoogleRoute.parse(text) != null ||
+                                AppSequence.parse(text) != null ||
+                                Capture.parse(text) != null ||
+                                PhotoCommand.zoom(text) != null ||
+                                PhotoCommand.open(text) != null ||
+                                DeviceControls.parse(text) != null ||
+                                Requests.parse(text) is Request.Youtube ||
+                                screen != null &&
+                                    (Requests.parse(text) is Request.Chat ||
+                                        Requests.replyToCurrent(text) != null) ||
+                                Commands.otherRequest(text) != null)
                 if (
                     unlocked && (guide || localArt || Commands.clean(text) == "clear" || workflow)
                 ) {
