@@ -1424,17 +1424,29 @@ class Main : ComponentActivity() {
         connectShortcut?.visibility =
             if (chatting || sky.muse.preferred || BluControl.modelName != null) View.GONE
             else View.VISIBLE
-        val progress = sky.dependencyProgress
+        val download = sky.downloads.current
         val painting = sky.engine.sketching || sky.status == "Drawing…"
         val scene =
             when {
                 stageTitle != null -> ActivityArt.LOOK
                 sky.fileArt != null -> sky.fileArt
-                progress != null -> ActivityArt.DOWNLOAD
                 painting -> ActivityArt.PAINT
+                download != null -> ActivityArt.DOWNLOAD
                 else -> null
             }
-        if (page == "home") art?.work(scene, sky.fileCopies, progress ?: -1)
+        val preparing = scene == ActivityArt.DOWNLOAD
+        if (page == "home") {
+            art?.work(scene, sky.fileCopies, download?.percent ?: -1)
+            if (preparing) art?.contentDescription = download?.description
+        }
+        if (page == "models" || page == "listening") {
+            art?.visibility = if (download == null) View.GONE else View.VISIBLE
+            art?.work(
+                if (download == null) null else ActivityArt.DOWNLOAD,
+                progress = download?.percent ?: -1,
+            )
+            art?.contentDescription = download?.description
+        }
         transferArt?.apply {
             visibility = if (sky.fileArt != null) View.VISIBLE else View.GONE
             work(sky.fileArt, sky.fileCopies)
@@ -1464,7 +1476,7 @@ class Main : ComponentActivity() {
         val prompt =
             when {
                 stageTitle != null -> stageTitle!!
-                progress != null -> if (progress == 100) "Ready!" else "Getting ready…"
+                preparing -> if (download?.ready == true) "Ready!" else "Getting ready…"
                 painting -> "Painting…"
                 sky.fileArt == ActivityArt.RECEIVE -> "Receiving"
                 sky.fileArt == ActivityArt.SEND -> "Sharing"
@@ -1491,6 +1503,7 @@ class Main : ComponentActivity() {
             when {
                 page != "home" -> sky.status
                 stageDetail != null -> stageDetail
+                preparing -> download?.label
                 sky.engine.sketching || voiceTap?.transcribing == true -> ""
                 talking && sky.status != "Listening…" -> sky.status
                 waiting -> "What would you like to do?"
@@ -3911,8 +3924,16 @@ class Main : ComponentActivity() {
             }
             return
         }
+        fun downloadArt() {
+            art =
+                BluIntro(this, false).also {
+                    it.visibility = View.GONE
+                    add(it, 148, 6)
+                }
+        }
         if (page == "models") {
             title("AI & models")
+            downloadArt()
             val behavior = section("PROVIDERS")
             behavior.setting(
                 R.drawable.bubble,
@@ -3953,6 +3974,7 @@ class Main : ComponentActivity() {
         }
         if (page == "listening") {
             title("Voice & listening")
+            downloadArt()
             val micStatus = label("", 15, fg, true)
             val strip =
                 LinearLayout(this).apply {

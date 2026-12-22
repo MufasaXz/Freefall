@@ -52,6 +52,102 @@ class BluRenderTest {
     }
 
     @Test
+    fun dependencyMotionContinuesThroughVerificationAndCheersWhenReady() {
+        val sky = context as Sky
+        sky.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .putString("theme", "Night")
+            .commit()
+        val activity = Robolectric.buildActivity(Main::class.java).setup()
+        try {
+            val root = activity.get().findViewById<ViewGroup>(android.R.id.content)
+            val hero = all(root).filterIsInstance<BluIntro>().single()
+            val frames = System.getenv("FREEFALL_SETUP_DIR")
+            val voice = SetupDownloads.Source.VOICE
+            val img = Bitmap.createBitmap(720, 1536, Bitmap.Config.ARGB_8888)
+            val c = Canvas(img)
+            val samples =
+                mapOf(
+                    90 to "setup-mid",
+                    211 to "setup-install",
+                    244 to "setup-check",
+                    282 to "setup-ready",
+                )
+            var waiting: Bitmap? = null
+            for (index in 0..320) {
+                ShadowSystemClock.advanceBy(Duration.ofNanos(1_000_000_000L / 60))
+                val step =
+                    when {
+                        index < 206 -> DownloadStep.bytes(index.toLong(), 206)
+                        index < 250 -> DownloadStep.finishing()
+                        else -> DownloadStep.complete()
+                    }
+                sky.downloads.report(voice, step)
+                if (frames == null && index !in samples && index > 0) continue
+                root.measure(
+                    View.MeasureSpec.makeMeasureSpec(img.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(img.height, View.MeasureSpec.EXACTLY),
+                )
+                root.layout(0, 0, img.width, img.height)
+                all(root).forEach {
+                    it.animate().cancel()
+                    it.alpha = 1f
+                    it.translationY = 0f
+                }
+                root.draw(c)
+                assertEquals(step.description, hero.contentDescription)
+                samples[index]?.let { render(it, img.width, img.height, root::draw) }
+                if (index == 211)
+                    waiting = Bitmap.createBitmap(img, hero.left, hero.top, hero.width, hero.height)
+                if (index == 244) {
+                    assertEquals(99, sky.downloads.current?.percent)
+                    assertFalse(
+                        waiting!!.sameAs(
+                            Bitmap.createBitmap(img, hero.left, hero.top, hero.width, hero.height)
+                        )
+                    )
+                }
+                if (frames != null)
+                    File(frames, "%04d.png".format(java.util.Locale.ROOT, index))
+                        .outputStream()
+                        .use { check(img.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+            assertTrue(all(root).filterIsInstance<TextView>().any { it.text == "Ready!" })
+        } finally {
+            activity.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun completedDownloadsDoNotClearAnotherJobOrRetry() {
+        val downloads = SetupDownloads {}
+        val clock = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val voice = SetupDownloads.Source.VOICE
+        val device = SetupDownloads.Source.DEVICE
+        downloads.report(device, DownloadStep.bytes(1, 0))
+        downloads.report(voice, DownloadStep.complete())
+        assertEquals(-1, downloads.current?.percent)
+        clock.idleFor(Duration.ofMillis(1300))
+        assertEquals(-1, downloads.current?.percent)
+        downloads.report(device, DownloadStep.bytes(998, 998))
+        assertEquals(99, downloads.current?.percent)
+        downloads.report(device, DownloadStep.complete())
+        clock.idleFor(Duration.ofMillis(400))
+        assertEquals(100, downloads.current?.percent)
+        downloads.report(device, DownloadStep(20))
+        clock.idleFor(Duration.ofMillis(900))
+        assertEquals(20, downloads.current?.percent)
+        downloads.report(device, null)
+        assertNull(downloads.current)
+        downloads.report(voice, DownloadStep.complete())
+        clock.idleFor(Duration.ofMillis(1300))
+        assertNull(downloads.current)
+    }
+
+    @Test
     fun adaptiveIconMasksKeepFaceAndHeartVisible() {
         val icon = context.getDrawable(R.drawable.icon) as AdaptiveIconDrawable
         val masks =
@@ -805,12 +901,12 @@ class BluRenderTest {
             render(file, 1024, 720, root::draw)
         }
         val sky = ui.application as Sky
-        sky.dependencyProgress = 77
+        sky.downloads.report(SetupDownloads.Source.VOICE, DownloadStep(77))
         ui.refresh()
         frame("tablet-work")
         ShadowSystemClock.advanceBy(Duration.ofMillis(1200))
         frame("tablet-work")
-        sky.dependencyProgress = null
+        sky.downloads.report(SetupDownloads.Source.VOICE, null)
         ui.refresh()
         frame("tablet-main")
         val composer = all(root).filterIsInstance<Composer>().single()

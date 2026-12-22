@@ -2846,14 +2846,40 @@ class Engine(private val sky: Sky) {
             scope.launch {
                 try {
                     val ai = Generation.getClient()
+                    var downloading = false
+                    var installed = false
                     try {
                         var state = ai.checkStatus()
+                        var progress = DownloadStep(-1)
+                        fun report(step: DownloadStep) {
+                            downloading = true
+                            progress = step
+                            nanoState = step.description
+                            sky.downloads.report(SetupDownloads.Source.DEVICE, step)
+                        }
                         if (state == FeatureStatus.DOWNLOADABLE) {
-                            update("Downloading dependencies…")
+                            report(progress)
+                            var total = 0L
                             val result =
-                                ai.download().first {
-                                    it is DownloadStatus.DownloadCompleted ||
-                                        it is DownloadStatus.DownloadFailed
+                                ai.download().first { event ->
+                                    when (event) {
+                                        is DownloadStatus.DownloadStarted -> {
+                                            total = event.bytesToDownload
+                                            report(DownloadStep.bytes(0, total))
+                                        }
+                                        is DownloadStatus.DownloadProgress ->
+                                            report(
+                                                DownloadStep.bytes(
+                                                    event.totalBytesDownloaded,
+                                                    total,
+                                                )
+                                            )
+                                        is DownloadStatus.DownloadCompleted ->
+                                            report(DownloadStep.finishing())
+                                        else -> Unit
+                                    }
+                                    event is DownloadStatus.DownloadCompleted ||
+                                        event is DownloadStatus.DownloadFailed
                                 }
                             if (result is DownloadStatus.DownloadFailed) {
                                 update("Download interrupted · tap to retry")
@@ -2861,24 +2887,30 @@ class Engine(private val sky: Sky) {
                             }
                             state = ai.checkStatus()
                         }
-                        // AICore may have started in another app. Recheck while Freefall is
-                        // visible.
-                        var checks = 0
-                        while (
-                            state == FeatureStatus.DOWNLOADING && sky.ui != null && checks++ < 30
-                        ) {
-                            update("Downloading dependencies…", 5000)
-                            delay(10000)
+                        // AICore can be downloading for another app, without a byte count.
+                        while (state == FeatureStatus.DOWNLOADING && sky.ui != null) {
+                            report(progress)
+                            delay(5000)
                             state = ai.checkStatus()
                         }
                         when (state) {
-                            FeatureStatus.AVAILABLE -> update("Ready on device", 3600000)
-                            FeatureStatus.DOWNLOADING -> update("Downloading dependencies…", 5000)
+                            FeatureStatus.AVAILABLE -> {
+                                installed = true
+                                if (downloading)
+                                    sky.downloads.report(
+                                        SetupDownloads.Source.DEVICE,
+                                        DownloadStep.complete(),
+                                    )
+                                update("Ready on device", 3600000)
+                            }
+                            FeatureStatus.DOWNLOADING -> update("Downloading dependencies…", 0)
                             FeatureStatus.DOWNLOADABLE ->
                                 update("Waiting for download · tap to retry")
                             else -> update("Not supported by Google on this phone", 300000)
                         }
                     } finally {
+                        if (downloading && !installed)
+                            sky.downloads.report(SetupDownloads.Source.DEVICE, null)
                         ai.close()
                     }
                 } catch (_: Exception) {
