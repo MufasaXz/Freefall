@@ -95,6 +95,7 @@ class Engine(private val sky: Sky) {
         task?.phase = TaskState.Phase.STOPPED
         task = null
         sky.drawing.clear()
+        screen?.stopEffects()
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
         sky.picker = null
@@ -454,6 +455,22 @@ class Engine(private val sky: Sky) {
                 return radio(it)
             }
         if (!sky.guide) {
+            if (!fromPeer)
+                CallArtMode.parse(text)?.let { mode ->
+                    val call = screen ?: return status("Enable screen assistance first.")
+                    val owner = call.root()?.windowId
+                    fun begin() {
+                        if (call.root()?.windowId == owner) call.effects(mode)
+                    }
+                    if (sky.reviews)
+                        guard(
+                            "Use on-device call effects?",
+                            "Blu reads this window locally for up to five minutes. Say clear to stop.",
+                            ::begin,
+                        )
+                    else begin()
+                    return
+                }
             DisplayRequest.parse(text)?.let { route ->
                 val intent = route.intent
                 val owner =
