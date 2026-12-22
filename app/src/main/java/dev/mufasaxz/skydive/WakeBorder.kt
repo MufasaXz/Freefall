@@ -25,6 +25,7 @@ class WakeBorder(private val sky: Sky) {
     }
 
     fun sync() {
+        sky.liveStatus.sync()
         val target: Context? =
             when {
                 (!sky.active && !sky.engine.navigating) || !sky.unlocked -> null
