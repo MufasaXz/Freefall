@@ -11,6 +11,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class WebFindingsTest {
     @Test
+    fun supportsUseOnlyThePriceInTheCitedSegment() {
+        val raw =
+            JSONObject(
+                """{"candidates":[{"content":{"parts":[{"text":"Earbuds INR 999. Other price INR 100."}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc","title":"flipkart.com"}}],"groundingSupports":[{"segment":{"text":"Earbuds INR 999."},"groundingChunkIndices":[0]},{"segment":{"text":"Phantom INR 1."},"groundingChunkIndices":[0]}]}}]}"""
+            )
+        val result = WebFindings.parse(raw, CloudVoice.Provider.GEMINI)
+        assertEquals("Earbuds INR 999.", result.lines.single().text)
+        assertEquals("flipkart.com", result.lines.single().sources.single().host)
+        assertEquals(
+            "Buds 2+ (5.3)",
+            CloudVoice.readMatch("```json\n{\"query\":\"Buds 2+ (5.3)\"}\n```")?.query,
+        )
+    }
+
+    @Test
     fun publicSearchUsesOneMatchingProviderAndNoDeviceContext() {
         for (service in CloudVoice.Provider.entries) {
             val google = service == CloudVoice.Provider.GEMINI

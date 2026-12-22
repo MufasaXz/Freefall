@@ -690,7 +690,9 @@ class Engine(private val sky: Sky) {
                         else search
                     fun lookup() {
                         lastResearch = topic to android.os.SystemClock.elapsedRealtime()
-                        ResearchPage.open(current, topic)
+                        val ui = sky.ui
+                        if (ui?.canChat == true) ui.lookup(text, topic)
+                        else ResearchPage.open(current, topic)
                     }
                     if (Research.needsReview(topic.query, sky.reviews))
                         return guard("Search the web?", topic.query) { lookup() }

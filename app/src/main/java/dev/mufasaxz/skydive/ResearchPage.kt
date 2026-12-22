@@ -251,7 +251,8 @@ class ResearchPage : PanelActivity() {
     internal fun showResults(data: WebFindings) {
         results.removeAllViews()
         sky.recent.forget()
-        val listings = if (request.advice) emptyList() else market.prices(data, request.query)
+        val listings =
+            if (request.advice) emptyList() else market.prices(data, request.query, request.similar)
         val cards =
             if (listings.isNotEmpty()) {
                 status.text =

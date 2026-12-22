@@ -18,6 +18,39 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ResearchTest {
     @Test
+    fun comparableEarphonesAndInlineWebSearch() {
+        assertTrue(Research.parse("search the web for affordable earbuds")!!.web)
+        val line = "Boat Airdopes TWS earbuds - INR 1299"
+        val data =
+            WebFindings(
+                listOf(
+                    WebFindings.Line(
+                        line,
+                        listOf(WebFindings.source("https://www.croma.com/item")!!),
+                    )
+                ),
+                emptyList(),
+            )
+        assertTrue(Market("IN").prices(data, "wireless black earphones").isEmpty())
+        assertEquals(
+            "Croma",
+            Market("IN").prices(data, "wireless black earphones", true).single().store.name,
+        )
+        assertTrue(Market("IN").prices(data, "wireless black keyboard", true).isEmpty())
+        assertEquals(
+            "Echo Buds 2 (Black)",
+            ProductTitle.find(
+                listOf("Buy now", "My address on phone", "Echo Buds 2 (Black)", "₹1200")
+            ),
+        )
+        assertNull(ProductTitle.find(listOf("Send earbuds to 123456789")))
+        assertEquals(
+            ImagePrompt.Action.COMPARE,
+            ImagePrompt.attached("give this a price comparison"),
+        )
+    }
+
+    @Test
     fun requestsRespectExistingWorkflows() {
         assertEquals("blue t-shirt", Research.parse("find this blue color t shir")?.query)
         assertEquals(

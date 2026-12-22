@@ -136,6 +136,7 @@ internal class ChatPane(
     fun append(words: String) {
         interrupt()
         active?.apply {
+            visibility = VISIBLE
             alpha = 1f
             rest()
         }
@@ -165,7 +166,7 @@ internal class ChatPane(
                 gravity = Gravity.TOP
                 isBaselineAligned = false
             }
-        val avatar = ChatBlu(context).apply { if (!arrived) alpha = 0f }
+        val avatar = ChatBlu(context).apply { if (!arrived) visibility = INVISIBLE }
         active = avatar
         row.addView(avatar, dp(44), dp(48))
         val answer =
@@ -203,7 +204,106 @@ internal class ChatPane(
                 setOnClickListener { speak(words) }
             }
         }
-        if (follow) bottom()
+        if (follow)
+            messages.doOnPreDraw {
+                val row = answer.parent as? View ?: return@doOnPreDraw
+                messages.scrollTo(
+                    0,
+                    minOf(
+                        (entries.height - messages.height).coerceAtLeast(0),
+                        (row.top - dp(54)).coerceAtLeast(0),
+                    ),
+                )
+            }
+    }
+
+    private val widgets = mutableListOf<android.webkit.WebView>()
+
+    fun dispose() {
+        widgets.forEach {
+            (it.parent as? LinearLayout)?.removeView(it)
+            it.destroy()
+        }
+        widgets.clear()
+    }
+
+    fun sources(result: SearchResult) {
+        fun browse(url: String) {
+            val source = dev.freedive.WebFindings.source(url) ?: return
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(source.url),
+                    )
+                )
+            }
+        }
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val row = entries.getChildAt(entries.childCount - 1) as? LinearLayout ?: return
+        val answer = row.getChildAt(1) ?: return
+        row.removeView(answer)
+        column.addView(answer, LayoutParams(-1, -2))
+        row.addView(column, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        for ((i, card) in result.cards.withIndex()) {
+            val tile =
+                LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = dp(18).toFloat()
+                            setColor(palette.card)
+                            setStroke(dp(1), palette.halo)
+                        }
+                    isFocusable = true
+                    addView(
+                        TextView(context).apply {
+                            typeface = Typeface.create(font, 620, false)
+                            text = card.title + "   ↗"
+                            setTextColor(palette.accent)
+                            textSize = 15f
+                        }
+                    )
+                    addView(
+                        TextView(context).apply {
+                            typeface = font
+                            text = card.detail
+                            setTextColor(palette.muted)
+                            textSize = 14f
+                            maxLines = 3
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+                    setOnClickListener { browse(card.url) }
+                }
+            column.addView(tile, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            animateIn(tile, 270L + i * 55L)
+        }
+        for (html in result.html.take(3)) {
+            val widget = android.webkit.WebView(context)
+            widget.settings.apply {
+                javaScriptEnabled = false
+                allowContentAccess = false
+                allowFileAccess = false
+                blockNetworkLoads = true
+            }
+            widget.webViewClient =
+                object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: android.webkit.WebView,
+                        request: android.webkit.WebResourceRequest,
+                    ): Boolean {
+                        if (request.isForMainFrame && request.hasGesture())
+                            browse(request.url.toString())
+                        return true
+                    }
+                }
+            widgets.add(widget)
+            column.addView(widget, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            widget.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        }
     }
 
     fun interrupt() {
@@ -220,7 +320,7 @@ internal class ChatPane(
         val t = ((SystemClock.uptimeMillis() - began) / 530f).coerceIn(0f, 1f)
         if (!arrived && t >= 1f) {
             arrived = true
-            active?.alpha = 1f
+            active?.visibility = VISIBLE
         }
         super.dispatchDraw(canvas)
         if (arrived) return
