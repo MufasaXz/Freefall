@@ -177,9 +177,14 @@ class Sky : Application() {
         update()
     }
 
-    fun speak(text: String) {
+    fun speak(text: String) = respond(text, false)
+
+    internal fun generatedReply(text: String) = respond(text, true)
+
+    private fun respond(text: String, allowCloud: Boolean) {
         show(text)
-        if (session?.listening == true) session?.talk(text) else ui?.answerVoice(text)
+        if (session?.listening == true) session?.talk(text, allowCloud)
+        else ui?.answerVoice(text, allowCloud)
         if (ui == null && unlocked) screen?.feedback(text)
     }
 
@@ -496,8 +501,8 @@ class Session : Service() {
             }
     }
 
-    fun talk(text: String) {
-        if (listening && sky.unlocked) replies.say(text)
+    fun talk(text: String, allowCloud: Boolean = false) {
+        if (listening && sky.unlocked) replies.say(text, allowCloud)
     }
 
     fun takeOver() {

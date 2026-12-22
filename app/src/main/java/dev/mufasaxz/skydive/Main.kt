@@ -37,6 +37,7 @@ class Main : ComponentActivity() {
     private var status: TextView? = null
     private var art: BluIntro? = null
     private var modeLabel: TextView? = null
+    private var example: String? = null
     private var floatLabel: TextView? = null
     private var floatRequested = false
     private var transcript: TextView? = null
@@ -57,10 +58,10 @@ class Main : ComponentActivity() {
         oneShot?.stop()
     }
 
-    internal fun answerVoice(text: String) {
+    internal fun answerVoice(text: String, allowCloud: Boolean = false) {
         if (spokenTurn && sky.ui === this && sky.unlocked) {
             spokenTurn = false
-            oneShot?.say(text)
+            oneShot?.say(text, allowCloud)
         }
     }
 
@@ -812,6 +813,7 @@ class Main : ComponentActivity() {
         sky.drawing.leaveActivity()
         endSpeech()
         stopInput()
+        example = null
         transcript?.text = ""
         transcript?.visibility = View.GONE
         photo?.close()
@@ -854,6 +856,7 @@ class Main : ComponentActivity() {
         val prompt =
             when {
                 thinking -> "Thinking…"
+                example != null && !waiting -> if (sky.guide) "Guide mode" else "Drive mode"
                 waiting -> "Listening…"
                 ready -> "Say “Hey ${sky.wake}”"
                 live -> "Getting ready…"
@@ -922,6 +925,7 @@ class Main : ComponentActivity() {
         content.removeAllViews()
         art = null
         modeLabel = null
+        example = null
         floatLabel = null
         transcript = null
         sheet = null
@@ -1050,7 +1054,7 @@ class Main : ComponentActivity() {
             ) {
                 lastNarrated = page
                 prepareSpeech()
-                oneShot?.say(words)
+                oneShot?.say(words, allowCloud = true)
             }
         }
         narration = next
@@ -1161,8 +1165,7 @@ class Main : ComponentActivity() {
             when (index) {
                 1 ->
                     "Choose your English accent and country so I can understand you and find local prices."
-                2 ->
-                    "Use the microphone or type a request. Turn on hands-free if you want to say Hey Blu."
+                2 -> "Talk or type. To wake me by voice, turn on hands-free."
                 else ->
                     "Screen assistance lets me read and tap controls when you ask. You can skip it or watch the setup guide."
             },
@@ -1308,7 +1311,7 @@ class Main : ComponentActivity() {
                 }
             }
         }
-        choice(R.drawable.plane, "Country", Regions.name(Regions.selected(sky))) { chooseCountry() }
+        choice(R.drawable.globe, "Country", Regions.name(Regions.selected(sky))) { chooseCountry() }
         space()
         center("You can change this later in Settings.", 14, muted)
         button("Continue", true) {
@@ -1321,12 +1324,7 @@ class Main : ComponentActivity() {
     private fun voiceStep() {
         val first = !prefs.getBoolean("setup", false)
         if (first) {
-            step(
-                2,
-                "Talk to Blu",
-                "Type or tap the mic whenever you like. Hands-free voice is optional.",
-                "setup",
-            )
+            step(2, "Talk to Blu", "Type, tap the mic or use a wake name.", "setup")
         } else {
             nav("Settings") { showPage("settings") }
             title("Voice & access")
@@ -1334,15 +1332,8 @@ class Main : ComponentActivity() {
         }
         val wake = if (Commands.isDefaultWake(sky.wake)) "Blu" else sky.wake
         tag("HANDS-FREE VOICE")
-        text(
-            "Say “Hey $wake” while your phone is unlocked, even in another app. Listening pauses when you lock it.",
-            16,
-            fg,
-        )
-        text(
-            "Requires microphone access and a one-time download of up to 168 MB. Notifications let you stop listening.",
-            14,
-        )
+        text("Say “Hey $wake” in any app. Listening pauses on lock.", 16, fg)
+        text("Needs mic access and up to 168 MB once.", 14)
         if (first) space()
         val feedback = text("", 14, accent, 0).apply { visibility = View.GONE }
         if (!first && sky.session?.listening == true) {
@@ -1384,16 +1375,13 @@ class Main : ComponentActivity() {
     }
 
     private fun screenOptions() {
-        text(
-            "Screen assistance can read private text and tap, type or draw in other apps. Watch the guide before deciding.",
-            15,
-        )
+        text("Blu can read private screen text, tap and type. Watch the guide first.", 15)
         permissionLabel = button("Open Accessibility settings") { AccessGuide.open(this) }
         if (sky.screen == null && !Settings.canDrawOverlays(this)) {
             choice(
                 R.drawable.paint,
                 "Draw over apps only",
-                "Show drawings and the listening wave without reading your screen.",
+                "Show drawings without reading screen text.",
             ) {
                 borderPermission()
             }
@@ -1401,12 +1389,7 @@ class Main : ComponentActivity() {
     }
 
     private fun controlsStep() {
-        step(
-            3,
-            "Help in other apps",
-            "Let Blu follow your requests on screen. You can skip this step.",
-            "access",
-        )
+        step(3, "Help in other apps", "Let Blu work on screen. This is optional.", "access")
         space()
         screenOptions()
         space()
@@ -1478,15 +1461,10 @@ class Main : ComponentActivity() {
                 )
             }
         brand.addView(name, -1, dp(32))
-        if (page == "home" && aiAvailable) {
-            val provider = CloudVoice.provider?.label
+        if (page == "home" && aiAvailable && !CloudVoice.connected) {
             val action =
                 label(
-                        when {
-                            CloudVoice.enabled -> "$provider voice"
-                            CloudVoice.connected -> "$provider connected"
-                            else -> "Connect AI"
-                        },
+                        "Connect AI",
                         13,
                         if (colors.dark) 0xffeee3ff.toInt() else 0xff493172.toInt(),
                         true,
@@ -1512,10 +1490,7 @@ class Main : ComponentActivity() {
                         AlertDialog.Builder(this@Main)
                             .setTitle("How should Blu help?")
                             .setItems(
-                                arrayOf(
-                                    "Drive  ·  Follow my requests",
-                                    "Guide  ·  Show me where to tap",
-                                )
+                                arrayOf("Drive   ·   Do it for me", "Guide   ·   Show me how")
                             ) { _, i ->
                                 sky.engine.run(if (i == 0) "drive mode" else "guide mode")
                             }
@@ -1770,8 +1745,56 @@ class Main : ComponentActivity() {
         menu.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(24), dp(530)), -2)
     }
 
-    fun heard(request: String) {
+    internal fun showMode(guide: Boolean): Boolean {
+        if (page != "home" || !sky.unlocked) return false
+        stopInput()
+        endSpeech()
+        val sample = if (guide) "Show me where to tap Search" else "Compare prices for a blue shirt"
+        val tip =
+            if (guide) "I’ll point to controls. You tap." else "I’ll follow your instructions."
+        val voice =
+            if (guide) "Guide mode. I’ll show you where to tap. Try asking, $sample."
+            else "Drive mode. Ask me to do something, like, $sample."
+        heard(sample)
+        example = sample
+        sky.show(tip)
         transcript?.apply {
+            maxLines = 2
+            contentDescription = "Try this example. $sample. Tap to edit."
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                animate().cancel()
+                alpha = 0f
+                translationY = dp(20).toFloat()
+                animate()
+                    .setStartDelay(620)
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(520)
+                    .setInterpolator(android.view.animation.PathInterpolator(.19f, 1f, .29f, 1f))
+                    .start()
+            }
+        }
+        art?.performClick()
+        if (
+            !getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                .isTouchExplorationEnabled
+        ) {
+            if (sky.session?.listening == true) sky.session?.talk(voice, true)
+            else {
+                prepareSpeech()
+                oneShot?.say(voice, true)
+            }
+        }
+        return true
+    }
+
+    fun heard(request: String) {
+        example = null
+        transcript?.apply {
+            animate().cancel()
+            animate().startDelay = 0L
+            contentDescription = null
+            maxLines = 1
             text = request
             visibility = if (request.isBlank()) View.GONE else View.VISIBLE
             if (request.isNotBlank() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -1808,7 +1831,7 @@ class Main : ComponentActivity() {
         if (Build.VERSION.SDK_INT < 31 || !sky.unlocked || sky.ui !== this) return
         stopInput()
         val request =
-            dev.freedive.HomeRequest(this, sky::show, sketch, sky::speak, sky.reviews) {
+            dev.freedive.HomeRequest(this, sky::show, sketch, sky::generatedReply, sky.reviews) {
                 preview,
                 open ->
                 confirm("Open destination?", preview, accept = open)
@@ -1832,6 +1855,7 @@ class Main : ComponentActivity() {
     }
 
     private fun listenOnce() {
+        if (example != null) heard("")
         if (aiAvailable && CloudVoice.enabled) {
             request(listOf(RECORD_AUDIO)) {
                 if (!sky.unlocked || sky.ui !== this || page != "home" || voiceTap != null)
@@ -1909,7 +1933,7 @@ class Main : ComponentActivity() {
         val google = provider == CloudVoice.Provider.GEMINI
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
-            "Mic taps on Home and Float Blu send up to 16 seconds of audio to $company. Blu acts on the transcript. Wake listening stays on your phone."
+            "Mic taps send up to 16 seconds of audio to $company. AI speech sends guidance and model replies. Wake listening stays local. API fees may apply."
         if (CloudVoice.connected) {
             title("$name is connected")
             text("${BluControl.modelName}  ·  This session", 16, accent)
@@ -1923,9 +1947,7 @@ class Main : ComponentActivity() {
                 showPage("ai")
             }
             tag("SHARING WITH ${company.uppercase()}")
-            text(
-                "For help in other apps, choose what Blu can send with each request. Controls and screenshots may include private information."
-            )
+            text("Choose what to share. Screens can contain private information.")
             val options =
                 if (Build.VERSION.SDK_INT >= 34)
                     arrayOf("Request only", "Visible controls", "Controls and screenshots")
@@ -1950,7 +1972,7 @@ class Main : ComponentActivity() {
             return
         }
         title("Connect AI")
-        text("Choose who helps Blu with requests it can’t handle on your phone.", 16)
+        text("Choose a provider for complex requests.", 16)
         val providers = LinearLayout(this).apply { isBaselineAligned = false }
         CloudVoice.Provider.entries.forEach { choice ->
             val chosen = choice == provider
@@ -2011,7 +2033,7 @@ class Main : ComponentActivity() {
         text(disclosure, 14, gap = 0)
         space()
         text(
-            "Connecting replaces your current model. Blu automatically sends unhandled requests to $company. The key stays in memory until you disconnect or the app process ends.",
+            "Replaces your current model. Unhandled requests and web searches go to $company. Your key stays in memory for this session.",
             14,
         )
         val notice =
@@ -2046,7 +2068,7 @@ class Main : ComponentActivity() {
                         result
                             .onSuccess { model ->
                                 client.connect(key, model, useVoice)
-                                sky.show("$name connected for this session.")
+                                sky.show("")
                                 back()
                             }
                             .onFailure { error ->
@@ -2109,7 +2131,7 @@ class Main : ComponentActivity() {
                     android.content.res.ColorStateList.valueOf(accent),
                 )
                 setOnClickListener {
-                    val value = text
+                    val value = text.toString()
                     sky.drawing.clear()
                     stopInput()
                     sky.session?.pause()
@@ -2212,7 +2234,13 @@ class Main : ComponentActivity() {
             } else false
         }
         input.doAfterTextChanged {
-            if (!it.isNullOrBlank()) endSpeech()
+            if (!it.isNullOrBlank()) {
+                endSpeech()
+                if (example != null) {
+                    heard("")
+                    sky.show("")
+                }
+            }
             if (!it.isNullOrBlank() && (voiceTap != null || direct != null)) {
                 stopInput()
                 sky.show("")
@@ -2380,6 +2408,20 @@ class Main : ComponentActivity() {
             return detail
         }
         val behavior = section("ASSISTANT")
+        if (aiAvailable) {
+            val provider = CloudVoice.provider?.label
+            behavior.setting(
+                R.drawable.bubble,
+                if (provider == null) "Connect AI" else "AI & voice",
+                when {
+                    provider == null -> "Gemini or OpenAI"
+                    CloudVoice.enabled -> "$provider voice  ·  On"
+                    else -> "$provider  ·  Local voice"
+                },
+            ) {
+                showPage("ai")
+            }
+        }
         if (Build.VERSION.SDK_INT >= 31)
             floatLabel =
                 behavior.setting(R.drawable.float_blu, "Float Blu", "Show Blu over other apps") {
@@ -2389,14 +2431,14 @@ class Main : ComponentActivity() {
                 }
         behavior.setting(
             R.drawable.shield,
-            "Review actions",
-            "Ask before routine actions. Sensitive actions still need review.",
+            "Review routine actions",
+            "Always review sensitive actions.",
             "review",
         )
         behavior.setting(
             R.drawable.mic,
             "Continue listening",
-            "Allow 45 seconds after a reply for your next request. Off uses 12 seconds.",
+            "Wait 45 seconds for a reply, or 12 when off.",
             "followUp",
         )
         behavior.setting(
@@ -2407,19 +2449,19 @@ class Main : ComponentActivity() {
             showPage("names")
         }
         nanoLabel =
-            behavior.setting(R.drawable.mark, "Gemini Nano", sky.engine.nanoState) {
+            behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
                 sky.engine.prepareModel()
             }
         val voice = section("VOICE & DEVICES")
         voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
-        voice.setting(R.drawable.plane, "Shopping country", Regions.name(Regions.selected(sky))) {
+        voice.setting(R.drawable.globe, "Shopping country", Regions.name(Regions.selected(sky))) {
             chooseCountry()
         }
         voice.setting(R.drawable.phones, "Local devices", sky.connections) { showPage("devices") }
         voice.setting(R.drawable.wave, "Test spoken replies") {
             prepareSpeech()
             spokenTurn = true
-            sky.speak("I’m here. What would you like to do next?")
+            sky.generatedReply("I’m here. What would you like to do next?")
         }
         voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
         val system = section("ANDROID")
@@ -2428,7 +2470,7 @@ class Main : ComponentActivity() {
         }
         if (sky.screen == null)
             system.setting(R.drawable.wave, "Drawings and wave over apps") { borderPermission() }
-        system.setting(R.drawable.mark, "Default assistant") {
+        system.setting(R.drawable.assistant, "Default assistant") {
             val roles = getSystemService(android.app.role.RoleManager::class.java)
             val role = android.app.role.RoleManager.ROLE_ASSISTANT
             if (roles.isRoleAvailable(role) && !roles.isRoleHeld(role))

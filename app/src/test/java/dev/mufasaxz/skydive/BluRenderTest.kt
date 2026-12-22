@@ -197,6 +197,17 @@ class BluRenderTest {
         assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
         app.engine.run("drive mode")
         assertFalse(app.guide)
+        draw("mode-drive")
+        val sample =
+            all(root).filterIsInstance<TextView>().first {
+                it.text == "Compare prices for a blue shirt"
+            }
+        assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
+        sample.performClick()
+        val editor = all(root).filterIsInstance<android.widget.EditText>().single()
+        assertEquals("Compare prices for a blue shirt", editor.text.toString())
+        assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
+        editor.text.clear()
         all(root).filterIsInstance<TextView>().first { it.text == "Connect AI" }.performClick()
         draw("gemini")
         val field = all(root).filterIsInstance<android.widget.EditText>().single()

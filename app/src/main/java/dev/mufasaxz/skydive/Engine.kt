@@ -164,6 +164,7 @@ class Engine(private val sky: Sky) {
             val guide = s.endsWith("guide mode")
             if (android.os.Build.VERSION.SDK_INT >= 31) BluControl.stop()
             sky.prefs.edit().putBoolean("guide", guide).apply()
+            if (sky.ui?.showMode(guide) == true) return
             return status(
                 if (guide) "Guide mode. I’ll point things out without tapping."
                 else "Drive mode. I’ll follow your requests."
