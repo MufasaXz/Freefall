@@ -1,18 +1,19 @@
 # Freefall for Android
 
-Freefall 1.0 (build 12) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and Connect AI require Android 12 or later.
+Freefall 1.0 (build 12) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
 ## Start here
 
-Tap **Continue** after meeting Blu. Setup has three steps.
+Tap **Continue** after meeting Blu. Setup has four steps.
 
 1. Pick **English (India)** for Indian English and Hinglish or **English (US)**. Choose your country for local stores and currency during setup. The country picker appears only here. You can change speech recognition in **Settings → Voice & listening**.
 2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
-3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or finish setup without either permission.
+3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or skip these permissions.
+4. Tap a card to connect **Gemini**, **Muse**, **AgentRouter** or **ChatGPT**. New installations require one verified connection. Existing installations keep their setup.
 
-<p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"></p>
+<p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
 
 **Home** has a **Phones** shortcut above the input. Type a request or tap the microphone. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Drive** to switch to **Guide** for instructions and highlights. Switch back to Drive to act. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
@@ -22,19 +23,27 @@ Drag floating Blu down to the × to hide it. Tap Blu for eight gestures or tickl
 
 ## Chat with Blu
 
-Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conversation. The connected Gemini or OpenAI chat can use the last four turns. A request to act, such as “Open Camera”, leaves chat. Ask Blu to draft an email or post, then say “Send this to Maya on WhatsApp” or “Send this letter to maya@example.org using Gmail”. Gmail opens an addressed draft for review. The last shareable result stays in memory for up to five minutes and clears on lock. Try “Share this sketch with my other phone” or “Do the same on Second Phone” after an eligible task.
+Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conversation. Gemini and OpenAI can use the last four turns. A paired Muse uses its own conversation. A request to act, such as “Open Camera”, leaves chat. Ask Blu to draft an email or post, then say “Send this to Maya on WhatsApp” or “Send this letter to maya@example.org using Gmail”. Gmail opens an addressed draft for review. The last shareable result stays in memory for up to five minutes and clears on lock. Try “Share this sketch with my other phone” or “Do the same on Second Phone” after an eligible task.
 
 <p align="center"><img src="chat.png" width="225" alt="A conversation with Blu"> <img src="settings.png" width="225" alt="Day and Night with five settings groups"> <img src="models.png" width="225" alt="AI and model connections"></p>
 
 ## Speech and AI
 
+**Online speech** prioritizes a paired Muse when enabled. Blu sends a voice note and uses the transcript tied to that note. A connected Gemini or OpenAI key with voice enabled can handle recognition if Muse is unavailable. With AgentRouter or ChatGPT sign-in, mic taps can use Android’s online speech service. Select **English (India)** for Indian English. A supported service can also understand Hindi or mixed Hindi and English. Availability varies by account, Android version and speech service. The meter in **Voice & listening** shows the input level.
+
+**Muse** accepts a Muse Pair QR or a pairing file. For Bluetooth setup, get a Muse SDK token from [Muse Gadgets](https://gadgets.muse.ai/settings/sdk-tokens), then add Freefall from Devices in Muse on the other phone. Freefall protects pairing details using Android Keystore. Pair separately in **Phones** to transfer files or request actions on another phone. Muse gets the first try at voice, chat and supported tasks. Sharing visible controls is optional. Muse receives no screenshots from this integration.
+
+**AgentRouter** checks your key against the [AgentRouter](https://agentrouter.org/) catalogue and selects a compatible text model. **ChatGPT** supports account sign-in or an OpenAI API key. Use a Gemini or OpenAI key for photo analysis, image generation and web price comparisons. Availability, billing and quotas vary by service.
+
+<p align="center"><img src="providers-day.png" width="225" alt="Provider choices in Day mode"> <img src="muse-setup.png" width="225" alt="QR, file and Bluetooth setup for Muse"> <img src="agentrouter-setup.png" width="225" alt="AgentRouter setup"></p>
+
 **Local voice** works independently of a Google account. When available, the Android on-device recognizer shows partial results, allows a pause between words and retries a timeout or empty result once. Android 13 and later may offer a missing language pack. Tap a transcript on Home to correct it.
 
-**Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB of dependencies, including Vosk, Whisper Base English and, when needed, Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper checks activated requests. Wake detection and the rolling audio buffer stay on the phone. Offline spoken replies prefer an installed offline Google voice with the selected accent, then another local Android voice or Piper.
+**Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB of dependencies, including Vosk, Whisper Base English and, when needed, Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper can check activated requests when online speech is unavailable. Wake detection and the rolling audio buffer stay on the phone. Offline spoken replies prefer an installed offline Google voice with the selected accent, then another local Android voice or Piper.
 
 Wait for the wake prompt. Say “Hey Freefall, open camera” or say the name, wait for the wave and give your request. Follow-up listening lasts 45 seconds, or 12 seconds with **Continue listening** off. Locking suspends listening and cancels active commands. When you return, Freefall checks the recorder and recovers after interruptions if hands-free voice is enabled. Use **End session** to stop voice and disconnect phones. Open Freefall again after reboot or a force stop. The Android assistant gesture and Quick Settings tile are optional.
 
-**Connect AI** on Home accepts an API key from [Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI API platform](https://platform.openai.com/api-keys). Gemini offers a limited free tier. OpenAI API usage is billed separately from ChatGPT. Model availability and quotas depend on the account. Freefall checks the provider’s model catalogue, preferring Gemini 4 Hydrogen when available or a compatible OpenAI model. If Google reports that a model is unavailable, Blu can retry with another supported model from the same key. For a second connection, go to **Settings → AI & models → AI & voice → Add backup key**. Connect another Gemini or OpenAI key. If the provider reports exhausted quota, Blu announces the change once. A rejected request can be retried with the backup, including a selected photo or voice clip if voice is enabled on both connections. Previous chat history and screen access do not carry over. A phone action already in progress is never replayed. Temporary rate limits, bad credentials and network failures leave your connection unchanged. Both keys stay in memory for the current session.
+**Connect AI** on Home opens the provider picker. The Gemini and ChatGPT cards accept an API key from [Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI API platform](https://platform.openai.com/api-keys). Gemini offers a limited free tier. OpenAI API usage is billed separately from ChatGPT. Model availability and quotas depend on the account. Freefall checks the provider’s model catalogue, preferring Gemini 4 Hydrogen when available or a compatible OpenAI model. If Google reports that a model is unavailable, Blu can retry with another supported model from the same key. For a second connection, go to **Settings → AI & models → AI & voice → Add backup key**. Connect another Gemini or OpenAI key. If the provider reports exhausted quota, Blu announces the change once. A rejected request can be retried with the backup, including a selected photo or voice clip if voice is enabled on both connections. Previous chat history and screen access do not carry over. A phone action already in progress is never replayed. Temporary rate limits, bad credentials and network failures leave your connection unchanged. Both keys stay in memory for the current session. Reconnect after Android ends the process.
 
 The connected model handles AI requests, image questions, sketches and searches for this session. When available, a compatible Gemini Flash model handles speech recognition. Fast phone shortcuts can still run locally. **Use Gemini for voice** or **Use OpenAI for voice** is selected when connecting. You can turn it off before connecting or switch to offline voice later. The provider can receive up to 16 seconds of command audio after a microphone tap or a verified wake phrase. When you say the name separately, one command can follow within 12 seconds. Wake detection, uncertain audio and extended follow-ups stay local. If cloud recognition fails, Blu can try an installed Whisper pack. Guidance and replies can use cloud speech, with local speech as a fallback.
 
@@ -52,6 +61,11 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 
 | Example | What to check |
 | --- | --- |
+| “Open settings” | In Telegram or WhatsApp, Blu looks for that app’s settings. Say “Open phone settings” for Android. |
+| “Open Rakesh’s status” | From WhatsApp, opens Updates and looks for one matching visible status. |
+| “Send this through WhatsApp to Maya” | Uses the recent draft or attachment. Say “through Messages” for the default SMS app. |
+| “Send hello to Maya via SMS” | Uses one exact contact or a spoken phone number. Review in Messages. Carrier fees may apply. |
+| “Open YouTube and GitHub in separate tabs on Phone 3” | Requests two Chrome tabs on the named Android phone. “Minimize Chrome” hides Chrome. “Restore Chrome tabs” reopens the retained session. Deleted tabs cannot be recovered. |
 | “Telegram pe Study Club group kholo aur latest post padho” | Matches a unique result, checks the chat header and asks before reading the newest identifiable post on screen. |
 | “Open Telegram then open the Study Club group then type Meet at six and send it” | Checks the title, draft and Send button. Existing drafts stay untouched. |
 | “Follow @rahul on Instagram” | Checks the profile name and Follow button. Following or Requested means Blu can stop. |
@@ -74,7 +88,7 @@ CameraX opens a live preview and focuses near the centre. Tap the preview to can
 
 ## Circle to Search and shopping
 
-1. Tap **+** on Home, choose a photo or screenshot and tap the preview to circle an item. While viewing an item in another app, say “Hey Blu, circle to search the shirt in this image”. This second option uses a temporary capture on Android 11+ with Freefall screen assistance. Android 14+ supports capturing the app window directly. Locked and protected content is unavailable.
+1. Tap **+** on Home and choose a photo or screenshot. Say “CTS” or “Circle to Search” to select an area manually. An explicit request like “compare prices for this shirt” starts the comparison immediately. While viewing an item in another app, say “Hey Blu, circle to search the shirt in this image”. This second option uses a temporary capture on Android 11+ with Freefall screen assistance. Android 14+ supports capturing the app window directly. Locked and protected content is unavailable.
 2. Tap the item or draw a loop. **Identify** sends the selected image area and item hint to your connected provider. Pixels outside the oval are masked. Without a connection, read a printed label on the phone or type a search.
 3. Check the search terms. Choose **All stores** for your region or choose an individual store, then tap **Compare prices**. The shop or browser receives the search terms. Screen assistance can compare visible, readable prices in a single currency and show up to three matches. The card below uses example prices.
 4. Tap a row or say “Open the second item”. Try another shop using the buttons or “Search this on Myntra”. In a supported store app, choose **Review for bag** or say “Add the 750 rupee one to my bag”. Blu checks the product and price again before a single reviewed Add tap. Select sizes, check shipping and complete checkout yourself.
@@ -113,6 +127,12 @@ Try “Set a weekday alarm for 7:30 AM”. Android Clock handles the alarm. On s
 | “Open Maps and go to saved places” | Checks visible labels and can request an on-device navigation suggestion if available. |
 | “Take a photo on Second Phone and send it back” | Requests a visible capture and a reviewed local transfer from the paired phone. |
 
+For Wi-Fi, try “Connect to Wi-Fi named Home with password capital C one two three four five six R small”. In spelling mode, Blu understands “capital C” or “C capital”, digit names, “space”, “dash”, “dot” and “at sign”. Quoted typed passwords keep their spaces. Android 11 or newer can present a WPA2 network for approval. Otherwise enter the details in Android Wi-Fi settings. For privacy, type credentials or use Android settings directly. An online speech provider receives the audio before Blu can recognize a password. Freefall keeps recognized credentials out of recent actions and paired requests.
+
+Try “Pair with Wave via Bluetooth”. A single matching discoverable device can start Android pairing after Bluetooth access is granted. Already paired accessories, ambiguous names and disconnect requests use the system panel. Approve any Android pairing prompts yourself.
+
+Say “Show numbers” and “Tap three”. “Hide numbers” dismisses the labels. Under **Settings → Android controls**, **Excluded apps** pauses screen control for chosen apps. **Recent actions** shows up to twenty action types, outcomes and durations and clears on lock.
+
 For unfamiliar apps, use visible labels. In a single ordered list, try “Highlight the second item” or “Dusra result kholo”. Try “In Gallery go to Library then choose Landscapes” or “Use Field Book to open Projects then fill Title with April then turn on Grid”. A local goal supports up to eight steps and fourteen navigation attempts. Freefall can scroll up to five times for a result. It pauses on repeated screens, missing controls or ambiguous recipients. Voice gestures such as “double tap at 210 450” use display pixels and require review.
 
 ## Link phones
@@ -122,7 +142,7 @@ Open **Phones** on Home and keep both devices unlocked. Choose the same tab on b
 - **Local Wi-Fi** works on the same Wi-Fi or hotspot. Tap **Show pairing code** on one phone and **Scan a code** on the other. Each code lasts two minutes and contains a fresh TLS certificate pin and a one-use token. Show a new code for the third phone. Guest Wi-Fi may block device-to-device connections.
 - **Nearby** uses Google Play services. Keep Bluetooth and Wi-Fi on. Choose **Make visible** on one phone, then **Scan for phones** on the other. Choose a discovered phone and verify the same digits on both before accepting. Radar markers represent discoveries and do not estimate distance.
 
-If both phones have the same name, Freefall uses temporary names such as Phone 2 for this session. Switching tabs cancels pending pairing and keeps established connections.
+On the main phone the two live connections have stable slots, **Phone 2** and **Phone 3**. Tap a connected name and choose **Rename on this phone** to use a nickname for this link. A rename keeps its number. On a joined phone, say “Main Phone”. To end a link, say “Disconnect Phone 3” on the main phone or “Disconnect from the main phone” on the other device. Switching tabs keeps established connections.
 
 <p align="center"><img src="phones.png" width="215" alt="Pair over local Wi-Fi"> <img src="nearby.png" width="215" alt="Discover a nearby phone"></p>
 
@@ -130,7 +150,13 @@ With exactly one peer connected, use “my other phone” in a request. When two
 
 To move a short note, keep Freefall open on the source phone and say “Copy text from Phone 2 and paste it into Chrome on Phone 1” on the destination. The source chooses and reviews the text. The request expires after 90 seconds. The destination reviews the text and the empty field before pasting. The form stays unsubmitted. Passwords, one-time codes and authentication prompts belong on the original phone.
 
-Both phones must be unlocked and connected for paired actions. The receiving phone reviews incoming requests. A paired capture uses a visible countdown and preview before transfer. Direct transfers support up to 8 MB. Use Android’s share sheet for larger files. Local pairing does not stream screens or relay commands over the internet.
+Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. The receiving phone reviews incoming requests. With **Review routine actions** off, you can enable **Allow quick commands** for one link for app launches, Chrome tasks and playback. Other requests still require approval. Receipts show whether the receiving phone started or declined a task. Check the result in the destination app.
+
+Attach a photo and say “Send this pic to Phone 3”. For videos and other files, try “Share a video on both phones” or “Send a file to Phone 2”. Blu uses the existing Wi-Fi or Nearby connection. In another app, open the file and say “Select this file and share it to Phone 3”. The app needs to expose the item and Share control and grant access to the original. Choose **Freefall** in Android’s share sheet if prompted. If the item is ambiguous or protected, use “Send a file” to open Android’s picker. WhatsApp and Messages can require a final selection or Send tap. Some SMS apps cannot attach every file type.
+
+Update both phones to build 12 for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown and review. Local pairing does not stream screens or relay commands over the internet.
+
+<p align="center"><img src="paired-Night.png" width="215" alt="Paired phone handoff in Night mode"> <img src="android-controls.png" width="215" alt="Android permissions and recent actions"> <img src="voice-settings.png" width="215" alt="Voice preferences and input level"></p>
 
 ## Permissions and limits
 
@@ -159,7 +185,7 @@ Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash 
 
 ```sh
 ./scripts/model.sh
-./gradlew :app:testDebugUnitTest :freedive:testControlDebugUnitTest :app:lintDebug :freedive:lintControlDebug :app:assembleDebug
+./gradlew :app:testDebugUnitTest :freedive:testControlDebugUnitTest :muse:testDebugUnitTest :muse:lintDebug :app:lintDebug :freedive:lintControlDebug :app:assembleDebug
 ```
 
 For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. The key alias is skydive. Run `./gradlew :app:assembleRelease`. Keep signing files outside Git.
@@ -173,5 +199,7 @@ Set `SKY_RENDER_DIR` to an existing directory to export PNG screenshots from `Bl
 Earlier desktop replays used synthetic speech with both English profiles. Of 24 Freefall and Blu command runs, 23 yielded a usable request. The India profile missed the wake cue for a selfie request. Both profiles ignored all three unrelated clips. These samples do not establish real-world accuracy. Test a live microphone, camera hardware, signed-in apps, provider access and paired devices before relying on a specific workflow.
 
 The controller builds on [Freedive](../freedive/README.md). [Freedive’s beta](https://github.com/LarryWg/freedive/tree/ea63e3d014383e37894c43fbda9b9b1d4efbc623) informed list ordering and verification. Freefall adapts Freedive’s validated stroke format and streaming parser for Sketchbook and overlays. See the [MIT license](../freedive/LICENSE). [Droid’s task pages](https://github.com/AlexanderDetkov/droid/blob/38bc2769c256e64c738b68fa899b092338e04504/docs/how-it-works.md) inspired the native price card. [SkyPhone](https://github.com/qybaihe/skyphone/tree/61993f4bf1bc6bc2f003dc6e464571f59941f582) informed window coordinate mapping and app resolution. These features run through Android’s public APIs and do not require root or wireless debugging.
+
+[MuseDive for Android](../muse/README.md) supplies the Apache 2.0 Muse pairing and voice-note implementation. [Silero VAD](https://github.com/snakers4/silero-vad) detects speech during mic taps under its [MIT license](../app/src/main/assets/licenses/silero-vad.txt). The provider picker uses [LobeHub icons](../app/src/main/assets/licenses/lobehub.txt) and service marks from Muse and AgentRouter. [Mobilerun Portal](https://github.com/droidrun/mobilerun-portal/tree/be03a6744bcf61be8f8e818081832c86a383b0a0) and [Skydive for iOS](https://github.com/JuanQuenga/skydive-ios/tree/10456012c84261a648005dc594c07bde4c5a5370) informed screen navigation and task feedback. The shipped client runs on Android.
 
 Other interaction references include [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/). See [library integration and licensing](../freedive/README.md) for the upstream Freedive attribution.
