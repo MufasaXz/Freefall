@@ -116,6 +116,8 @@ class LiveSettings : Activity() {
         action.isEnabled = pending == null
         when {
             active -> offer(R.string.live_end, getString(R.string.live_running)) { LiveCallService.stop() }
+            PrivateApps.get(this).isNotEmpty() ->
+                offer(R.string.pip_settings, getString(R.string.live_private_apps)) { finish() }
             model == null || !model.config.supportsLiveVideo ->
                 offer(R.string.live_choose_planner, getString(R.string.live_planner_hint)) {
                     startActivity(Intent(this, ModelSettings::class.java).setAction(CHOOSE_PLANNER))

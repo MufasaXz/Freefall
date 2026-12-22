@@ -444,8 +444,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     class Changed(msg: String) : Exception(msg)
 
     private suspend fun waitFor(reason: String, find: (Page) -> Int): Pair<Page, Int> {
-        repeat(30) { attempt ->
-            delay(
+        val deadline = android.os.SystemClock.elapsedRealtime() + 7250L
+        for (attempt in 0..120) {
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) break
+            screen.awaitUpdate(
                 when (attempt) {
                     0 -> 30L
                     1 -> 70L
@@ -453,7 +455,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     else -> 260L
                 }
             )
-            val page = snapshot() ?: return@repeat
+            val page = snapshot() ?: continue
             val i = find(page)
             if (i >= 0) return page to i
         }
@@ -470,6 +472,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (sky.guide) throw Changed("Guide mode is on.")
         val task = sky.engine.task
         task?.phase = TaskState.Phase.ACT
+        val began = android.os.SystemClock.elapsedRealtime()
         val node = nodes[index]
         val before = node.rect()
         if (
@@ -519,6 +522,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val changed =
             after != null && (after.window != page.window || after.controls != page.controls)
         task?.remember(action, if (ok) "accepted" else "declined", changed)
+        sky.activityLog.record(
+            if (text == null) ActionLog.Kind.TAP else ActionLog.Kind.INPUT,
+            when {
+                text != null && after?.controls?.any { it.editable && it.value == text } == true ->
+                    ActionLog.Outcome.VERIFIED
+                changed -> ActionLog.Outcome.CHANGED
+                ok -> ActionLog.Outcome.UNCHANGED
+                else -> ActionLog.Outcome.FAILED
+            },
+            began,
+        )
         android.util.Log.d("FreefallAction", "action=$action accepted=$ok screen_changed=$changed")
         if (after == null || after.window != page.window) {
             if (!ok) throw Changed("The app changed.")
@@ -1162,13 +1176,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val reason = "I couldn’t verify a playable track. Check ${request.player.label}."
         // Some players accept a media or web intent but only show their home page.
         // Allow a short landing animation, then use the player's own search once.
-        var observations = 0
+        val fallbackAt = android.os.SystemClock.elapsedRealtime() + 700L
         val (landing, _) =
             waitFor(reason) { page ->
                 if (started() || request.playing(page)) throw Changed(confirmed)
                 if (
                     request.hasQuery(page) ||
-                        ++observations >= 5 && page.controls.any { it.search || it.searchButton }
+                        android.os.SystemClock.elapsedRealtime() >= fallbackAt &&
+                            page.controls.any { it.search || it.searchButton }
                 )
                     0
                 else -1
@@ -1349,6 +1364,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     }
 
     private suspend fun scroll(page: Page, index: Int, down: Boolean) {
+        val began = android.os.SystemClock.elapsedRealtime()
         val node = nodes[index]
         val before = node.rect()
         if (
@@ -1366,9 +1382,19 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         screen.acted()
         val action = if (down) Node.ACTION_SCROLL_FORWARD else Node.ACTION_SCROLL_BACKWARD
         val accepted = node.performAction(action)
-        delay(640)
+        val end = android.os.SystemClock.elapsedRealtime() + 1200L
+        if (screen.awaitUpdate(640)) {
+            while (android.os.SystemClock.elapsedRealtime() < end && screen.awaitUpdate(140)) {
+                /* wait for scrolling to settle */
+            }
+        }
         val next = snapshot()
         val changed = next != null && (next.window != page.window || next.controls != page.controls)
+        sky.activityLog.record(
+            ActionLog.Kind.SCROLL,
+            if (changed) ActionLog.Outcome.CHANGED else ActionLog.Outcome.UNCHANGED,
+            began,
+        )
         sky.engine.task?.remember("scroll", if (accepted) "accepted" else "declined", changed)
         android.util.Log.d(
             "FreefallAction",

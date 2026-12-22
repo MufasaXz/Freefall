@@ -32,7 +32,8 @@ class LiveCallService : Service() {
         val id = UUID.randomUUID().toString()
         val access = model.access
         val quick = controls.quickNavigation
-        fun valid() = ModelSession.current === model && model.config.supportsLiveVideo &&
+        fun valid() = PrivateApps.get(controls).isEmpty() && ModelSession.current === model &&
+            model.config.supportsLiveVideo &&
             model.access == access && access != ScreenAccess.GOAL && controls.quickNavigation == quick &&
             controls === ControlService.connected && controls.showing &&
             !controls.getSystemService(KeyguardManager::class.java).isKeyguardLocked &&

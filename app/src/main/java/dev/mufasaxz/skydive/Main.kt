@@ -2822,6 +2822,67 @@ class Main : ComponentActivity() {
         }
     }
 
+    private fun privateApps() {
+        val selected = dev.freedive.PrivateApps.get(this).toMutableSet()
+        lifecycleScope.launch {
+            val choices =
+                withContext(Dispatchers.IO) {
+                    packageManager
+                        .queryIntentActivities(
+                            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                            0,
+                        )
+                        .filter { it.activityInfo.packageName != packageName }
+                        .map {
+                            it.activityInfo.packageName to it.loadLabel(packageManager).toString()
+                        }
+                        .distinctBy { it.first }
+                        .sortedBy { it.second.lowercase() }
+                }
+            if (page != "android" || sky.ui !== this@Main) return@launch
+            val duplicate = choices.groupingBy { it.second }.eachCount()
+            AlertDialog.Builder(this@Main)
+                .setTitle("Exclude apps")
+                .setMultiChoiceItems(
+                    choices
+                        .map { (pkg, name) -> if (duplicate[name] == 1) name else "$name · $pkg" }
+                        .toTypedArray(),
+                    BooleanArray(choices.size) { choices[it].first in selected },
+                ) { _, i, checked ->
+                    if (checked) selected.add(choices[i].first)
+                    else selected.remove(choices[i].first)
+                }
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    if (selected.isNotEmpty()) {
+                        if (aiAvailable) BluControl.stop()
+                        sky.engine.cancel()
+                        sky.screen?.clear()
+                    }
+                    dev.freedive.PrivateApps.save(this@Main, selected)
+                    showPage("android")
+                }
+                .show()
+        }
+    }
+
+    private fun activityReport() {
+        val entries = sky.activityLog.items()
+        val report =
+            entries.joinToString("\n\n") {
+                "${it.kind.title}   ·   ${it.millis} ms\n${it.outcome.title}"
+            }
+        AlertDialog.Builder(this)
+            .setTitle("Recent actions")
+            .setMessage(report.ifEmpty { "No actions since unlock." })
+            .setPositiveButton("Close", null)
+            .apply {
+                if (entries.isNotEmpty())
+                    setNegativeButton("Clear") { _, _ -> sky.activityLog.clear() }
+            }
+            .show()
+    }
+
     private fun settings() {
         if (page == "settings") {
             nav("Home") { showPage("home") }
@@ -3101,6 +3162,22 @@ class Main : ComponentActivity() {
         val system = section("ANDROID")
         system.setting(R.drawable.shield, "Permissions", "Microphone, camera and screen access") {
             showPage("access")
+        }
+        val excluded = dev.freedive.PrivateApps.get(this).size
+        system.setting(
+            R.drawable.shield,
+            "Excluded apps",
+            if (excluded == 0) "Pause screen control for private apps"
+            else "$excluded excluded · Full-screen sharing off",
+        ) {
+            privateApps()
+        }
+        system.setting(
+            R.drawable.bubble,
+            "Recent actions",
+            "Timing and results only · Clears on lock",
+        ) {
+            activityReport()
         }
         if (sky.screen == null)
             system.setting(R.drawable.wave, "Drawings and wave over apps") { borderPermission() }
