@@ -36,6 +36,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     private val original = connectedSession()
     @Volatile private var replacement: CloudVoice? = null
     @Volatile private var fallbackModel: String? = null
+    @Volatile private var speechModel: String? = null
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
 
@@ -154,6 +155,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             when (service) {
                 Provider.GEMINI -> {
                     val data = result.getJSONArray("models")
+                    speechModel = selectModel(data, speech = true)
                     selectModel(data).also { primary -> fallbackModel = selectModel(data, primary) }
                 }
                 Provider.OPENAI -> selectOpenAI(result.getJSONArray("data"))
@@ -174,6 +176,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 homeRequests = true
                 voiceConsent = useVoice
                 fallbackModel = this@CloudVoice.fallbackModel?.takeUnless { it == model }
+                speechModel = this@CloudVoice.speechModel
             }
         synchronized(ModelSession) {
             if (!backup) ModelSession.current = candidate
@@ -372,7 +375,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             check(stillConnected())
             return execute(body, search = !generate, image = generate)
         }
-        val result = if (generate) request(config.model) else readWithModel(::request)
+        val result = if (generate) request(config.model) else readWithModel(request = ::request)
         check(stillConnected())
         return result
     }
@@ -507,13 +510,19 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
 
     // Only read-only requests can try a compatible model from this same key's catalogue.
     // Never replay a command or retry a dropped connection, quota failure or unclear reply.
-    internal fun readWithModel(request: (String) -> JSONObject): JSONObject {
+    internal fun readWithModel(
+        speech: Boolean = false,
+        request: (String) -> JSONObject,
+    ): JSONObject {
         val session = requireNotNull(original)
         check(stillConnected() && service == provider)
+        val primary =
+            if (speech) session.speechModel ?: session.config.model else session.config.model
         return try {
-            request(session.config.model)
+            request(primary)
         } catch (e: Failure) {
-            val fallback = session.fallbackModel
+            val fallback =
+                if (primary == session.config.model) session.fallbackModel else session.config.model
             if (
                 service != Provider.GEMINI ||
                     fallback == null ||
@@ -533,11 +542,12 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         val config = requireNotNull(original).config
         val wav = encode(samples)
         try {
-            val response = readWithModel { model ->
-                val body = audio(config.token, model, wav, indian)
-                check(validRecording())
-                execute(body)
-            }
+            val response =
+                readWithModel(speech = true) { model ->
+                    val body = audio(config.token, model, wav, indian)
+                    check(validRecording())
+                    execute(body)
+                }
             check(validRecording())
             return when (service) {
                 Provider.OPENAI -> (response.opt("text") as? String)?.let(::cleanTranscript)
@@ -688,7 +698,11 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             return planners.firstOrNull { it in available }
         }
 
-        internal fun selectModel(models: JSONArray, exclude: String? = null): String? {
+        internal fun selectModel(
+            models: JSONArray,
+            exclude: String? = null,
+            speech: Boolean = false,
+        ): String? {
             val available = mutableSetOf<String>()
             for (i in 0 until models.length()) {
                 val item = models.optJSONObject(i) ?: continue
@@ -704,6 +718,15 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 if ((0 until methods.length()).any { methods.optString(it) == "generateContent" })
                     available.add(id)
             }
+            if (speech)
+                return listOf(
+                        "gemini-3.8-flash",
+                        "gemini-3.6-flash",
+                        "gemini-3.5-flash-lite",
+                        "gemini-3.1-flash-lite",
+                        "gemini-2.5-flash",
+                    )
+                    .firstOrNull { it in available }
             return geminiPlanners.firstOrNull { it in available }
         }
 

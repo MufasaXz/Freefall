@@ -172,7 +172,7 @@ internal class SpeechBoundary {
             last = elapsed
         }
         // Give multi-part instructions more time between phrases than quick requests.
-        val silence = if (voiced > 24000) 17280 else 14080
+        val silence = if (voiced > 24000) 16000 else 11520
         return (speech && elapsed - last >= silence) || (!speech && elapsed >= 96000)
     }
 }
