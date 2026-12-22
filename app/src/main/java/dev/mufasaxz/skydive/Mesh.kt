@@ -110,7 +110,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private val pending = mutableMapOf<String, String>()
     private val partial = mutableMapOf<String, Pair<String, ByteArrayOutputStream>>()
     @Volatile private var attempt = 0
-    private var connectingSocket: SSLSocket? = null
+    private val contenders = mutableSetOf<SSLSocket>()
+    @Volatile private var connectingSocket: SSLSocket? = null
     private var requested: String? = null
     private var timer: Job? = null
     private var lifecycle: ConnectionLifecycleCallback? = null
@@ -139,10 +140,26 @@ class Mesh(private val session: Session, private val sky: Sky) {
         private set
 
     val canJoin
-        get() = peers.isEmpty()
+        get() = peers.size < 2
 
     val canHost
-        get() = peers.isEmpty() || hosting && peers.size < 2
+        get() = peers.size < 2
+
+    internal fun nextSlot(): Int {
+        // A client can invite a third phone without losing its Main Phone link.
+        val used =
+            peers.values.map {
+                alias(it)
+                it.slot
+            }
+        val local =
+            when (sky.name.lowercase()) {
+                "phone 2" -> 2
+                "phone 3" -> 3
+                else -> if (1 in used) 2 else 1
+            }
+        return listOf(2, 3, 1).firstOrNull { it != local && it !in used } ?: 0
+    }
 
     val connecting
         get() = requested != null || pending.isNotEmpty()
@@ -171,6 +188,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
         invite = null
         val oldServer = server
         server = null
+        val losing = contenders.toList()
+        contenders.clear()
+        if (losing.isNotEmpty())
+            scope.launch(Dispatchers.IO) {
+                losing.forEach { socket -> runCatching { socket.close() } }
+            }
         val socket = connectingSocket
         connectingSocket = null
         runCatching { oldServer?.close() }
@@ -312,30 +335,68 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
                 return@launch
             }
-            var reached = false
             val wifi = runCatching { localNetworks().firstOrNull() }.getOrNull()
-            // A phone may prefer mobile data on a Wi-Fi network without internet.
-            val networks = listOf(wifi, null).distinct()
-            for (network in networks) for (ip in data.addresses) {
-                if (!isActive || version != attempt) return@launch
-                val connected = runCatching {
-                    (ssl.socketFactory.createSocket() as SSLSocket).use { socket ->
-                        withContext(Dispatchers.Main) {
-                            check(current(version) && sky.unlocked)
-                            connectingSocket = socket
-                        }
-                        network?.bindSocket(socket)
-                        socket.connect(InetSocketAddress(ip, data.port), 2400)
-                        reached = true
-                        connect(socket, data.key, version, chosen)
-                    }
+            // A hotspot may have no default Internet route. Race the pinned TLS
+            // handshakes, staggered so a fast local connection needs only one socket.
+            // Only the verified winner ever sees the single-use invitation.
+            val routes =
+                listOf(wifi, null).distinct().flatMap { network ->
+                    data.addresses.map { network to it }
                 }
-                if (connected.isSuccess) return@launch
+            val reached = java.util.concurrent.atomic.AtomicBoolean()
+            supervisorScope {
+                routes
+                    .mapIndexed { index, (network, ip) ->
+                        launch {
+                            delay(index * 115L)
+                            if (!current(version) || reached.get()) return@launch
+                            runCatching {
+                                (ssl.socketFactory.createSocket() as SSLSocket).use { socket ->
+                                    try {
+                                        withContext(Dispatchers.Main) {
+                                            check(
+                                                current(version) &&
+                                                    sky.unlocked &&
+                                                    connectingSocket == null
+                                            )
+                                            contenders.add(socket)
+                                        }
+                                        network?.bindSocket(socket)
+                                        socket.connect(InetSocketAddress(ip, data.port), 2200)
+                                        socket.soTimeout = 3800
+                                        socket.tcpNoDelay = true
+                                        socket.startHandshake()
+                                        if (!reached.compareAndSet(false, true)) return@use
+                                        val others =
+                                            withContext(Dispatchers.Main) {
+                                                check(
+                                                    current(version) &&
+                                                        sky.unlocked &&
+                                                        connectingSocket == null
+                                                )
+                                                connectingSocket = socket
+                                                contenders.remove(socket)
+                                                contenders.toList().also { contenders.clear() }
+                                            }
+                                        others.forEach { other -> runCatching { other.close() } }
+                                        connect(socket, data.key, version, chosen)
+                                    } finally {
+                                        withContext(NonCancellable + Dispatchers.Main) {
+                                            contenders.remove(socket)
+                                            if (connectingSocket === socket) connectingSocket = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .joinAll()
             }
             withContext(Dispatchers.Main) {
-                if (current(version) && peers.isEmpty())
+                if (current(version))
                     cancelPairing(
-                        if (reached) "The code may have expired. Show a new code and scan again."
+                        if (reached.get())
+                            "The code may have expired. Show a new code and scan again."
                         else
                             "Can’t reach the other phone. Join the same Wi-Fi or hotspot. Guest Wi-Fi may block pairing."
                     )
@@ -343,7 +404,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
         timeout(
             version,
-            18000,
+            11000,
             "Connection timed out. Check both phones are on the same Wi-Fi or hotspot.",
         )
     }
@@ -351,7 +412,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private suspend fun connect(client: SSLSocket, key: String?, version: Int, localName: String) =
         client.use { socket ->
             socket.soTimeout = 8000
-            socket.startHandshake()
+            socket.tcpNoDelay = true
+            if (key == null) socket.startHandshake()
             val input = DataInputStream(socket.getInputStream().buffered())
             val output = DataOutputStream(socket.getOutputStream().buffered())
             if (key != null) {
@@ -427,9 +489,16 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
 
     private fun add(remote: String, link: Link, localName: String): Boolean {
-        if (remote.isBlank() || !sky.unlocked || peers.size >= (if (hosting) 2 else 1)) return false
-        if (!hosting) nickname = pairName(localName, listOf(remote))
-        link.slot = if (!hosting) 1 else (2..3).first { n -> peers.values.none { it.slot == n } }
+        if (
+            remote.isBlank() ||
+                !sky.unlocked ||
+                peers.size >= 2 ||
+                peers.values.any { it.id == link.id }
+        )
+            return false
+        if (!hosting && peers.isEmpty()) nickname = pairName(localName, listOf(remote))
+        link.slot = if (!hosting && peers.isEmpty()) 1 else nextSlot()
+        if (link.slot == 0) return false
         val auto = alias(link)
         val name =
             pairName(
@@ -522,8 +591,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
                                     return
                                 val name = Commands.device(info.endpointName)
                                 if (name.isBlank()) return
+                                val first = endpoints.isEmpty()
                                 endpoints[id] = name
-                                if (!connecting) update("Choose the phone you want to connect to.")
+                                if (!connecting) {
+                                    update("Choose the phone you want to connect to.")
+                                    if (first && sky.unlocked) sky.ui?.localNotice("Found one!")
+                                }
                             }
 
                             override fun onEndpointLost(id: String) {
@@ -559,6 +632,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         lifecycle = listener
         timeout(version, 35000, "No response. Make both phones visible and try again.")
         runCatching {
+                nearby().stopDiscovery()
                 nearby().requestConnection(chosen, id, listener).addOnFailureListener {
                     if (current(version))
                         cancelPairing("Couldn’t reach $name. Move closer and scan again.")

@@ -309,6 +309,8 @@ class PhoneTaskTest {
                 clock.idle()
             }
             label("Phones").performClick()
+            assertTrue(label("Add Phone 3").isEnabled)
+            assertTrue(mesh.canHost && mesh.canJoin)
             option(1)
             ShadowAlertDialog.getLatestAlertDialog()
                 .getButton(AlertDialog.BUTTON_POSITIVE)
@@ -438,6 +440,9 @@ class PhoneTaskTest {
             client.join(requireNotNull(host.invite))
             await { host.peers.size == 1 && client.peers.size == 1 }
             val other = host.peers.values.single()
+            assertTrue(host.canHost && client.canHost && host.canJoin && client.canJoin)
+            assertEquals(3, host.nextSlot())
+            assertEquals(3, client.nextSlot())
             assertEquals("Phone 2", sender.name)
             assertEquals("Main Phone", receiver.name)
             host.allowQuick(other, true)
