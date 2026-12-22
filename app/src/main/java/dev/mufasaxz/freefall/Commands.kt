@@ -301,7 +301,8 @@ object Commands {
 
     val stop = setOf("stop", "pause", "never mind", "cancel", "take over", "stop now")
 
-    private val wakeNames = listOf("freefall", "free fall", "free full", "free fal", "free four", "free foil")
+    private val wakeNames =
+        listOf("freefall", "free fall", "free full", "free fal", "free four", "free foil")
 
     fun isDefaultWake(name: String) = clean(name) in wakeNames
 
@@ -330,8 +331,15 @@ object Commands {
                 else it
             }
         return when {
-            isDefaultWake(name) && (keyword.startsWith("hey free fall") || keyword.startsWith("free fall [unk]")) ->
+            isDefaultWake(name) &&
+                (keyword.startsWith("hey free fall") || keyword.startsWith("free fall [unk]")) ->
                 once
+                    ?.replaceFirst(
+                        Regex(
+                            """(?i)^(?:a|hey) free ?falls[., ]+(?=(?:(?:can you|please) )?(?:draw|sketch) )"""
+                        ),
+                        "Hey Freefall ",
+                    )
                     ?.replaceFirst(Regex("""(?i)^(?:a|they|day|yeah) (free ?fall)\b"""), "Hey $1")
                     ?.replaceFirst(
                         Regex("""(?i)^victoryfall(?=[, .]+(?:show|what|tell) )"""),
@@ -349,7 +357,9 @@ object Commands {
         // A clipped general transcript can still have an unambiguous keyword.
         // This only asks the second decoder to verify the wake and command together.
         val cue = clean(key).removePrefix("[unk] ")
-        if (isDefaultWake(name) && cue.startsWith("hey free fall")) return true
+        if (words.contains("free falling") || words.contains("freefalling")) return false
+        if (isDefaultWake(name) && (cue == "hey free fall" || cue.startsWith("hey free fall ")))
+            return true
         if (acceptsBlu(name) && (cue == "hey blue" || cue.startsWith("hey blue "))) return true
         if (
             acceptsBlu(name) &&
@@ -451,10 +461,7 @@ object Commands {
         val spoken =
             heard(
                 if (named && isDefaultWake(wake))
-                    clean.replace(
-                        Regex("(?i)^(?:hey )?free(?:fal|full|foil|four) "),
-                        "freefall ",
-                    )
+                    clean.replace(Regex("(?i)^(?:hey )?free(?:fal|full|foil|four) "), "freefall ")
                 else clean,
                 wake,
                 !named,

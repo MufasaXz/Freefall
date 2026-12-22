@@ -2003,6 +2003,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 result.await()
             }
         if (accepted != true) {
+            sky.recent.stopRetry()
             screen.dismiss()
             throw Changed("Stopped before making changes.")
         }

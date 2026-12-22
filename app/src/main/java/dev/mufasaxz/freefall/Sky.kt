@@ -50,7 +50,13 @@ class Sky : Application() {
         prefs
             .edit()
             .putString("theme", theme)
-            .apply { if (Commands.isDefaultWake(wake)) putString("wake", "Freefall") }
+            .apply {
+                if (
+                    Commands.isDefaultWake(wake) ||
+                        Apps.key(wake) == packageName.substringAfterLast('.')
+                )
+                    putString("wake", "Freefall")
+            }
             .apply()
         if (Build.VERSION.SDK_INT >= 31) {
             dev.mufasaxz.freefall.control.CloudVoice.quotaNotice = { note ->
@@ -86,6 +92,12 @@ class Sky : Application() {
                         ) != null ||
                         AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
                         GalleryBatch.parse(text) != null ||
+                        NamedDownload.parse(raw) != null ||
+                        WebQuery.parse(raw) != null ||
+                        recent.isRetry(raw) ||
+                        screen != null &&
+                            (KeyboardRequest.only(Commands.clean(raw)) ||
+                                KeyboardRequest.text(raw) != null) ||
                         MediaShare.parse(text) != null ||
                         MessageAddress.draft(text) != null ||
                         FollowUp.parse(text) != null ||
@@ -129,13 +141,17 @@ class Sky : Application() {
                     true
                 } else false
             }
-            dev.mufasaxz.freefall.control.BluControl.accessGuide = { activity -> AccessGuide.open(activity, true) }
+            dev.mufasaxz.freefall.control.BluControl.accessGuide = { activity ->
+                AccessGuide.open(activity, true)
+            }
             dev.mufasaxz.freefall.control.BluControl.startTap = { listener ->
                 val tap = VoiceTap(this, listener, listener::finish)
                 tap.start()
                 tap::stop
             }
-            dev.mufasaxz.freefall.control.BluControl.microphoneChanged = { session?.bluMicrophone(it) }
+            dev.mufasaxz.freefall.control.BluControl.microphoneChanged = {
+                session?.bluMicrophone(it)
+            }
         }
     }
 
@@ -320,7 +336,8 @@ class Session : Service() {
     private var preview = false
     @Volatile private var inputVersion = 0
     private val bluListening
-        get() = Build.VERSION.SDK_INT >= 31 && dev.mufasaxz.freefall.control.BluControl.usingMicrophone
+        get() =
+            Build.VERSION.SDK_INT >= 31 && dev.mufasaxz.freefall.control.BluControl.usingMicrophone
 
     fun bluMicrophone(inUse: Boolean) {
         if (!listening) return
@@ -872,10 +889,7 @@ class Session : Service() {
                         !Commands.verifiedBluGreeting(phrase, second, sky.wake, key) &&
                         !(Commands.isDefaultWake(sky.wake) &&
                             Commands.clean(second.orEmpty()).trimEnd('.', ',', '!', '?') in
-                                setOf(
-                                    "hey freefall",
-                                    "hey free fall",
-                                ))
+                                setOf("hey freefall", "hey free fall"))
                 ) {
                     pause()
                     sky.show("")
