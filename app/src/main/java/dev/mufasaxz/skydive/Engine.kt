@@ -63,6 +63,7 @@ class Engine(private val sky: Sky) {
         lastResearch = null
         sky.lastPhoto = null
         sky.ui?.clearAttachment()
+        sky.ui?.closeChat()
         sky.ui?.closePicture()
         cancel()
         screen?.clear()
@@ -71,6 +72,8 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        spokenChat?.stop()
+        spokenChat = null
         cancelInk()
         screen?.closePrices()
         pendingDrawing = null
@@ -128,9 +131,19 @@ class Engine(private val sky: Sky) {
     }
 
     fun run(input: String, source: String? = null, voiceFirst: String? = null) {
-        val fromPeer = source != null
         if (!sky.unlocked || input.isBlank()) return
-        val text = Commands.request(input.take(1500))
+        val ui = sky.ui?.takeIf { it.chatting && source == null }
+        val turn = ui?.chatTurn
+        val words = if (source == null) ChatIntent.words(input) else input.take(1500)
+        dispatch(words, source, voiceFirst, input.trim().take(1500))
+        // An explicit action returns to the existing Home controls. Follow-ups keep their thread.
+        if (ui != null && ui.chatTurn == turn && Commands.clean(words) !in Commands.stop)
+            ui.closeChat()
+    }
+
+    private fun dispatch(input: String, source: String?, voiceFirst: String?, original: String) {
+        val fromPeer = source != null
+        val text = Commands.request(input)
         if (!fromPeer && !sky.guide) {
             if (
                 sky.ui?.takingPhoto == true &&
@@ -174,6 +187,8 @@ class Engine(private val sky: Sky) {
                 else "Drive mode. I’ll follow your requests."
             )
         }
+        if (!fromPeer && sky.ui?.canChat == true && ChatIntent.first(input, text))
+            return converse(original, voiceFirst != null)
         if (sky.guide && s !in setOf("clear", "help")) {
             if (
                 s.startsWith("tap ") ||
@@ -319,6 +334,7 @@ class Engine(private val sky: Sky) {
                 return shop(shopping)
             }
             dev.freedive.localAnswer(text)?.let {
+                if (sky.ui?.canChat == true) return converse(original, voiceFirst != null)
                 return status(it)
             }
             if (
@@ -746,7 +762,10 @@ class Engine(private val sky: Sky) {
             val query = requireNotNull(recentSearch)
             return execute(Request.Youtube(query, query, s.endsWith("videos")))
         }
-        if (s.startsWith("ask ")) return ask(arg(), allowModel = !fromPeer)
+        if (s.startsWith("ask ")) {
+            if (!fromPeer) return converse(original, voiceFirst != null)
+            return ask(arg())
+        }
         shapeCommand(s)?.let { (tool, label) ->
             return target(label, false, tool)
         }
@@ -945,9 +964,28 @@ class Engine(private val sky: Sky) {
             status(if (ok) "Done" else "No matching control.")
             return
         }
+        if (!fromPeer && !ChatIntent.task(text)) return converse(original, voiceFirst != null)
         if (Commands.sensitive(s))
             return status("Please review that action in the app and complete it yourself.")
         ask(text, allowModel = !fromPeer)
+    }
+
+    private var spokenChat: BluChat? = null
+
+    private fun converse(question: String, spoken: Boolean) {
+        task = null
+        val ui = sky.ui
+        if (ui?.canChat == true) return ui.chatWithBlu(question, spoken)
+        val chat = BluChat()
+        spokenChat = chat
+        sky.show("Thinking…")
+        chat.ask(scope, question) { answer ->
+            if (spokenChat === chat && sky.unlocked) {
+                spokenChat = null
+                if (ChatIntent.safe(question) && ChatIntent.safe(answer)) sky.generatedReply(answer)
+                else status(answer)
+            }
+        }
     }
 
     private fun enterKey() {

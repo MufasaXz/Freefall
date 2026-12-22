@@ -541,6 +541,7 @@ class Session : Service() {
                         replies.speaking ||
                             decodeJob?.isActive == true ||
                             sky.engine.working ||
+                            sky.ui?.replying == true ||
                             sky.screen?.reviewing == true
                     ) {
                         if (awakeUntil > 0L) awakeUntil = now + followUpMs
@@ -556,6 +557,8 @@ class Session : Service() {
                 sky.update()
             }
     }
+
+    internal fun silence() = replies.stop()
 
     fun talk(text: String, allowCloud: Boolean = false) {
         if (listening && sky.unlocked) replies.say(text, allowCloud)

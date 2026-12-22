@@ -192,6 +192,28 @@ class Backdrop(c: Context) : View(c) {
             invalidate()
         }
 
+    private var chat = 0f
+    private var fade: ValueAnimator? = null
+
+    fun dialogue(open: Boolean) {
+        fade?.cancel()
+        val goal = if (open) 1f else 0f
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            chat = goal
+            invalidate()
+            return
+        }
+        fade =
+            ValueAnimator.ofFloat(chat, goal).apply {
+                duration = 440L
+                addUpdateListener {
+                    chat = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+    }
+
     private var dusk: Shader? = null
     private var glow: Shader? = null
     private var edge: Shader? = null
@@ -296,13 +318,20 @@ class Backdrop(c: Context) : View(c) {
     override fun onDraw(c: Canvas) {
         p.alpha = 255
         if (home) {
+            if (chat > 0f) {
+                c.drawColor(colors.base)
+                c.save()
+                c.scale(1f, 1f - .48f * chat)
+                c.clipRect(0, 0, width, height)
+            }
             p.shader = dusk
             c.drawPaint(p)
             p.shader = glow
             c.drawPaint(p)
             p.shader = edge
-            p.alpha = if (colors.dark) 148 else 50
+            p.alpha = ((if (colors.dark) 148 else 50) * (1 - chat)).toInt()
             c.drawPaint(p)
+            if (chat > 0f) c.restore()
             return
         }
         if (!intro) {
