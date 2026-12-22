@@ -87,7 +87,7 @@ object DeviceControls {
             .split(" ")
     private val tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
 
-    private fun number(raw: String): Int? {
+    internal fun number(raw: String): Int? {
         raw.toIntOrNull()?.let {
             return it
         }
@@ -102,6 +102,9 @@ object DeviceControls {
     }
 
     fun parse(text: String): Action? {
+        AlarmRequest.parse(text)?.let {
+            return it
+        }
         val s =
             Commands.clean(text)
                 .replace(Regex("""\bwi[- ‑]?fi\b"""), "wifi")
@@ -262,6 +265,15 @@ object DeviceControls {
                             ),
                             "Allow modify system settings for brightness, then repeat your request.",
                         )
+                is AlarmRequest -> {
+                    val problem = action.problem()
+                    if (problem != null) sky.speak(problem)
+                    else
+                        launch(
+                            action.intent(),
+                            "Asked Clock to set an alarm for ${action.display()}.",
+                        )
+                }
                 is Timer ->
                     launch(
                         Intent(AlarmClock.ACTION_SET_TIMER)

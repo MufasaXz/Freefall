@@ -70,6 +70,7 @@ class Sky : Application() {
                             GoogleRoute.parse(text) != null ||
                             AppSequence.parse(text) != null ||
                             Capture.parse(text) != null ||
+                            DeviceControls.parse(text) != null ||
                             Requests.parse(text) is Request.Youtube ||
                             screen != null &&
                                 (Requests.parse(text) is Request.Chat ||
