@@ -32,7 +32,22 @@ object Apps {
             "whatsappe" to "whatsapp",
             "whatsaap" to "whatsapp",
             "googlemaps" to "maps",
-            "googlegallery" to "photos",
+            "googlegallery" to "gallery",
+            "gallary" to "gallery",
+            "galkery" to "gallery",
+            "galary" to "gallery",
+            "galleri" to "gallery",
+            "mygallery" to "gallery",
+            "thegallery" to "gallery",
+            "gellery" to "gallery",
+            "photoalbum" to "gallery",
+            "photogallery" to "gallery",
+            "albums" to "gallery",
+            "tele" to "telegram",
+            "instaapp" to "instagram",
+            "playstor" to "googleplaystore",
+            "playstorr" to "googleplaystore",
+            "googleplay" to "googleplaystore",
             "googlephotos" to "photos",
             "youtoob" to "youtube",
             "insta" to "instagram",
@@ -85,6 +100,31 @@ object Apps {
         return aliases[name] ?: name
     }
 
+    private val galleries =
+        listOf(
+            "com.sec.android.gallery3d",
+            "com.miui.gallery",
+            "com.oneplus.gallery",
+            "com.coloros.gallery3d",
+            "com.oplus.gallery",
+            "com.oppo.gallery3d",
+            "com.vivo.gallery",
+            "com.android.gallery3d",
+            "com.android.gallery",
+            "com.huawei.photos",
+            "com.google.android.apps.photosgo",
+            "com.google.android.apps.photos",
+        )
+
+    internal fun packageFor(name: String) = packages[canonical(name)]
+
+    internal fun launchCandidates(name: String): List<String> =
+        when (canonical(name)) {
+            "gallery" -> galleries
+            "photos" -> galleries.reversed()
+            else -> listOfNotNull(packageFor(name))
+        }
+
     fun matches(
         name: String,
         choices: List<Launcher>,
@@ -95,7 +135,7 @@ object Apps {
             if (key(spoken) == "whatsapp") "whatsapp"
             else key(spoken.replace(Regex("(?i) (?:app|application)$"), ""))
         if (raw.isEmpty()) return emptyList()
-        val q = canonical(raw)
+        val q = if (raw == "whats" && choices.none { it.pkg == WA }) raw else canonical(raw)
         val scored =
             choices.mapNotNull {
                 val label = key(it.label)
@@ -105,6 +145,20 @@ object Apps {
                         packages[q] == it.pkg -> 110
                         raw == label -> 105
                         q == label -> 100
+                        q in setOf("gallery", "photos") && it.pkg in galleries -> 97
+                        q in setOf("gallery", "photos") &&
+                            label in
+                                setOf(
+                                    "albums",
+                                    "gallery",
+                                    "galleria",
+                                    "pictures",
+                                    "photos",
+                                    "galerie",
+                                    "gallerygo",
+                                    "googlephotos",
+                                    "gallery3d",
+                                ) -> 96
                         !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
                         label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } ->
                             90
@@ -114,6 +168,14 @@ object Apps {
                     }
                 it to score
             }
+        if (
+            q in setOf("gallery", "photos") &&
+                scored.isNotEmpty() &&
+                scored.maxOf { it.second } == 97
+        ) {
+            val best = launchCandidates(q).firstOrNull { pkg -> scored.any { it.first.pkg == pkg } }
+            if (best != null) return listOf(scored.first { it.first.pkg == best }.first)
+        }
         val best = scored.maxOfOrNull { it.second } ?: return emptyList()
         return scored
             .filter { it.second == best || best < 90 && it.second >= best - 4 }

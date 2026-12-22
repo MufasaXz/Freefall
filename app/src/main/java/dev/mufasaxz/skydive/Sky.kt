@@ -97,6 +97,8 @@ class Sky : Application() {
                         MailSearch.parse(raw) != null ||
                         ImagePrompt.create(text) ||
                         MusicRequest.parse(text) != null ||
+                        ProfileAction.parse(text) != null ||
+                        AppLinks.parse(text) != null ||
                         Instagram.parse(text) != null ||
                         WhatsAppCall.parse(text) != null ||
                         (screen != null || ui != null) &&

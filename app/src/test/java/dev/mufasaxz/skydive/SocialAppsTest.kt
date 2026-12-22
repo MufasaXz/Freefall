@@ -5,6 +5,39 @@ import org.junit.Test
 
 class SocialAppsTest {
     @Test
+    fun galleryAndProfileShortcuts() {
+        val albums = Launcher("com.miui.gallery", "Albums")
+        assertEquals(albums, Apps.matches("galkery", listOf(albums)).single())
+        for (alias in listOf("TG", "ig", "insta")) assertNotNull(Apps.packageFor(alias))
+        val a = ProfileAction.parse("Open insta search gndainsaan and follow first person")!!
+        assertTrue(a.first && a.follow)
+        assertEquals(
+            "phone 2",
+            ProfileAction.parse("copy their profile url and send it to phone 2")?.destination?.to,
+        )
+        assertEquals(Apps.TG, WhatsAppCall.parse("video call Bhaiya on tg")?.pkg)
+        assertEquals(
+            "org.thoughtcrime.securesms",
+            WhatsAppCall.parse("open Signal then call Meera")?.pkg,
+        )
+    }
+
+    @Test
+    fun playOnlyInstallsOnVerifiedFreeListing() {
+        val item = AppLinks.parse("open play store and search for Subway Surfers and install it")!!
+        assertTrue(item.install)
+        val title = Control("Subway Surfers", top = true)
+        val free = Control("Install", clickable = true)
+        assertEquals(1, item.installButton(Page(9, listOf(title, free))))
+        assertNull(item.installButton(Page(9, listOf(title, free.copy(label = "₹30")))))
+        assertNull(item.installButton(Page(9, listOf(title.copy(label = "Subway Surf"), free))))
+        assertEquals(
+            "phone 3",
+            AppLinks.parse("share the Play Store link for Telegram to phone 3")?.destination?.to,
+        )
+    }
+
+    @Test
     fun routeEachServiceByPackageAndKeepLiteralText() {
         for ((label, pkg) in SocialApps.packages) {
             val spoken = if (label == "teams") "Microsoft Teams" else label

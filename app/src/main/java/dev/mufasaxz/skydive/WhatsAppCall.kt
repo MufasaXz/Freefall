@@ -1,7 +1,12 @@
 package dev.mufasaxz.skydive
 
 /** Exact action and one contact. Free text and screen labels cannot supply the call target. */
-internal data class WhatsAppCall(val name: String, val video: Boolean, val end: Boolean = false) {
+internal data class WhatsAppCall(
+    val name: String,
+    val video: Boolean,
+    val end: Boolean = false,
+    val pkg: String = Apps.WA,
+) {
     companion object {
         private const val wa = """(?:my )?what['’]?s ?app(?: app)?"""
         private const val who = """([\p{L}\p{M}][\p{L}\p{M} .’'-]{0,48}?)"""
@@ -26,7 +31,18 @@ internal data class WhatsAppCall(val name: String, val video: Boolean, val end: 
                 """\b(?:or|and|then|group|everyone|all|someone|anyone|not|never|don't|send|text|message|instead|again|delete|open|search)\b"""
             )
 
+        private val appName =
+            Regex(
+                """(?i)\b(?:telegram|tg|instagram|ig|insta|signal|messenger|facebook messenger|viber|line|teams|microsoft teams|discord|snapchat|slack)\b"""
+            )
+        val supported = SocialApps.chats + setOf(Apps.INSTAGRAM)
+
         fun parse(raw: String): WhatsAppCall? {
+            val service = appName.findAll(raw).singleOrNull()
+            if (service != null && !raw.contains("whatsapp", true)) {
+                val pkg = Apps.messenger(service.value)?.takeIf { it in supported } ?: return null
+                return parse(raw.replaceRange(service.range, "WhatsApp"))?.copy(pkg = pkg)
+            }
             val text =
                 Commands.clean(raw)
                     .trimEnd('!', '.', '?')
@@ -87,10 +103,28 @@ internal data class WhatsAppCall(val name: String, val video: Boolean, val end: 
             it.top &&
                 it.clickable &&
                 !it.editable &&
-                (if (video) it.name in setOf("video call", "start video call", "make video call")
+                (if (video)
+                    it.name in
+                        setOf(
+                            "video call",
+                            "start video call",
+                            "make video call",
+                            "start a video call",
+                            "video chat",
+                            "video call button",
+                        )
                 else
                     it.name in
-                        setOf("voice call", "audio call", "start voice call", "make voice call"))
+                        setOf(
+                            "voice call",
+                            "audio call",
+                            "start voice call",
+                            "make voice call",
+                            "call",
+                            "start audio call",
+                            "start a voice call",
+                            "start call",
+                        ))
         }
     }
 }

@@ -1701,10 +1701,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         expected: Int? = null,
         uncertain: Boolean = false,
     ): String {
-        if (pkg !in setOf(Apps.WA, Apps.BUSINESS)) throw Changed("Open WhatsApp first.")
+        if (pkg !in WhatsAppCall.supported) throw Changed("Open the calling app first.")
         val kind = if (request.video) "video" else "voice"
         val (page, index) =
-            waitFor("I couldn’t verify a unique WhatsApp call button.") {
+            waitFor("I couldn’t verify a unique call button.") {
                 if (expected != null && it.window != expected) throw Changed("The chat changed.")
                 request.button(it) ?: -1
             }
@@ -1722,9 +1722,67 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 page.controls[index] != fresh.controls[index] ||
                 nodes[index].rect() != bounds
         )
-            throw Changed("The WhatsApp screen changed. I stopped.")
+            throw Changed("The call screen changed. I stopped.")
         act(fresh, index)
         return if (request.end) "Tapped End call." else "Tapped $kind call for ${request.name}."
+    }
+
+    internal suspend fun profile(action: ProfileAction): String {
+        val query = action.username
+        if (query == null)
+            return snapshot()?.let(ProfileAction::visible)
+                ?: throw Changed("Open the Instagram profile first.")
+        search(query, true)
+        val (page, i) = waitFor("No verified Instagram account result.") { action.result(it) ?: -1 }
+        val name = page.controls[i].name.removePrefix("@")
+        val box = nodes[i].rect()
+        if (name != query && Apps.similarity(name, query) < 80) {
+            screen.glow(box, name)
+            review("Did you mean @$name?", "This is the first account for $query.", true)
+        } else delay(100)
+        val fresh = snapshot() ?: throw Changed("Search closed.")
+        if (
+            fresh.window != page.window ||
+                action.result(fresh) != i ||
+                fresh.controls[i] != page.controls[i] ||
+                nodes[i].rect() != box
+        )
+            throw Changed("The account changed.")
+        act(fresh, i)
+        waitFor("I couldn’t verify @$name.") { if (ProfileAction.visible(it) == name) 0 else -1 }
+        return name
+    }
+
+    internal suspend fun installApp(request: AppLinks): String {
+        if (pkg != AppLinks.STORE || !request.install) throw Changed("Check the Play Store.")
+        val (initial, i) =
+            waitFor("Check the exact app title and publisher in Play Store.") { p ->
+                if (request.title(p)) 0
+                else
+                    p.uniqueRow {
+                        it.clickable &&
+                            !it.editable &&
+                            Apps.key(it.label) == Apps.key(request.query)
+                    } ?: -1
+            }
+        if (!request.title(initial)) act(initial, i)
+        val (page, index) =
+            waitFor("Select a free app with an exact title in Play Store.") {
+                request.installButton(it) ?: -1
+            }
+        val bounds = nodes[index].rect()
+        if (reviews) review("Install ${request.query}?", "Check the developer in Google Play.")
+        else delay(180)
+        val fresh = snapshot() ?: throw Changed("Play Store closed.")
+        if (
+            page.window != fresh.window ||
+                request.installButton(fresh) != index ||
+                fresh.controls[index] != page.controls[index] ||
+                nodes[index].rect() != bounds
+        )
+            throw Changed("The listing changed.")
+        act(fresh, index)
+        return "Requested installation in Google Play. Complete any system prompts there."
     }
 
     internal suspend fun follow(profile: Instagram): String {
