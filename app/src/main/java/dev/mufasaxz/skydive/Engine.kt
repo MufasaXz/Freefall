@@ -188,6 +188,11 @@ class Engine(private val sky: Sky) {
                 else "Drive mode. I’ll follow your requests."
             )
         }
+        if (!fromPeer && !sky.guide) {
+            BrowserTask.parse(text)?.let {
+                return browser(it)
+            }
+        }
         if (!fromPeer && !sky.guide)
             MailSearch.parse(input)?.let {
                 return mailSearch(it)
@@ -1086,6 +1091,71 @@ class Engine(private val sky: Sky) {
         sky.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
+    }
+
+    private fun browser(request: BrowserTask) {
+        if (request.laptop) {
+            val mesh = sky.session?.mesh
+            if (mesh?.peers?.values?.any { it.laptop } != true)
+                return status("Scan the Freefall Laptop code in Phones → Local Wi-Fi.")
+            return mesh.browser(request)
+        }
+        val pkg = BrowserTask.CHROME
+        val service = screen
+        if (request.mode == BrowserTask.Mode.HIDE) {
+            if (service == null) return status("Enable screen assistance to minimize Chrome.")
+            if (service.root()?.packageName?.toString() != pkg)
+                return status("Chrome is already in the background.")
+            service.acted()
+            return status(
+                if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+                    "Chrome minimized. Your tabs are still open."
+                else "I couldn’t minimize Chrome."
+            )
+        }
+        val home =
+            sky.packageManager.getLaunchIntentForPackage(pkg)
+                ?: return status("Chrome isn’t installed.")
+        // Resume Chrome's own task. Reopening the URLs here would duplicate existing tabs.
+        if (request.mode != BrowserTask.Mode.TABS)
+            return launch(
+                home,
+                if (request.mode == BrowserTask.Mode.RESTORE) "Resuming Chrome with its open tabs."
+                else "Opening Chrome.",
+            )
+        if (service == null && sky.ui == null)
+            return status("Open Freefall or enable screen assistance.")
+        val intents = request.sites.map { it.tab(pkg) }
+        if (intents.any { it.resolveActivity(sky.packageManager) == null })
+            return status("Chrome can’t open those links.")
+        sequence =
+            scope.launch {
+                try {
+                    for ((i, intent) in intents.withIndex()) {
+                        ensureActive()
+                        if (!sky.unlocked) return@launch
+                        if (
+                            i > 0 &&
+                                service != null &&
+                                (screen !== service ||
+                                    service.root()?.packageName?.toString() != pkg)
+                        )
+                            return@launch status("The app changed. I stopped opening tabs.")
+                        (service ?: sky).startActivity(intent)
+                        if (i < intents.lastIndex) {
+                            if (service != null) Navigation(service, pkg).awaitApp()
+                            delay(if (service == null) 320 else 100)
+                        }
+                    }
+                    status(
+                        if (intents.size == 1) "Opening in Chrome."
+                        else "Requested ${intents.size} Chrome tabs."
+                    )
+                } catch (e: Exception) {
+                    ensureActive()
+                    status("Check the open tabs in Chrome.")
+                }
+            }
     }
 
     private fun mailSearch(request: MailSearch) {
