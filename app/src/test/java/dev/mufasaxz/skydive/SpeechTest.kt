@@ -44,7 +44,7 @@ class SpeechTest {
             repeat(18) { assertFalse(gate.end(base * 3 + 115, 640)) }
             repeat(16) { assertFalse(gate.end(base, 640)) }
             repeat(6) { assertFalse(gate.end(base * 3 + 120, 640)) }
-            repeat(21) { assertFalse(gate.end(base, 640)) }
+            repeat(17) { assertFalse(gate.end(base, 640)) }
             assertTrue(gate.end(base, 640))
             assertTrue(gate.speech)
         }
@@ -63,12 +63,12 @@ class SpeechTest {
         repeat(15) { assertFalse(gate.end(220.0, 640)) }
         assertFalse(gate.speech)
         repeat(18) { assertFalse(gate.end(680.0, 640)) }
-        repeat(21) { assertFalse(gate.end(220.0, 640)) }
+        repeat(17) { assertFalse(gate.end(220.0, 640)) }
         assertTrue(gate.end(220.0, 640))
         val direct = SpeechBoundary()
         repeat(7) { assertFalse(direct.end(0.0, 640)) }
         repeat(10) { assertFalse(direct.end(140.0, 640)) }
-        repeat(21) { assertFalse(direct.end(0.0, 640)) }
+        repeat(17) { assertFalse(direct.end(0.0, 640)) }
         assertTrue(direct.end(0.0, 640))
         assertTrue(direct.speech)
     }

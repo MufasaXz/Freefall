@@ -24,7 +24,7 @@ class VoiceDecoder(model: Model, name: String, indian: Boolean) : AutoCloseable 
     private val speech =
         Recognizer(model, 16000f).apply {
             // Allow a short pause after the group name. Never exceed the 16 s PCM buffer.
-            setEndpointerDelays(5f, 1.02f, 15f)
+            setEndpointerDelays(5f, .78f, 15f)
             setWords(true)
         }
     private val wake =

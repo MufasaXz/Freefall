@@ -65,6 +65,7 @@ internal class ModelSession(
     @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
     @Volatile internal var fallbackModel: String? = null
+    @Volatile internal var speechModel: String? = null
     @Volatile var access = ScreenAccess.GOAL
         set(value) {
             if (field != value) LiveCallService.revoke(this)
