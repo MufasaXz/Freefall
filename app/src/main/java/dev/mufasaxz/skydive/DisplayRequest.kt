@@ -75,10 +75,14 @@ internal data class DisplayRequest(val label: String, val option: String? = null
         option != null && text.trim().lowercase().replace(" ", "").replace("hertz", "hz") == option
 
     suspend fun run(screen: Screen, owner: String): String {
+        var search = false
+        var typed = false
+        var current = owner
         fun page(): List<Node> {
-            val root = screen.settingsPanel(owner) ?: return emptyList()
+            val root = screen.settingsPanel(owner, search) ?: return emptyList()
+            current = root.packageName.toString()
             val nodes = screen.nodes(root, true)
-            if (nodes.any { it.isPassword || it.packageName?.toString() != owner })
+            if (nodes.any { it.isPassword || it.packageName?.toString() != current })
                 return emptyList()
             return nodes
         }
@@ -90,8 +94,13 @@ internal data class DisplayRequest(val label: String, val option: String? = null
                         it.isClickable &&
                         !it.isEditable &&
                         !it.isPassword &&
-                        it.packageName?.toString() == owner
+                        it.packageName?.toString() == current
                 }
+        fun active(node: Node) =
+            screen.settingsPanel(owner, search)?.let {
+                it.windowId == node.windowId && it.packageName?.toString() == current
+            } == true
+
         fun tap(node: Node): Boolean {
             val label = node.label()
             val target = clickable(node) ?: return false
@@ -100,7 +109,7 @@ internal data class DisplayRequest(val label: String, val option: String? = null
                     node.label() != label ||
                     !target.refresh() ||
                     !target.isVisibleToUser ||
-                    screen.settingsPanel(owner)?.windowId != node.windowId ||
+                    !active(node) ||
                     clickable(node) != target
             )
                 return false
@@ -108,8 +117,6 @@ internal data class DisplayRequest(val label: String, val option: String? = null
             return target.performAction(Node.ACTION_CLICK)
         }
         var scrolling = 0
-        var search = false
-        var typed = false
         var selected = false
         var opened = false
         var wait = 0
@@ -117,8 +124,18 @@ internal data class DisplayRequest(val label: String, val option: String? = null
             delay(if (it == 0) 100 else 185)
             val nodes = page()
             if (nodes.isEmpty()) return@repeat
+            val query =
+                nodes.singleOrNull {
+                    it.isEditable &&
+                        !it.isPassword &&
+                        (it.viewIdResourceName?.contains("search") == true ||
+                            it.hintText?.contains("Search", true) == true)
+                }
+            if (search && typed && (query == null || !query.text?.toString().equals(label, true)))
+                return "The Settings search changed. Check the results."
             val rows =
-                nodes.filter { !it.isEditable && matches(it.label()) && clickable(it) != null }
+                if (search && !typed) emptyList()
+                else nodes.filter { !it.isEditable && matches(it.label()) && clickable(it) != null }
             if (!opened && rows.size == 1) {
                 val row = rows.single()
                 if (option in setOf("on", "off")) {
@@ -163,7 +180,7 @@ internal data class DisplayRequest(val label: String, val option: String? = null
                 if (++wait % 3 == 0 && scrolling < 5) {
                     val list = nodes.firstOrNull { it.isScrollable } ?: return@repeat
                     if (
-                        screen.settingsPanel(owner)?.windowId == list.windowId &&
+                        active(list) &&
                             list.refresh() &&
                             list.performAction(Node.ACTION_SCROLL_FORWARD)
                     )
@@ -183,17 +200,11 @@ internal data class DisplayRequest(val label: String, val option: String? = null
                 )
                     search = true
             } else if (!typed) {
-                val field =
-                    nodes.singleOrNull {
-                        it.isEditable &&
-                            !it.isPassword &&
-                            (it.viewIdResourceName?.contains("search") == true ||
-                                it.hintText?.contains("Search", true) == true)
-                    } ?: return@repeat
+                val field = query ?: return@repeat
                 if (
                     field.refresh() &&
                         (field.text.isNullOrBlank() || field.isShowingHintText) &&
-                        screen.settingsPanel(owner)?.windowId == field.windowId
+                        active(field)
                 )
                     typed =
                         field.performAction(
