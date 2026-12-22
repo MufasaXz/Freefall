@@ -36,6 +36,8 @@ class ConversationFlowTest {
         moving: Boolean = false,
         previousChat: Boolean = false,
         resume: Boolean = false,
+        missingSelection: Boolean = false,
+        lateDraft: String? = null,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
@@ -46,6 +48,7 @@ class ConversationFlowTest {
         var opened = 0
         var sent = 0
         var draft = existing
+        var writes = 0
         fun item(label: String, y: Int, id: String = "", click: (() -> Unit)? = null): Node {
             val node =
                 Node.obtain().apply {
@@ -78,7 +81,8 @@ class ConversationFlowTest {
                 className = "android.widget.EditText"
                 viewIdResourceName = null
                 if (value.isNotEmpty()) hintText = placeholder
-                setTextSelection(value.length, value.length)
+                if (!missingSelection || value.isNotEmpty())
+                    setTextSelection(value.length, value.length)
             }
         fun thread() {
             val title =
@@ -94,6 +98,7 @@ class ConversationFlowTest {
                     }
             shadowOf(box).setOnPerformActionListener { action, args ->
                 if (action == Node.ACTION_SET_TEXT) {
+                    writes++
                     draft =
                         args.getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString()
                     thread()
@@ -101,6 +106,17 @@ class ConversationFlowTest {
                 action == Node.ACTION_SET_TEXT
             }
             page(title, box, item("Send", 800) { sent++ })
+            if (lateDraft != null && draft.isEmpty()) {
+                android.os
+                    .Handler(Looper.getMainLooper())
+                    .postDelayed(
+                        {
+                            draft = lateDraft
+                            thread()
+                        },
+                        65L,
+                    )
+            }
         }
         try {
             val search =
@@ -198,11 +214,14 @@ class ConversationFlowTest {
                 clock.idleFor(Duration.ofSeconds(4))
             }
             assertEquals(sky.status, 1, opened)
-            if (existing.isNotBlank()) {
-                assertEquals(existing, draft)
-                assertEquals(0, sent)
-                assertFalse(screen.reviewing)
-                return
+            if (existing.isNotBlank() || lateDraft != null) {
+                assertEquals(sky.status, 0, writes)
+                assertEquals(lateDraft ?: existing, draft)
+                if (expected == null) {
+                    assertEquals(0, sent)
+                    assertFalse(screen.reviewing)
+                    return
+                }
             }
             assertEquals(
                 sky.status,
@@ -286,6 +305,72 @@ class ConversationFlowTest {
             host.destroy()
         }
     }
+
+    @Test
+    fun requestedChannelPostAlreadyInDraftIsSentOnceWithoutRewriting() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hi message to repo channel",
+            "Repo",
+            false,
+            telegramWidgets = true,
+            existing = "hi",
+            review = false,
+            expectDirect = true,
+            expected = "hi",
+            resume = true,
+        )
+
+    @Test
+    fun reviewStillAppliesWhenTheDraftMatches() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hi message to repo channel",
+            "Repo",
+            false,
+            searchFirst = true,
+            telegramWidgets = true,
+            existing = "hi",
+            expected = "hi",
+        )
+
+    @Test
+    fun unfocusedTelegramComposerHasNoSelection() =
+        conversation(
+            Apps.TG,
+            "open telegram and send hi message to repo channel",
+            "Repo",
+            false,
+            telegramWidgets = true,
+            missingSelection = true,
+            review = false,
+            expectDirect = true,
+            expected = "hi",
+        )
+
+    @Test
+    fun restoredWhatsappDraftDuringNavigationIsNotTypedTwice() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hello message to Bhaiya",
+            "Bhaiya",
+            false,
+            lateDraft = "hello",
+            review = false,
+            expectDirect = true,
+            expected = "hello",
+        )
+
+    @Test
+    fun aDifferentDraftIsNeverAccidentallySent() =
+        conversation(
+            Apps.WA,
+            "open whatsapp and send hello message to Bhaiya",
+            "Bhaiya",
+            false,
+            existing = "hello John",
+            review = false,
+        )
 
     @Test
     fun movedRowIsReacquiredByName() =
