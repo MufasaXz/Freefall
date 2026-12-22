@@ -1716,6 +1716,42 @@ class Main : ComponentActivity() {
         saveDrawing?.isEnabled = true
     }
 
+    private fun inkChoice(startPlain: Boolean, onChange: (Boolean) -> Unit) {
+        val rail =
+            LinearLayout(this).apply {
+                background = glass(26)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+            }
+        fun choose(plain: Boolean) {
+            for (i in 0 until rail.childCount) {
+                val selected = plain == (i == 1)
+                (rail.getChildAt(i) as TextView).apply {
+                    isSelected = selected
+                    background = if (selected) glass(24, true) else null
+                    setTextColor(if (selected) night else fg)
+                }
+            }
+            onChange(plain)
+        }
+        for ((index, label) in listOf("Color", "Ink only").withIndex()) {
+            rail.addView(
+                label(label, 15, fg, true).apply {
+                    isFocusable = true
+                    gravity = Gravity.CENTER
+                    contentDescription = if (index == 0) "Draw in color" else "Draw without colors"
+                    setOnClickListener {
+                        val plain = index == 1
+                        prefs.edit().putBoolean("plainInk", plain).apply()
+                        choose(plain)
+                    }
+                },
+                LinearLayout.LayoutParams(0, dp(48), 1f),
+            )
+        }
+        add(rail)
+        choose(startPlain)
+    }
+
     private fun sketchPage() {
         nav("Home") { showPage("home") }
         title("Sketchbook")
@@ -1730,6 +1766,7 @@ class Main : ComponentActivity() {
                 else load(customPath ?: Markings.illustration(sketchName))
                 this@Main.sheet = this
             }
+        inkChoice(prefs.getBoolean("plainInk", false)) { sheet.monochrome = it }
         fun chips(block: LinearLayout.() -> Unit) {
             val rail = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             rail.addView(LinearLayout(this).apply(block))

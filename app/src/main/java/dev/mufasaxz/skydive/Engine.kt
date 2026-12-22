@@ -269,6 +269,10 @@ class Engine(private val sky: Sky) {
             if (sky.ui?.sketchAction(s) == true) return
             DrawingRequest.parse(text) { name -> appIntent(name, false) != null }
                 ?.let {
+                    if (!it.overlay)
+                        DrawingRequest.plainInk(text)?.let { plain ->
+                            sky.prefs.edit().putBoolean("plainInk", plain).apply()
+                        }
                     return draw(it)
                 }
             val storeRequest = Shopping.parse(text)

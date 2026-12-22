@@ -767,6 +767,11 @@ class BluRenderTest {
         find("Kitten").performClick()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(12))
         frame("kitten-canvas")
+        find("Ink only").performClick()
+        frame("kitten-mono")
+        assertTrue(all(root).filterIsInstance<DotSketch>().single().monochrome)
+        find("Color").performClick()
+        assertFalse(all(root).filterIsInstance<DotSketch>().single().monochrome)
         controller.pause().stop().destroy()
     }
 }

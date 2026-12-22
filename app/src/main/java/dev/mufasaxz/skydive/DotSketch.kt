@@ -74,6 +74,14 @@ class DotSketch(c: Context) : View(c) {
         else intArrayOf(0xff4c3679.toInt(), 0xff7451c3.toInt(), 0xff863686.toInt())
     private val tint = LinearGradient(4f, 4f, 96f, 96f, colors, null, Shader.TileMode.CLAMP)
     private val paper = palette.base
+    private val plain =
+        LinearGradient(0f, 0f, 1f, 1f, palette.fg, palette.fg, Shader.TileMode.CLAMP)
+    var monochrome = false
+        set(value) {
+            field = value
+            pen?.monochrome = value
+            invalidate()
+        }
 
     init {
         contentDescription = "Draw with your finger to add dots"
@@ -95,7 +103,11 @@ class DotSketch(c: Context) : View(c) {
     fun loadInk(strokes: List<BluInk.Stroke>) {
         load(null)
         contentDescription = "Draw with your finger to add strokes"
-        pen = InkPlayback(palette).apply { load(strokes) }
+        pen =
+            InkPlayback(palette).apply {
+                monochrome = this@DotSketch.monochrome
+                load(strokes)
+            }
     }
 
     fun appendInk(strokes: List<BluInk.Stroke>) {
@@ -220,7 +232,7 @@ class DotSketch(c: Context) : View(c) {
             )
                 postInvalidateOnAnimation()
             if (drawing) {
-                paint.color = palette.accent
+                paint.color = if (monochrome) palette.fg else palette.accent
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = InkPlayback.PEN_WIDTH
                 paint.strokeJoin = Paint.Join.ROUND
@@ -235,7 +247,7 @@ class DotSketch(c: Context) : View(c) {
                 ((SystemClock.uptimeMillis() - started) / duration.toFloat()).coerceIn(0f, 1f)
             else 1f
         val end = (size * (f * (2 - f)) / 2).toInt() * 2
-        drawInk(canvas, paint, dots, end, tint)
+        drawInk(canvas, paint, dots, end, if (monochrome) plain else tint)
         if (f < 1f && isShown) {
             sparkles(canvas, paint, dots, end, size, .76f)
             postInvalidateOnAnimation()
@@ -249,71 +261,73 @@ class DotSketch(c: Context) : View(c) {
         val strokes = pen?.snapshot()
         if (strokes.isNullOrEmpty() && size == 0) return null
         val theme = palette
-        val gradientColors = colors.copyOf()
+        val mono = monochrome
+        val gradientColors = if (mono) intArrayOf(theme.fg, theme.fg) else colors.copyOf()
         val data = dots.copyOf(size)
-        val resolver = context.contentResolver
-        return {
-            val details =
-                ContentValues().apply {
-                    put(
-                        MediaStore.Images.Media.DISPLAY_NAME,
-                        "Blu-${System.currentTimeMillis()}.png",
-                    )
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Freefall")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+        return exportPage(context, 1536, 1536) { canvas ->
+            canvas.drawColor(theme.base)
+            canvas.scale(1536f / 116f, 1536f / 116f)
+            canvas.translate(8f, 8f)
+            if (strokes != null) {
+                InkPlayback(theme).apply {
+                    monochrome = mono
+                    load(strokes)
+                    draw(canvas, 0L, false)
                 }
-            runCatching {
-                    val uri =
-                        requireNotNull(
-                            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, details)
-                        )
-                    try {
-                        val image = Bitmap.createBitmap(1536, 1536, Bitmap.Config.ARGB_8888)
-                        try {
-                            val canvas = Canvas(image)
-                            canvas.drawColor(theme.base)
-                            canvas.scale(1536f / 116f, 1536f / 116f)
-                            canvas.translate(8f, 8f)
-                            if (strokes != null) {
-                                InkPlayback(theme).apply {
-                                    load(strokes)
-                                    draw(canvas, 0L, false)
-                                }
-                            } else
-                                drawInk(
-                                    canvas,
-                                    Paint(Paint.ANTI_ALIAS_FLAG),
-                                    data,
-                                    data.size,
-                                    LinearGradient(
-                                        4f,
-                                        4f,
-                                        96f,
-                                        96f,
-                                        gradientColors,
-                                        null,
-                                        Shader.TileMode.CLAMP,
-                                    ),
-                                )
-                            check(
-                                resolver.openOutputStream(uri)?.use {
-                                    image.compress(Bitmap.CompressFormat.PNG, 100, it)
-                                } == true
-                            )
-                        } finally {
-                            image.recycle()
-                        }
-                        details.clear()
-                        details.put(MediaStore.Images.Media.IS_PENDING, 0)
-                        check(resolver.update(uri, details, null, null) == 1)
-                    } catch (e: Exception) {
-                        resolver.delete(uri, null, null)
-                        throw e
-                    }
-                }
-                .isSuccess
+            } else
+                drawInk(
+                    canvas,
+                    Paint(Paint.ANTI_ALIAS_FLAG),
+                    data,
+                    data.size,
+                    LinearGradient(4f, 4f, 96f, 96f, gradientColors, null, Shader.TileMode.CLAMP),
+                )
         }
+    }
+}
+
+/** Freeze the drawing before encoding. A failed write never leaves an empty Gallery entry. */
+internal fun exportPage(
+    context: Context,
+    width: Int,
+    height: Int,
+    draw: (Canvas) -> Unit,
+): () -> Boolean {
+    val resolver = context.contentResolver
+    return {
+        val details =
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Blu-${System.currentTimeMillis()}.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Freefall")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        runCatching {
+                val uri =
+                    requireNotNull(
+                        resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, details)
+                    )
+                try {
+                    val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        draw(Canvas(image))
+                        check(
+                            resolver.openOutputStream(uri)?.use {
+                                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+                            } == true
+                        )
+                    } finally {
+                        image.recycle()
+                    }
+                    details.clear()
+                    details.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    check(resolver.update(uri, details, null, null) == 1)
+                } catch (e: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw e
+                }
+            }
+            .isSuccess
     }
 }
 

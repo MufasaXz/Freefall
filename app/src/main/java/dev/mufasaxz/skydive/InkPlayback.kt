@@ -8,6 +8,7 @@ import kotlin.math.*
 
 /** One 100 × 100 drawing timeline for both the editor and touch-through overlays. */
 internal class InkPlayback(private val palette: Palette) {
+    var monochrome = false
     private val brush =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeCap = Paint.Cap.ROUND
@@ -31,7 +32,10 @@ internal class InkPlayback(private val palette: Palette) {
     private inner class Line(val stroke: Stroke) {
         val measure = PathMeasure(stroke.path, false)
         val length = measure.length
-        val color = legible(stroke.color)
+        private val tint = legible(stroke.color)
+        val color
+            get() = if (monochrome) palette.fg else tint
+
         val start = FloatArray(2)
         val stop = FloatArray(2)
         val duration = (68f + length * 4.5f).coerceAtMost(1150f)
