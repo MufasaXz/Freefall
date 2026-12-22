@@ -45,6 +45,13 @@ class FlowTest {
         assertFalse(
             labels.any { it in setOf("Guide", "Act", "Ask", "Sketch studio", "Start listening") }
         )
+        assertFalse(sky.resources.getBoolean(dev.freedive.R.bool.blu_controls))
+        assertFalse("Blu Control" in labels)
+        assertTrue("Draw with dots" in labels)
+        sky.engine.run("open blu control")
+        assertEquals("Blu Control needs Android 12 or later.", sky.status)
+        sky.engine.run("18 × 4")
+        assertTrue(sky.status.contains("72"))
         val ask =
             views(ui.window.decorView).filterIsInstance<EditText>().first {
                 it.hint == "Ask Skydive"

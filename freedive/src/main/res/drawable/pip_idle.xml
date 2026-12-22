@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/blu_shell"/>
+    <item android:drawable="@drawable/blu_eyes"/>
+</layer-list>

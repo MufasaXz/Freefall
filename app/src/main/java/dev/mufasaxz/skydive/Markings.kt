@@ -48,6 +48,13 @@ object Markings {
     private const val smile = "M29,58 Q50,86 71,58"
     private val drawings =
         mapOf(
+            "blu" to
+                "M44,14h1 M50,10h1 M56,14h1 M13,53Q13,21 50,21Q87,21 87,53Q87,86 50,86Q13,86 13,53Z M13,42Q0,52 13,66 M87,42Q100,52 87,66 M20,53Q20,33 50,33Q80,33 80,53Q80,74 50,74Q20,74 20,53Z M37,46v10 M63,46v10 M45,59Q50,65 55,59",
+            "whale" to
+                "M7,60Q1,28 32,28C62,28 52,67 81,57Q69,46 73,34Q88,38 88,46Q92,36 99,38Q99,53 88,59Q74,91 28,81Q10,79 7,60Z M8,63Q22,67 29,61 M24,50v2 M39,67Q57,90 57,64 M35,23Q37,7 49,15 M32,22Q25,10 21,18",
+            "dart" to "M4,37 L96,9 L67,93 L44,62 L26,80 L28,55 Z M28,55L96,9L44,62 M26,80L36,57",
+            "rocket" to
+                "M25,57 Q47,8 91,9 Q92,54 43,75 Z M27,52Q10,50 6,70L25,64 M47,74Q52,91 29,95L36,72 M23,72L8,88 M30,79L20,92 M55,30A10,10 0,1 1,54.99,30Z",
             "face" to round + eyes + smile,
             "sad face" to round + eyes + "M29,72 Q50,45 71,72",
             "wink" to round + " M27,40 Q34,32 41,40 M66,35 v6 " + smile,
@@ -67,10 +74,14 @@ object Markings {
                 "M50,55 C-10,83 -10,23 36,35 C7,-6 93,-6 64,35 C110,23 110,83 50,55 V98 M50,90 Q78,90 78,70 Q52,70 50,90 M50,30 A10,10 0,1 1,49.99,30 Z",
         )
 
+    val gallery
+        get() = drawings.keys.toList()
+
     fun illustration(raw: String): Path? {
         val value =
             Commands.clean(raw)
                 .removePrefix("me ")
+                .removePrefix("the ")
                 .removePrefix("an ")
                 .removePrefix("a ")
                 .removeSuffix(" on the screen")
@@ -84,6 +95,13 @@ object Markings {
                 "smile" -> "face"
                 "check",
                 "tick" -> "check mark"
+                "kitten" -> "cat"
+                "bot",
+                "robot",
+                "blue" -> "blu"
+                "paper plane",
+                "paper dart",
+                "paper airplane" -> "dart"
                 "mountain" -> "mountains"
                 else -> value
             }

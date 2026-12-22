@@ -15,6 +15,7 @@ import androidx.lifecycle.*
 class Photo(
     private val ui: Main,
     private val connected: () -> Boolean,
+    private val selfie: Boolean,
     private val done: (Uri?, String) -> Unit,
 ) {
     private val sky
@@ -71,6 +72,12 @@ class Photo(
                             .build()
                     val lens =
                         when {
+                            selfie && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            selfie -> {
+                                close(reason = "No front camera is available.")
+                                return@runCatching
+                            }
                             provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
                                 CameraSelector.DEFAULT_BACK_CAMERA
                             provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->

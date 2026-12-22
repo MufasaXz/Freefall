@@ -24,26 +24,53 @@ data class Control(
                     hint.contains("search", true) ||
                     (value.isBlank() && name.contains("search")))
 
+    val searchButton
+        get() =
+            clickable &&
+                !editable &&
+                (name in
+                    setOf(
+                        "search",
+                        "search chats",
+                        "search telegram",
+                        "search whatsapp",
+                        "search messages",
+                    ) || id in setOf("menuitem_search", "menu_search", "search_button"))
+
     val composer
         get() =
             editable &&
                 !search &&
                 (id in setOf("entry", "message_edit_text", "chat_input") ||
-                    hint.lowercase() in
+                    hint.trimEnd('.', '…').lowercase() in
                         setOf(
                             "message",
                             "type a message",
-                            "write a message...",
+                            "write a message",
                             "broadcast",
                             "send a message",
                         ) ||
-                    name == "message" ||
+                    name in setOf("message", "type a message", "write a message…") ||
                     id == "chat_message_input")
+
+    // Telegram sometimes combines the header and the member count into one
+    // accessibility label. Strip only a structured count, never an arbitrary suffix.
+    val chatTitle
+        get() = label.trim().replace(members, "").trim()
+
+    private companion object {
+        val members =
+            Regex(
+                """(?i)(?:, |\n)[0-9][0-9,]* (?:members?|subscribers?)(?:, [0-9][0-9,]* online)?$"""
+            )
+        val chatKind =
+            Regex("""(?i)^(?:group|channel|supergroup|private group|public group)[.,:] +""")
+    }
 
     fun title(recipient: String) =
         top &&
             !editable &&
-            name == Commands.clean(recipient) &&
+            Commands.clean(chatTitle) == Commands.clean(recipient) &&
             (id.isEmpty() ||
                 id in
                     setOf(
@@ -58,12 +85,7 @@ data class Control(
 
     fun result(recipient: String): Boolean {
         val first =
-            label
-                .removePrefix("Group, ")
-                .removePrefix("Channel, ")
-                .substringBefore('\n')
-                .substringBefore(", ")
-                .trim()
+            label.replaceFirst(chatKind, "").substringBefore('\n').substringBefore(", ").trim()
         return clickable && !editable && Commands.clean(first) == Commands.clean(recipient)
     }
 }
@@ -83,9 +105,9 @@ class Page(val window: Int, val controls: List<Control>) {
                         "action_bar_title",
                         "toolbar_title",
                         "contact_name",
-                    ) && it.title(it.label) && it.label.isNotBlank()
+                    ) && it.title(it.chatTitle) && it.chatTitle.isNotBlank()
             }
-            ?.label
+            ?.chatTitle
     }
 
     fun field(name: String): Int? {
@@ -202,16 +224,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (chat) {
             val (page, _) =
                 waitFor("I couldn’t reach the chat list.") { p ->
-                    if (
-                        p.controls.any {
-                            it.search ||
-                                it.composer ||
-                                it.name == "search" ||
-                                it.id == "menuitem_search"
-                        }
-                    )
-                        0
-                    else -1
+                    if (p.controls.any { it.search || it.composer || it.searchButton }) 0 else -1
                 }
             if (page.controls.any { it.composer }) {
                 val up =
@@ -227,27 +240,16 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val (page, i) =
             waitFor("I couldn’t find Search in this app.") { p ->
                 if (returned && p.controls.any { it.composer }) -1
-                else
-                    p.unique { it.search }
-                        ?: p.unique {
-                            it.clickable &&
-                                !it.editable &&
-                                (it.name in
-                                    setOf(
-                                        "search",
-                                        "search chats",
-                                        "search telegram",
-                                        "search whatsapp",
-                                    ) ||
-                                    it.id in
-                                        setOf("menuitem_search", "menu_search", "search_button"))
-                        }
-                        ?: -1
+                else p.unique { it.search } ?: p.unique { it.searchButton } ?: -1
             }
         if (!page.controls[i].search) act(page, i)
         val (input, field) =
             waitFor("I couldn’t find an editable search box.") { it.unique { c -> c.search } ?: -1 }
-        if (!input.controls[field].value.equals(query, true)) act(input, field, query)
+        if (!input.controls[field].value.equals(query, true)) {
+            if (input.controls[field].value.isNotEmpty())
+                throw Changed("Clear the existing search first. I left it unchanged.")
+            act(input, field, query)
+        }
         if (!chat && android.os.Build.VERSION.SDK_INT >= 30) {
             val (updated, j) =
                 waitFor("Search field changed.") {
@@ -298,9 +300,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return page.window
     }
 
-    fun currentChat(dictation: Dictation): Request.Chat? {
+    fun currentChat(dictation: Dictation, previous: String?, previousWindow: Int?): Request.Chat? {
         val page = snapshot() ?: return null
-        val title = page.currentTitle() ?: return null
+        val title =
+            page.currentTitle()
+                ?: previous?.takeIf { page.window == previousWindow && page.field(it) != null }
+                ?: return null
         return Request.Chat(pkg, title, dictation.body, dictation.send)
     }
 

@@ -7,7 +7,7 @@ class ParticleScenesTest {
     @Test
     fun allScenesStayInBounds() {
         val scenes = ParticleScenes()
-        for (step in 0..360) {
+        for (step in 0..470) {
             val frame = scenes.frame(step / 10f, 0f, 0f)
             assertEquals(ParticleScenes.COUNT * 3, frame.size)
             for (i in 0 until ParticleScenes.COUNT) {

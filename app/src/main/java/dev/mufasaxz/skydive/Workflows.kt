@@ -57,6 +57,7 @@ data class Capture(
     val via: String? = null,
     val hint: String? = null,
     val returnToPeer: Boolean = false,
+    val selfie: Boolean = false,
 ) {
     companion object {
         private const val join = "(?:and then|and|then)"
@@ -68,12 +69,35 @@ data class Capture(
         fun parse(raw: String): Capture? {
             val clean =
                 raw.trim()
-                    .replace(
+                    .replace(Regex("""(?i)(?: please| now)?[.!?]*$"""), "")
+                    .replaceFirst(
                         Regex(
-                            "(?i)^(?:take|snap|click|capture) (?:a |the )?(?:photograph|snapshot|photo|picture|pic)(?: now| please)$"
+                            """(?i)^(open (?:the )?camera(?: app)?,? (?:$join )?click) on (?=(?:a |the )?(?:pic|picture|photo)\b)"""
                         ),
+                        "$1 ",
+                    )
+                    .replaceFirst(Regex("""(?i)^open (?:the )?camera app\b"""), "open camera")
+                    .replaceFirst(
+                        Regex(
+                            """(?i)\b(click|take|capture|snap) (?:one|my) (pic|picture|photo)\b"""
+                        ),
+                        "$1 a $2",
+                    )
+                    .replaceFirst(
+                        Regex("""(?i)\b(click|take|capture|snap) (?:a )?photograph\b"""),
                         "take a photo",
                     )
+                    .replaceFirst(
+                        Regex("""(?i)\b(click|take|capture|snap) (?:a )?snapshot\b"""),
+                        "take a photo",
+                    )
+            if (
+                Regex(
+                        """(?i)(?:open (?:the )?camera,? (?:$join )?)?(?:take|click|capture|snap) (?:a |one |my )?selfie"""
+                    )
+                    .matches(clean)
+            )
+                return Capture(selfie = true)
             val parts = start.matchEntire(clean) ?: return null
             val rest = parts.groupValues[1]
             if (rest.isBlank()) return Capture()

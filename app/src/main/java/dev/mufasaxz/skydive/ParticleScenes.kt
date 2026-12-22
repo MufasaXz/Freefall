@@ -5,7 +5,9 @@ import kotlin.math.*
 /** Normalized x, y and brightness for each particle. All scenes share the same buffers. */
 class ParticleScenes {
     enum class Scene {
+        BLU,
         GLOBE,
+        DART,
         SQUARE,
         CIRCLE,
         WAVE,
@@ -78,6 +80,8 @@ class ParticleScenes {
         index = 0
         out = dst
         when (scene) {
+            Scene.BLU -> blu(t)
+            Scene.DART -> dart(t)
             Scene.GLOBE -> {
                 val tilt = .46f * sin(t * .63f + .6f)
                 val roll = .58f * cos(t * .57f)
@@ -159,6 +163,86 @@ class ParticleScenes {
             Scene.DOG -> dog(t)
         }
         check(index == dst.size)
+    }
+
+    // A small pitch and a moving gaze give the dot portrait depth, even at rest.
+    private fun blu(t: Float) {
+        val bob = .054f * sin(t * 2.3f)
+        val yaw = .075f * sin(t * 1.5f)
+        val blink = (abs((t + .6f) % 3.6f - 1.8f) * 8f).coerceIn(.12f, 1f)
+        for (layer in 0..4) {
+            val inner = layer >= 3
+            val rx = .91f - .05f * layer - if (inner) .05f else 0f
+            val ry = .725f - .05f * layer - if (inner) .091f else 0f
+            for (i in 0 until 128) {
+                val a = TAU * i / 128
+                val x = cos(a)
+                val y = sin(a)
+                val round = 1f + .125f * sin(2 * a).pow(2)
+                point(
+                    x * rx * round + yaw * layer * .22f,
+                    .11f + y * ry * round + bob,
+                    .69f - .18f * y + .13f * sin(a + t * 2 + layer),
+                )
+            }
+        }
+        for (side in -1..1 step 2) {
+            for (i in 0 until 48) {
+                val a = TAU * i / 48
+                point(side * (.984f + .084f * cos(a)), .13f + bob + .28f * sin(a), .6f)
+            }
+            disc(84, .308f * side + yaw, .094f + bob, .105f, .18f * blink, 1f)
+        }
+        for (i in 0 until 48) {
+            val x = (i % 24) / 11.5f - 1
+            point(x * .11f + yaw, .324f + bob - .06f * x * x + .032f * (i / 24), .98f)
+        }
+        for (i in -1..1) {
+            val r = if (i == 0) .106f else .062f
+            disc(40, i * .265f, -.90f + .07f * abs(i) + bob + .037f * sin(4 * t + i), r, r, 1f)
+        }
+        for (i in 0 until 80) {
+            val a = TAU * i / 80 + t * .42f
+            point(
+                1.235f * cos(a),
+                .89f * sin(a) - .24f * cos(a) + .11f,
+                .24f + .20f * sin(4 * a + t),
+            )
+        }
+    }
+
+    // Four folded surfaces bank around the spine. Each trail samples an earlier
+    // flight position so that its curve follows the dart through the turn.
+    private fun dart(t: Float) {
+        val yaw = .13f * sin(t * 1.35f)
+        val lift = .15f * sin(t * 2.15f)
+        val bank = .76f + .35f * sin(t * 1.65f)
+        val sinBank = sin(bank)
+        val cosBank = cos(bank)
+        for (panel in 0..3) {
+            val side = if (panel < 2) -1f else 1f
+            val fold = panel % 2 == 1
+            for (i in 0 until 192) {
+                val u = sqrt((i + .5f) / 192)
+                val v = (i * .618034f) % 1
+                val x = 1.09f - u * (if (fold) 1.45f else 1.38f + v * .43f)
+                val y = u * side * (if (fold) .08f * v else .08f + v * .77f)
+                val z = u * (if (fold) (1 - v) * .32f else -.12f * v)
+                val depth = y * sinBank + z * cosBank
+                point(
+                    x + yaw,
+                    lift + y * cosBank + z * sinBank - x * .32f,
+                    (if (fold) .42f else .77f) + .17f * depth + .12f * light[i],
+                )
+            }
+        }
+        for (trail in -1..1) for (i in 0 until 128) {
+            val u = i / 127f
+            val past = t - u * .88f
+            val x = -.28f - u * .9f + .1f * sin(past * 1.35f)
+            val y = .15f * sin(past * 2.15f) - .32f * x + trail * (.07f + .14f * u)
+            point(x, y + (light[i] - .5f) * .11f * u, (1 - u) * (.5f + .25f * sin(20 * u - t * 8)))
+        }
     }
 
     private fun wave(t: Float, volume: Float) {

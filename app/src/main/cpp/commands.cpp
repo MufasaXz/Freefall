@@ -27,7 +27,7 @@ Java_dev_mufasaxz_skydive_CommandModel_decode(JNIEnv* env, jobject, jlong addres
     auto p = whisper_full_default_params(n >= 32000 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     p.n_threads = 3;
     p.language = "en";
-    p.initial_prompt = "Hey Skydive. Please type a message and send it. WhatsApp, Telegram, YouTube, FocusForge, BitChord, PhonePe, Termius.";
+    p.initial_prompt = "Hey Skydive. Hey Blu. WhatsApp, Telegram, YouTube, FocusForge, BitChord, PhonePe, Termius. Camera, selfie, picture, group chat, message.";
     p.no_context = true;
     p.no_timestamps = true;
     p.single_segment = true;

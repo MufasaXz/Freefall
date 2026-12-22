@@ -1,0 +1,20 @@
+<resources>
+    <item type="id" name="pip_entries" />
+    <item type="id" name="pip_choose_assistant" />
+    <item type="id" name="pip_tile_add" />
+    <string name="quick_tile">Ask Blu</string>
+    <string name="quick_description">Ask Blu over your current app</string>
+    <string name="pip_entries">Open Blu anywhere</string>
+    <string name="pip_entries_detail">Quick Settings, gestures and shortcuts</string>
+    <string name="pip_entries_intro">Keep your app open and ask Blu right there. Tap the mic when you want to speak.</string>
+    <string name="pip_tile">Quick Settings</string>
+    <string name="pip_tile_help">Swipe down twice, tap Edit and drag Ask Blu into your tiles.</string>
+    <string name="pip_tile_add">Add Ask Blu</string>
+    <string name="pip_tile_added">Ask Blu added</string>
+    <string name="pip_gesture">Assistant gesture</string>
+    <string name="pip_gesture_help">With Skydive as your default digital assistant, your phone’s assistant gesture opens Blu.</string>
+    <string name="pip_choose_assistant">Choose assistant</string>
+    <string name="pip_change_assistant">Skydive selected · Change</string>
+    <string name="pip_shortcuts">Home screen</string>
+    <string name="pip_shortcuts_help">Touch and hold the Skydive icon, then choose Ask Blu or Settings. Drag a shortcut onto your Home screen to keep it there.</string>
+</resources>

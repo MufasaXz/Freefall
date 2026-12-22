@@ -55,6 +55,13 @@ class Engine(private val sky: Sky) {
                 ?: status("Return to Skydive to confirm.")
     }
 
+    fun confirmCapture(proposal: String) {
+        if (!sky.unlocked || Capture.parse(proposal) == null) return
+        cancel()
+        sky.show("Check the camera request.")
+        guard("Did you ask for a photo?", proposal) { run(proposal) }
+    }
+
     fun remote(peer: String, text: String) {
         if (!sky.unlocked || !Commands.remoteAllowed(text)) return
         if (Commands.clean(text) in Commands.stop) {
@@ -77,10 +84,52 @@ class Engine(private val sky: Sky) {
         val s = Commands.clean(text)
         val mesh = sky.session?.mesh
         if (s in Commands.stop) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
             sky.session?.pause()
             screen?.clear()
             sky.show("Paused.")
             return
+        }
+        if (!fromPeer) {
+            dev.freedive.localAnswer(text)?.let {
+                return status(it)
+            }
+            if (
+                s in
+                    setOf(
+                        "open blu",
+                        "open blue",
+                        "open blu control",
+                        "open blue control",
+                        "show blu",
+                        "show blue",
+                        "open phone tools",
+                    )
+            ) {
+                if (android.os.Build.VERSION.SDK_INT < 31)
+                    return status("Blu Control needs Android 12 or later.")
+                return launch(
+                    if (s == "open phone tools") dev.freedive.BluControl.tools(sky)
+                    else dev.freedive.BluControl.dashboard(sky)
+                )
+            }
+            if (s.startsWith("use blu to ") || s.startsWith("use blue to ")) {
+                if (android.os.Build.VERSION.SDK_INT < 31)
+                    return status("Blu Control needs Android 12 or later.")
+                val request = text.split(Regex("\\s+"), limit = 4).last()
+                if (request.length !in 1..512) return status("Try a shorter request.")
+                guard(
+                    "Continue in Blu Control?",
+                    "$request\n\nYour selected model can receive this request. Screen sharing follows your Blu Control settings.",
+                ) {
+                    sky.session?.pause()
+                    if (dev.freedive.BluControl.submit(request)) {
+                        sky.show("Started in Blu Control.")
+                        sky.ui?.moveTaskToBack(true)
+                    } else status("Set up Blu Control and finish any current task first.")
+                }
+                return
+            }
         }
         if (!fromPeer && s.startsWith("ask online "))
             return online(text.substringAfter(" ").substringAfter(" "))
@@ -153,7 +202,15 @@ class Engine(private val sky: Sky) {
                 return
             }
             val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
-            val (target, command) = Commands.route(text, (mesh?.peers?.keys.orEmpty() + known))
+            val connected = mesh?.peers?.keys.orEmpty()
+            val alias = Commands.otherRequest(text)
+            if (alias != null && connected.size != 1)
+                return status(
+                    if (connected.isEmpty()) "Pair another phone first."
+                    else "Which phone? Use its paired name."
+                )
+            val (target, command) =
+                Commands.route(text, if (alias == null) connected + known else connected)
             if (target != null) {
                 if (mesh?.peers?.get(target) == null)
                     return status("$target is offline. Pair it again in Local devices.")
@@ -191,6 +248,7 @@ class Engine(private val sky: Sky) {
                     false,
                     link,
                     capture.hint,
+                    capture.selfie,
                 )
             sky.ui?.checkPicker() ?: sky.bringUp()
             return
@@ -213,6 +271,10 @@ class Engine(private val sky: Sky) {
             val namedRequest = Requests.parse(text)
             if (namedRequest is Request.Chat) return message(namedRequest, voiceFirst)
             if (namedRequest != null) return execute(namedRequest)
+            if (s.startsWith("open ") || s.startsWith("find ") || s.startsWith("search for "))
+                Requests.inMessenger(text, root?.packageName?.toString())?.let {
+                    return message(it, voiceFirst)
+                }
             Dictation.parse(text)?.let { dictated ->
                 val pkg = root?.packageName?.toString()
                 val service = screen
@@ -232,7 +294,14 @@ class Engine(private val sky: Sky) {
                             appIntent(requested, false)?.component?.packageName != pkg
                     )
                         return status("Open the intended conversation in $requested first.")
-                    val current = Navigation(service, pkg).currentChat(dictated)
+                    val previous =
+                        lastConversation?.takeIf {
+                            it.pkg == pkg &&
+                                android.os.SystemClock.elapsedRealtime() - it.at < 90000L
+                        }
+                    val current =
+                        Navigation(service, pkg)
+                            .currentChat(dictated, previous?.title, previous?.window)
                     if (current != null) return message(current, voiceFirst, true)
                 }
                 if (dictated.send)
@@ -355,11 +424,11 @@ class Engine(private val sky: Sky) {
             return target(label, false, tool)
         }
         if (s.startsWith("draw ") || s.startsWith("sketch ")) {
-            val overlay = screen ?: return status("Enable screen assistance first.")
+            if (screen == null && sky.ui == null)
+                return status("Open Skydive or enable screen assistance first.")
             val idea = arg().take(100)
             val path = Markings.illustration(idea) ?: return illustrate(idea)
-            overlay.glow(sketch = path)
-            status("Done. Say clear to dismiss.")
+            displayDrawing(idea, path)
             return
         }
         if (
@@ -369,6 +438,7 @@ class Engine(private val sky: Sky) {
             return screen?.glow(ink = value.take(55)) ?: status("Enable screen assistance first.")
         }
         if (s == "clear") {
+            sky.ui?.clearSketch()
             screen?.clear()
             sky.show("")
             return
@@ -666,9 +736,23 @@ class Engine(private val sky: Sky) {
     private var recentSearch: String? = null
     private var searchedAt = 0L
 
-    private data class Draft(val chat: Request.Chat, val app: String, val window: Int, val at: Long)
+    private data class Draft(
+        val chat: Request.Chat,
+        val app: String,
+        val window: Int,
+        val at: Long,
+    )
 
     private var lastDraft: Draft? = null
+
+    private data class Conversation(
+        val pkg: String,
+        val title: String,
+        val window: Int,
+        val at: Long,
+    )
+
+    private var lastConversation: Conversation? = null
 
     private fun message(command: Request.Chat, first: String?, current: Boolean = false) {
         val app =
@@ -690,7 +774,15 @@ class Engine(private val sky: Sky) {
             if (first == null) command else command.copy(body = Dictation.polish(command.body))
         navigate(request.pkg, app) {
             lastDraft = null
+            lastConversation = null
             val window = chat(request, current)
+            lastConversation =
+                Conversation(
+                    request.pkg,
+                    request.recipient,
+                    window,
+                    android.os.SystemClock.elapsedRealtime(),
+                )
             if (!request.send && request.body.isNotBlank())
                 lastDraft = Draft(request, app, window, android.os.SystemClock.elapsedRealtime())
             if (request.send) {
@@ -858,59 +950,74 @@ class Engine(private val sky: Sky) {
             nanoState = message
             sky.update()
         }
-        nanoJob = scope.launch {
-            try {
-                val ai = Generation.getClient()
+        nanoJob =
+            scope.launch {
                 try {
-                    when (ai.checkStatus()) {
-                        FeatureStatus.AVAILABLE -> update("Ready on device")
-                        FeatureStatus.DOWNLOADABLE -> {
-                            update("Downloading from Google")
-                            ai.download().collect {}
-                            update(
-                                if (ai.checkStatus() == FeatureStatus.AVAILABLE) "Ready on device"
-                                else "Waiting for Google"
-                            )
+                    val ai = Generation.getClient()
+                    try {
+                        when (ai.checkStatus()) {
+                            FeatureStatus.AVAILABLE -> update("Ready on device")
+                            FeatureStatus.DOWNLOADABLE -> {
+                                update("Downloading from Google")
+                                ai.download().collect {}
+                                update(
+                                    if (ai.checkStatus() == FeatureStatus.AVAILABLE)
+                                        "Ready on device"
+                                    else "Waiting for Google"
+                                )
+                            }
+                            FeatureStatus.DOWNLOADING -> update("Downloading from Google")
+                            else -> update("Unavailable on this device")
                         }
-                        FeatureStatus.DOWNLOADING -> update("Downloading from Google")
-                        else -> update("Unavailable on this device")
+                    } finally {
+                        ai.close()
                     }
-                } finally {
-                    ai.close()
+                } catch (_: Exception) {
+                    if (isActive) update("Unavailable · tap to retry")
                 }
-            } catch (_: Exception) {
-                if (isActive) update("Unavailable · tap to retry")
             }
-        }
+    }
+
+    private fun displayDrawing(idea: String, path: android.graphics.Path) {
+        val ui = sky.ui
+        if (ui != null) {
+            ui.sketch(idea, path)
+            status("Drawing ready. Tap Save PNG to keep it.")
+        } else if (screen != null) {
+            screen?.glow(sketch = path)
+            status("Done. Say clear to dismiss.")
+        } else status("Open Skydive to see the drawing.")
     }
 
     private fun illustrate(idea: String) {
         sky.show("Drawing on this phone…")
-        job = scope.launch {
-            val fallback = "Custom drawings need Gemini Nano. Try a face, cat, heart or star."
-            try {
-                val ai = Generation.getClient()
+        job =
+            scope.launch {
+                val fallback = "Custom drawings need Gemini Nano. Try a face, cat, heart or star."
                 try {
-                    if (ai.checkStatus() != FeatureStatus.AVAILABLE) {
-                        status(fallback)
-                        return@launch
+                    val ai = Generation.getClient()
+                    try {
+                        if (ai.checkStatus() != FeatureStatus.AVAILABLE) {
+                            status(fallback)
+                            return@launch
+                        }
+                        val prompt =
+                            "Create a simple line drawing of the requested object. Output only plain integer x,y pairs between 0 and 100, separated by spaces. Each line is a separate stroke. Maximum 24 lines. No labels or markup. For example a triangle is 50,5 95,90 5,90 50,5. Object: $idea"
+                        val raw =
+                            ai.generateContent(prompt).candidates.firstOrNull()?.text.orEmpty()
+                        ensureActive()
+                        val drawing = Markings.strokes(raw)
+                        if (drawing != null && sky.unlocked) {
+                            displayDrawing(idea, drawing)
+                        } else if (sky.unlocked)
+                            status("I couldn’t draw that. Try a simpler shape.")
+                    } finally {
+                        ai.close()
                     }
-                    val prompt =
-                        "Create a simple line drawing of the requested object. Output only plain integer x,y pairs between 0 and 100, separated by spaces. Each line is a separate stroke. Maximum 24 lines. No labels or markup. For example a triangle is 50,5 95,90 5,90 50,5. Object: $idea"
-                    val raw = ai.generateContent(prompt).candidates.firstOrNull()?.text.orEmpty()
-                    ensureActive()
-                    val drawing = Markings.strokes(raw)
-                    if (drawing != null && sky.unlocked) {
-                        screen?.glow(sketch = drawing)
-                        status("Done. Say clear to dismiss.")
-                    } else if (sky.unlocked) status("I couldn’t draw that. Try a simpler shape.")
-                } finally {
-                    ai.close()
+                } catch (_: Exception) {
+                    if (isActive) status(fallback)
                 }
-            } catch (_: Exception) {
-                if (isActive) status(fallback)
             }
-        }
     }
 
     private fun online(question: String) {

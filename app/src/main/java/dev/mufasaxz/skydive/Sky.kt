@@ -14,8 +14,22 @@ import org.vosk.Model
 
 class Sky : Application() {
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!prefs.contains("setup") && !prefs.contains("theme"))
+            prefs.edit().putString("theme", "Gemini").apply()
+        if (Build.VERSION.SDK_INT >= 31) {
+            dev.freedive.BluControl.setEnglish(indianEnglish)
+            dev.freedive.BluControl.microphoneChanged = { session?.bluMicrophone(it) }
+        }
+    }
+
     val reviews
         get() = prefs.getBoolean("review", true)
+
+    val indianEnglish
+        get() = prefs.getBoolean("enIN", java.util.Locale.getDefault().country == "IN")
 
     val name
         get() = prefs.getString("name", "Main Phone")!!
@@ -31,6 +45,7 @@ class Sky : Application() {
         val quick: Boolean = false,
         val source: Mesh.Link? = null,
         val recipient: String? = null,
+        val selfie: Boolean = false,
     )
 
     var picker: Picker? = null
@@ -77,6 +92,7 @@ class Sky : Application() {
     }
 
     fun finishSession() {
+        if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
         picker = null
         session?.stopSelf()
         session?.pause()
@@ -105,9 +121,21 @@ class Session : Service() {
     private val captureName = MutableStateFlow<String?>(null)
     private var blocked = false
     private var preview = false
+    private val bluListening
+        get() = Build.VERSION.SDK_INT >= 31 && dev.freedive.BluControl.usingMicrophone
+
+    fun bluMicrophone(inUse: Boolean) {
+        if (!listening) return
+        if (inUse) {
+            pause()
+            ready = false
+            captureName.value = null
+        } else if (!locked && sky.unlocked) captureName.value = sky.wake
+        notification()
+    }
 
     fun reloadName() {
-        if (listening && !locked && captureName.value != sky.wake) {
+        if (listening && !locked && !bluListening && captureName.value != sky.wake) {
             pause()
             ready = false
             captureName.value = sky.wake
@@ -135,7 +163,7 @@ class Session : Service() {
                     lastPartial = ""
                 } else if (locked) {
                     locked = false
-                    if (listening) captureName.value = sky.wake
+                    if (listening && !bluListening) captureName.value = sky.wake
                 }
                 notification()
             }
@@ -174,6 +202,7 @@ class Session : Service() {
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle(
                     if (locked) "Skydive · paused while locked"
+                    else if (bluListening) "Skydive · Blu Control has the mic"
                     else if (blocked) "Skydive · microphone unavailable"
                     else if (sky.active && ready) "Skydive · listening now"
                     else if (ready) "Skydive · listening for ${sky.wake}"
@@ -222,14 +251,29 @@ class Session : Service() {
         return START_NOT_STICKY
     }
 
+    private var voiceJob: Job? = null
+
+    fun changeAccent() {
+        if (!listening) return
+        pause()
+        ready = false
+        startVoice()
+        notification()
+    }
+
     private fun startVoice() {
         sky.show("Preparing offline voice…")
-        captureName.value = sky.wake
-        scope.launch(Dispatchers.IO) {
+        captureName.value = if (locked || bluListening) null else sky.wake
+        val indian = sky.indianEnglish
+        val previous = voiceJob
+        previous?.cancel()
+        voiceJob = scope.launch(Dispatchers.IO) {
+            previous?.join()
             try {
-                val dir = File(filesDir, "voice-015")
+                val packs = VoicePacks(filesDir)
+                val dir = packs.wakeDirectory(indian)
                 try {
-                    VoicePacks(filesDir).ensure { label ->
+                    packs.ensure(indian) { label ->
                         withContext(Dispatchers.Main) { sky.show(label) }
                     }
                 } catch (e: Exception) {
@@ -261,6 +305,7 @@ class Session : Service() {
                                     sky,
                                     model,
                                     name,
+                                    indian,
                                     { sky.level = it },
                                     { available ->
                                         if (captureName.value == name && sky.unlocked) {
@@ -298,6 +343,7 @@ class Session : Service() {
                     }
                 }
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 withContext(Dispatchers.Main) {
                     sky.show("Voice unavailable. Check microphone access and try again.")
                     stopSelf()
@@ -386,6 +432,7 @@ class Session : Service() {
         val text =
             Commands.heard(phrase, sky.wake, now < awakeUntil, key) ?: if (verify) "" else null
         if (text in Commands.stop) {
+            if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
             pause()
             sky.show("Paused · say ${sky.wake} to resume.")
             return
@@ -449,23 +496,36 @@ class Session : Service() {
         val named = verify || Commands.heard(phrase, sky.wake, false, key) != null
         val clip = audio.copy()
         sky.show("Understanding…")
-        decodeJob = scope.launch {
-            val second = commandModel.transcribe(clip)
-            ensureActive()
-            if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
-            val action = sky.engine.refine(text, second, named)
-            if (verify && action.isBlank() && text.isBlank()) {
-                pause()
-                sky.show("")
-                return@launch
+        decodeJob =
+            scope.launch {
+                val raw = commandModel.transcribe(clip)
+                val second = if (verify) Commands.verifiedPrefix(raw, sky.wake, key) else raw
+                ensureActive()
+                if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
+                val action = sky.engine.refine(text, second, named)
+                if (
+                    verify &&
+                        action.isBlank() &&
+                        text.isBlank() &&
+                        !Commands.verifiedBluGreeting(phrase, second, sky.wake, key)
+                ) {
+                    pause()
+                    sky.show("")
+                    return@launch
+                }
+                arm()
+                if (action.isBlank()) sky.show("Listening…")
+                else {
+                    val proposal =
+                        if (action == text) Commands.cameraSuggestion(text, second, sky.wake, named)
+                        else null
+                    if (proposal != null) sky.engine.confirmCapture(proposal)
+                    else {
+                        sky.show(action)
+                        sky.engine.run(action, voiceFirst = text)
+                    }
+                }
             }
-            arm()
-            if (action.isBlank()) sky.show("Listening…")
-            else {
-                sky.show(action)
-                sky.engine.run(action, voiceFirst = text)
-            }
-        }
     }
 
     override fun onBind(intent: Intent?) = null
