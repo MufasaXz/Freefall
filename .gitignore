@@ -17,3 +17,4 @@ app/model/whisper.cpp-*/
 app/model/sherpa*.aar
 app/model/voice.tar.bz2
 app/model/vits-piper-*/
+app/model/activity/

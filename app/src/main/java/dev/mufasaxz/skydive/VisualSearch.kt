@@ -68,18 +68,11 @@ class VisualSearch : ComponentActivity() {
         }
 
     companion object {
-        private class Selection(
-            val request: Shopping,
-            val bitmap: Bitmap?,
-        )
+        private class Selection(val request: Shopping, val bitmap: Bitmap?)
 
         private var pending: Selection? = null
 
-        internal fun open(
-            sky: Sky,
-            request: Shopping,
-            bitmap: Bitmap?,
-        ) {
+        internal fun open(sky: Sky, request: Shopping, bitmap: Bitmap?) {
             if (!sky.unlocked) return
             val entry = Selection(request, bitmap)
             pending = entry

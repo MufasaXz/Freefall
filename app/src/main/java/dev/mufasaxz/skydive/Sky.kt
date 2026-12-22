@@ -479,6 +479,7 @@ class Session : Service() {
                         captureName.collectLatest { lease ->
                             if (lease == null) return@collectLatest
                             val name = lease.name
+                            val silence = SilentStream()
                             var retry = 0
                             while (isActive) {
                                 try {
@@ -507,6 +508,7 @@ class Session : Service() {
                                         },
                                         { replies.speaking },
                                         { inputVersion },
+                                        silence,
                                         { frame, audio ->
                                             if (captureName.value === lease) hear(frame, audio)
                                         },
@@ -541,8 +543,8 @@ class Session : Service() {
             }
     }
 
-    private var activeRecognition: dev.freedive.CloudVoice? = null
-    private var afterGreeting: dev.freedive.CloudVoice? = null
+    private var activeRecognition: VoiceRoute? = null
+    private var afterGreeting: VoiceRoute? = null
     private var greetingUntil = 0L
 
     private fun cancelDecoding() {
@@ -554,13 +556,13 @@ class Session : Service() {
     }
 
     private suspend fun recognizeCommand(
-        client: dev.freedive.CloudVoice,
+        client: VoiceRoute,
         speech: WakeCommand.Speech,
         clip: ShortArray,
     ): String? = coroutineScope {
         // Bound time spent waiting for a network before using the local decoder.
         val timeout = launch {
-            delay(5000)
+            delay(if (sky.muse.preferred) 9500 else 6200)
             client.cancel()
         }
         try {
@@ -740,14 +742,13 @@ class Session : Service() {
         cancelDecoding()
         val request =
             if (
-                Build.VERSION.SDK_INT >= 31 &&
-                    dev.freedive.CloudVoice.enabled &&
+                (sky.muse.preferred || dev.freedive.CloudVoice.enabled) &&
                     !recover &&
                     audio.hasSpeech()
             )
                 WakeCommand.parse(frame, sky.wake, audio.size, pending != null)
             else null
-        val client = if (request != null) pending ?: dev.freedive.CloudVoice() else null
+        val client = if (request != null) pending ?: VoiceRoute(sky) else null
         val newWake = now >= awakeUntil
         arm()
         // A tentative wake must not grant a follow-up window before Whisper confirms it.
@@ -786,7 +787,7 @@ class Session : Service() {
                     (Commands.isDefaultWake(sky.wake) &&
                         phrase.startsWith("hey free fall ") &&
                         key.startsWith("hey free fall ")))
-        if ((!uncertain || exactWake) && Commands.immediate(text)) {
+        if (client == null && (!uncertain || exactWake) && Commands.immediate(text)) {
             sky.show(text)
             sky.engine.run(text, voiceFirst = text)
             return
@@ -796,6 +797,7 @@ class Session : Service() {
         activeRecognition = client
         decodeJob =
             scope.launch {
+                var online: String? = null
                 val raw =
                     try {
                         val cloud =
@@ -809,7 +811,8 @@ class Session : Service() {
                             // Restore only the locally verified name for the two-pass command
                             // matcher.
                             val prefix = if (named) phrase.removeSuffix(text) else ""
-                            prefix + Commands.tapRequest(cloud, sky.wake)
+                            online = Commands.tapRequest(cloud, sky.wake)
+                            prefix + online
                         } else commandModel.transcribe(clip)
                     } finally {
                         clip.fill(0)
@@ -818,7 +821,9 @@ class Session : Service() {
                 val second = if (named) Commands.verifiedPrefix(raw, sky.wake, key) else raw
                 ensureActive()
                 if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
-                val action = sky.engine.refine(text, second, named)
+                val action =
+                    if (online != null) Commands.online(text, online)
+                    else sky.engine.refine(text, second, named)
                 if (
                     verify &&
                         action.isBlank() &&
@@ -864,7 +869,7 @@ class Session : Service() {
         unregisterReceiver(lock)
         replies.shutdown()
         if (sky.session === this) sky.session = null
-        if (sky.ui == null) sky.muse.stop()
+        if (sky.ui == null) sky.muse.stopWhenIdle()
         mesh.close()
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
         sky.ui?.devicesChanged()

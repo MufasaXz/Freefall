@@ -79,7 +79,9 @@ class FlowTest {
         (find("Muse").parent as View).performClick()
         find("Connect Muse").performClick()
         assertNotNull(find("Scan Muse Pair QR"))
-        assertTrue(ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+        assertTrue(
+            ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        )
         ui.onBackPressedDispatcher.onBackPressed()
         dev.freedive.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
         ui.onBackPressedDispatcher.onBackPressed()

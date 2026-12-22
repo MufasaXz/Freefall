@@ -445,6 +445,20 @@ object Commands {
 
     // A second pass may improve dictation or recover a missed label. Never
     // let an uncertain transcription silently change the requested action.
+    /** A verified online transcript supplies wording. Keep explicit destinations and negations. */
+    internal fun online(first: String, result: String): String {
+        val words = result.trim()
+        if (words.isBlank() || words.startsWith("[") || words.startsWith("(")) return first
+        val negative = Regex("""(?i)\b(?:no|not|never|don't|don’t|cancel|nahi|mat)\b|मत |नहीं""")
+        if (negative.containsMatchIn(first) && !negative.containsMatchIn(words)) return first
+        if (negative.containsMatchIn(words)) return words
+        val phones = listOf("Phone 2", "Phone 3")
+        val before = PhoneTask.resolve(first, phones, emptyList())
+        val after = PhoneTask.resolve(words, phones, emptyList())
+        if (before != null && (after == null || before.peer != after.peer)) return first
+        return words
+    }
+
     fun refined(first: String, transcript: String?, wake: String, named: Boolean): String {
         val single =
             transcript?.trim()?.let { raw ->
@@ -483,6 +497,12 @@ object Commands {
                     "open ",
                 )
             )
+        val phones = listOf("Phone 2", "Phone 3")
+        val firstTarget = PhoneTask.resolve(a, phones, emptyList())
+        if (firstTarget != null) {
+            val next = PhoneTask.resolve(b, phones, emptyList())
+            if (next == null || firstTarget.peer != next.peer) return a
+        }
         // A confirmed wake or microphone tap may recover a harmless drawing from
         // e.g. “to me a cat on the screen”. Never reinterpret an app action or text.
         if (

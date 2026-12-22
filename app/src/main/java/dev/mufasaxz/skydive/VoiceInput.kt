@@ -92,7 +92,7 @@ class VoiceDecoder(model: Model, name: String, indian: Boolean) : AutoCloseable 
 
 object VoiceInput {
     // 80 ms reads give visual feedback without waiting for a full utterance.
-    suspend fun capture(
+    internal suspend fun capture(
         context: Context,
         model: Model,
         name: String,
@@ -101,6 +101,7 @@ object VoiceInput {
         state: (Boolean) -> Unit,
         speaking: () -> Boolean,
         version: () -> Int,
+        silence: SilentStream,
         heard: (Transcript, UtteranceBuffer) -> Unit,
     ) {
         check(
@@ -157,6 +158,17 @@ object VoiceInput {
                     }
                     var energy = 0L
                     for (i in 0 until n) energy += samples[i] * samples[i]
+                    if (
+                        silence.restart(
+                            energy,
+                            n,
+                            silenced != false ||
+                                context
+                                    .getSystemService(android.media.AudioManager::class.java)
+                                    .isMicrophoneMute,
+                        )
+                    )
+                        error("Microphone returned digital silence")
                     level(((sqrt(energy.toDouble() / n) - 50) / 2700).toFloat().coerceIn(0f, 1f))
                     // Reset both decoders at playback boundaries so a reply cannot become
                     // the prefix of the next request. Stop remains available during playback.

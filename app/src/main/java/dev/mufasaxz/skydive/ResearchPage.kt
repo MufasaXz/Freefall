@@ -15,19 +15,35 @@ import kotlinx.coroutines.*
 /** Web lookups never receive the selected pixels or any tools for acting on the phone. */
 class ResearchPage : PanelActivity() {
     companion object {
-        // Pass selected pixels once inside this process. No URI, image or recognized text in intents.
-        private data class Photo(val id: String, val bitmap: android.graphics.Bitmap, val hint: String)
+        // Pass selected pixels once inside this process. No URI, image or recognized text in
+        // intents.
+        private data class Photo(
+            val id: String,
+            val bitmap: android.graphics.Bitmap,
+            val hint: String,
+        )
+
         private var pending: Photo? = null
 
-        internal fun fromPhoto(context: Context, photo: android.graphics.Bitmap, hint: String, similar: Boolean) {
+        internal fun fromPhoto(
+            context: Context,
+            photo: android.graphics.Bitmap,
+            hint: String,
+            similar: Boolean,
+        ) {
             if (!(context.applicationContext as Sky).unlocked || photo.isRecycled) return
             val entry = Photo(java.util.UUID.randomUUID().toString(), photo, hint.take(80))
             pending = entry
-            val next = Intent(context, ResearchPage::class.java)
-                .putExtra("visual", entry.id).putExtra("similar", similar)
+            val next =
+                Intent(context, ResearchPage::class.java)
+                    .putExtra("visual", entry.id)
+                    .putExtra("similar", similar)
             if (context !is android.app.Activity) next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { context.startActivity(next) } finally {
-                Handler(Looper.getMainLooper()).postDelayed({ if (pending === entry) pending = null }, 5000L)
+            try {
+                context.startActivity(next)
+            } finally {
+                Handler(Looper.getMainLooper())
+                    .postDelayed({ if (pending === entry) pending = null }, 5000L)
             }
         }
 
@@ -71,11 +87,12 @@ class ResearchPage : PanelActivity() {
                 intent.getBooleanExtra("reddit", false),
                 intent.getBooleanExtra("similar", false),
             )
-        val heading = when {
-            request.advice -> "Buying guide"
-            request.similar -> "Similar products"
-            else -> "Compare prices"
-        }
+        val heading =
+            when {
+                request.advice -> "Buying guide"
+                request.similar -> "Similar products"
+                else -> "Compare prices"
+            }
         add(label(heading, 29, colors.fg, true), 8)
         add(label("${market.country}  ·  ${market.currency}", 14, colors.accent, true), 6)
         topic = add(label(text.ifBlank { "Finding the product…" }, 19, colors.fg, true), 22)
@@ -131,36 +148,56 @@ class ResearchPage : PanelActivity() {
         service = client
         status.text = "Looking for a match in ${market.country}…"
         add(ImageBloom(this).apply { working = true }, 6, results).layoutParams.height = dp(152)
-        job = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val input = entry.bitmap
-                    val scale = minOf(1f, 1080f / maxOf(input.width, input.height))
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(input,
-                        (input.width * scale).toInt().coerceAtLeast(1),
-                        (input.height * scale).toInt().coerceAtLeast(1), true)
-                    val jpeg = try { ImageStudio.attachment(scaled) } finally { if (scaled !== input) scaled.recycle() }
-                    try {
-                        check(sky.unlocked && client.stillConnected())
-                        client.identify(jpeg, entry.hint).query
-                    } finally { jpeg.fill(0) }
-                }
+        job =
+            lifecycleScope.launch {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val input = entry.bitmap
+                            val scale = minOf(1f, 1080f / maxOf(input.width, input.height))
+                            val scaled =
+                                android.graphics.Bitmap.createScaledBitmap(
+                                    input,
+                                    (input.width * scale).toInt().coerceAtLeast(1),
+                                    (input.height * scale).toInt().coerceAtLeast(1),
+                                    true,
+                                )
+                            val jpeg =
+                                try {
+                                    ImageStudio.attachment(scaled)
+                                } finally {
+                                    if (scaled !== input) scaled.recycle()
+                                }
+                            try {
+                                check(sky.unlocked && client.stillConnected())
+                                client.identify(jpeg, entry.hint).query
+                            } finally {
+                                jpeg.fill(0)
+                            }
+                        }
+                    }
+                if (service !== client || !sky.unlocked || isFinishing || sky.guide) return@launch
+                service = null
+                val item =
+                    result.getOrNull()?.takeIf { client.stillConnected() && !Goal.blocked(it) }
+                        ?: return@launch retry(
+                            (result.exceptionOrNull() as? CloudVoice.Failure)?.detail
+                                ?: "I couldn’t match this photo. Try a closer view."
+                        )
+                photo = null
+                topic.text = item
+                request = request.copy(query = item)
+                results.removeAllViews()
+                directLinks()
+                if (Research.needsReview(item, sky.reviews)) {
+                    status.text = "Check the product name before sharing it with web search."
+                    add(
+                        button("Search for this product", true) { if (sky.unlocked) search() },
+                        8,
+                        results,
+                    )
+                } else search()
             }
-            if (service !== client || !sky.unlocked || isFinishing || sky.guide) return@launch
-            service = null
-            val item = result.getOrNull()?.takeIf { client.stillConnected() && !Goal.blocked(it) }
-                ?: return@launch retry((result.exceptionOrNull() as? CloudVoice.Failure)?.detail
-                    ?: "I couldn’t match this photo. Try a closer view.")
-            photo = null
-            topic.text = item
-            request = request.copy(query = item)
-            results.removeAllViews()
-            directLinks()
-            if (Research.needsReview(item, sky.reviews)) {
-                status.text = "Check the product name before sharing it with web search."
-                add(button("Search for this product", true) { if (sky.unlocked) search() }, 8, results)
-            } else search()
-        }
     }
 
     override fun onResume() {
@@ -171,7 +208,9 @@ class ResearchPage : PanelActivity() {
 
     private fun search() {
         if (!sky.unlocked || sky.guide) return retry("Switch to Drive to search.")
-        photo?.let { return identify(it) }
+        photo?.let {
+            return identify(it)
+        }
         if (!connected) return retry("Reconnect AI in Settings.")
         loaded = true
         clearWidgets()

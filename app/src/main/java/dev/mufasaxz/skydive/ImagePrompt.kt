@@ -26,11 +26,17 @@ internal object ImagePrompt {
             """(?i)\b(?:prices?|pricing|cheapest|cheaper|how much|where (?:can i |to )?buy|similar (?:ones?|items?|products?)|compare (?:this|these|it)|(?:find|shop for|search for|look for|show me) (?:a |an |the )?(?:this|these|similar|same|matching|cheapest)|kitne ka|daam|sasta)\b"""
         )
     private val circle =
-        Regex("""(?i)^(?:(?:please|can you|could you|use|start|do|run|open) )*(?:c\.?\s*t\.?\s*s|circle (?:to |and )?search|visual search)\b[.,!?: ]*(?:and |to |for )?""")
+        Regex(
+            """(?i)^(?:(?:please|can you|could you|use|start|do|run|open) )*(?:c\.?\s*t\.?\s*s|circle (?:to |and )?search|visual search)\b[.,!?: ]*(?:and |to |for )?"""
+        )
 
-    fun similar(text: String) = Regex("""(?i)\b(?:similar|alternatives?|matching|like this|lookalikes?)\b""").containsMatchIn(text)
+    fun similar(text: String) =
+        Regex("""(?i)\b(?:similar|alternatives?|matching|like this|lookalikes?)\b""")
+            .containsMatchIn(text)
 
-    fun selectionOnly(text: String) = circle.matches(text.trim().trimEnd('.', '!', '?').removeSuffix(" please"))
+    fun selectionOnly(text: String) =
+        circle.matches(text.trim().trimEnd('.', '!', '?').removeSuffix(" please"))
+
     private val unrelated =
         Regex(
             """(?i)^(?:don't|don’t|never|do not|open|launch|call|search my|read my|set (?:an? )?alarm|tap|click|press|scroll|send|share|transfer|message|pay|delete|cancel|stop|close|clear|go back|lock|pause|help)\b"""
@@ -42,14 +48,16 @@ internal object ImagePrompt {
         when {
             text.isBlank() -> Action.IGNORE
             Commands.fileRequest(text)?.app?.let(Apps::messenger) != null -> Action.SHARE
-            unrelated.containsMatchIn(text) -> Action.IGNORE
             selectionOnly(text) -> Action.CIRCLE
             circle.containsMatchIn(text) -> Action.COMPARE
+            unrelated.containsMatchIn(text) -> Action.IGNORE
             Study.requested(text, photo = true) -> Action.LESSON
             Study.sketch(text) -> Action.SKETCH
             create(text) || edit.containsMatchIn(text) -> Action.CREATE
-            shopping.containsMatchIn(text) || similar(text) ||
-                Regex("""(?i)\b(?:cost|price comparison|where to get|look for this)\b""").containsMatchIn(text) ||
+            shopping.containsMatchIn(text) ||
+                similar(text) ||
+                Regex("""(?i)\b(?:cost|price comparison|where to get|look for this)\b""")
+                    .containsMatchIn(text) ||
                 Research.visual(text) != null ||
                 text.startsWith("find ", true) ||
                 text.startsWith("search for ", true) -> Action.COMPARE

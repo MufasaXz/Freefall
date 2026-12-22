@@ -204,7 +204,7 @@ class ControlService : AccessibilityService() {
         }
     }
 
-    internal fun open(voice: LocalVoice = LocalVoice(this), initialGoal: String? = null, listen: Boolean = false) {
+    internal fun open(voice: LocalVoice = LocalVoice(this, BluControl.accountName in setOf("AgentRouter", "ChatGPT") && getSharedPreferences("setup", 0).getBoolean("androidSpeech", true)), initialGoal: String? = null, listen: Boolean = false) {
         if (agent != null) return
         openPanel(voice, initialGoal, listen)
     }
