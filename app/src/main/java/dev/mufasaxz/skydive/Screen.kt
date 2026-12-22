@@ -513,7 +513,44 @@ class Screen : AccessibilityService() {
         return ScreenFrame(pkg, target.id, display.rotation, area, wm.maximumWindowMetrics.bounds)
     }
 
-    private fun capture(done: (ScreenFrame?, Bitmap?) -> Unit) {
+    private var callArt: CallArt? = null
+
+    internal fun stopEffects() {
+        callArt?.close()
+        callArt = null
+    }
+
+    internal fun effects(mode: CallArtMode) {
+        stopEffects()
+        val root = root()
+        val pkg = root?.packageName?.toString()
+        if (
+            Build.VERSION.SDK_INT < 30 ||
+                pkg == null ||
+                pkg !in
+                    WhatsAppCall.supported +
+                        setOf(
+                            "com.google.android.apps.tachyon",
+                            "com.google.android.apps.meetings",
+                            "us.zoom.videomeetings",
+                        )
+        ) {
+            sky.show("Open a supported video call first.")
+            return
+        }
+        runCatching {
+                CallArt(this, mode, pkg, root.windowId).also {
+                    callArt = it
+                    it.start()
+                }
+            }
+            .onFailure {
+                stopEffects()
+                sky.show("Call effects aren’t available here.")
+            }
+    }
+
+    internal fun capture(done: (ScreenFrame?, Bitmap?) -> Unit) {
         if (Build.VERSION.SDK_INT < 30) return done(null, null)
         val frame = captureFrame() ?: return done(null, null)
         val singleWindow = Build.VERSION.SDK_INT >= 34

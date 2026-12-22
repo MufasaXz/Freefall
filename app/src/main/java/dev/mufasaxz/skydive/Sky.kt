@@ -97,6 +97,7 @@ class Sky : Application() {
                         MailSearch.parse(raw) != null ||
                         ImagePrompt.create(text) ||
                         MusicRequest.parse(text) != null ||
+                        CallArtMode.parse(text) != null ||
                         ProfileAction.parse(text) != null ||
                         AppLinks.parse(text) != null ||
                         Instagram.parse(text) != null ||
@@ -262,6 +263,7 @@ class Sky : Application() {
     fun finishSession() {
         if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
         drawing.clear()
+        screen?.stopEffects()
         picker = null
         session?.stopSelf()
         session?.pause()
