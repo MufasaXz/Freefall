@@ -188,6 +188,10 @@ class Engine(private val sky: Sky) {
                 else "Drive mode. I’ll follow your requests."
             )
         }
+        if (!fromPeer && !sky.guide)
+            MailSearch.parse(input)?.let {
+                return mailSearch(it)
+            }
         if (!fromPeer && !sky.guide && sky.ui?.canChat == true && Study.requested(text)) {
             sky.ui?.study(text)
             return
@@ -1082,6 +1086,48 @@ class Engine(private val sky: Sky) {
         sky.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
+    }
+
+    private fun mailSearch(request: MailSearch) {
+        if (request.query.isBlank())
+            return status("Give me a sender, subject or a few words to find in Gmail.")
+        val manager = sky.packageManager
+        if (request.web) {
+            val web = request.webIntent()
+            val browser =
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+            val candidates =
+                manager
+                    .queryIntentActivities(browser, 0)
+                    .map { it.activityInfo.packageName }
+                    .toSet()
+            val preferred = browser.resolveActivity(manager)?.packageName
+            val chosen = preferred?.takeIf { it in candidates } ?: candidates.singleOrNull()
+            if (chosen != null) web.setPackage(chosen)
+            else if (candidates.isNotEmpty()) {
+                val options =
+                    candidates
+                        .map { Intent(web).setPackage(it) }
+                        .filter { it.resolveActivity(manager) != null }
+                if (options.isEmpty()) return status("Choose a web browser for Gmail.")
+                return launch(
+                    Intent.createChooser(options.first(), "Open Gmail")
+                        .putExtra(Intent.EXTRA_INITIAL_INTENTS, options.drop(1).toTypedArray()),
+                    "Choose your browser.",
+                )
+            }
+            return launch(web, "Searching Gmail on the web.")
+        }
+        val gmail = request.appIntent()
+        if (gmail.resolveActivity(manager) != null) return launch(gmail, "Searching Gmail.")
+        if (manager.getLaunchIntentForPackage(FollowUp.GMAIL) == null)
+            return status("Gmail isn’t installed. Try “Find email from Maya on the Gmail website”.")
+        if (screen == null)
+            return status("Enable screen assistance for Gmail or ask for the Gmail website.")
+        navigate(FollowUp.GMAIL, "Gmail") {
+            search(request.query)
+            status("Entered your search in Gmail.")
+        }
     }
 
     private fun music(request: MusicRequest) {
