@@ -22,6 +22,7 @@ class MusicTest {
                 "on YouTube Music play the song Kesariya" to
                     "com.google.android.apps.youtube.music",
                 "can you open Spotify, play Kesariya" to "com.spotify.music",
+                "play Kesariya on Amazon Music" to "com.amazon.mp3",
                 "use JioSaavn to play Kesariya" to "com.jio.media.jiobeats",
                 "open spotify search Kesariya then play it" to "com.spotify.music",
                 "play Kesariya on soundcloud" to "com.soundcloud.android",
