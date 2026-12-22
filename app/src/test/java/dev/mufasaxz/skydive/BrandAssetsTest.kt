@@ -211,7 +211,7 @@ class BrandAssetsTest {
             )
         }
         card(1106f, 125f, 450f, "On device", "Android controls", R.drawable.phones)
-        card(1106f, 335f, 450f, "Connected AI", "Gemini or OpenAI", R.drawable.bubble)
+        card(1106f, 335f, 450f, "Connected AI", "Your provider", R.drawable.bubble)
         card(1612f, 230f, 292f, "Result", "Answer or action", 0)
     }
 
