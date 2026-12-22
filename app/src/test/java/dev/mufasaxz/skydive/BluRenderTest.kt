@@ -296,6 +296,118 @@ class BluRenderTest {
     }
 
     @Test
+    fun pairedTaskMotionInDayAndNight() {
+        val directory = System.getenv("FREEFALL_TASK_DIR")
+        val sky = context as Sky
+        for (mode in listOf("Night", "Day")) {
+            sky.prefs
+                .edit()
+                .putBoolean("setup", true)
+                .putBoolean("metBlu9", true)
+                .putBoolean("handsFree", false)
+                .putString("theme", mode)
+                .commit()
+            val service = Robolectric.buildService(Session::class.java).create()
+            val mesh = service.get().mesh
+            var packet: org.json.JSONObject? = null
+            mesh.peers["Phone 2"] =
+                Mesh.Link("animation", "Wi-Fi", { packet = org.json.JSONObject(it) }, {})
+            val host = Robolectric.buildActivity(Main::class.java).setup()
+            try {
+                val root = host.get().findViewById<ViewGroup>(android.R.id.content)
+                val art = all(root).filterIsInstance<BluIntro>().single()
+                var index = 0
+                art.timeline = { 2.5f + index / 60f }
+                fun layout() {
+                    root.measure(
+                        View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+                    )
+                    root.layout(0, 0, 720, 1536)
+                    all(root).forEach {
+                        it.animate().cancel()
+                        it.alpha = 1f
+                        it.translationY = 0f
+                    }
+                }
+                val image = Bitmap.createBitmap(720, 1536, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(image)
+                val samples =
+                    mapOf(0 to "rest", 46 to "throw", 92 to "wait", 129 to "start", 214 to "pause")
+                fun draw() {
+                    layout()
+                    root.draw(canvas)
+                    val sample = samples[index]
+                    if (sample != null && System.getenv("SKY_RENDER_DIR") != null)
+                        File(System.getenv("SKY_RENDER_DIR"), "task-$mode-$sample.png")
+                            .outputStream()
+                            .use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                    if (directory != null && mode == "Night")
+                        File(directory, "%04d.png".format(java.util.Locale.ROOT, index))
+                            .outputStream()
+                            .use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                }
+                fun reply(state: String) {
+                    val id = requireNotNull(packet).getString("id")
+                    mesh.receive(
+                        "Phone 2",
+                        org.json
+                            .JSONObject()
+                            .put("type", "receipt")
+                            .put("value", state)
+                            .put("id", id)
+                            .toString(),
+                    )
+                }
+                layout()
+                root.draw(canvas)
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+                for (frame in 0..279) {
+                    index = frame
+                    ShadowSystemClock.advanceBy(Duration.ofNanos(1_000_000_000L / 60))
+                    when (frame) {
+                        14 -> {
+                            sky.engine.run(
+                                "Open YouTube and GitHub in separate tabs on my other phone"
+                            )
+                            assertEquals(PhoneSignal.SENDING, sky.phoneSignal)
+                        }
+                        62 -> {
+                            reply("review")
+                            assertEquals(PhoneSignal.WAITING, sky.phoneSignal)
+                        }
+                        110 -> {
+                            reply("started")
+                            assertEquals(PhoneSignal.STARTED, sky.phoneSignal)
+                        }
+                        154 -> sky.engine.run("On Phone 2, open Chrome")
+                        160 -> reply("declined")
+                        232 -> {
+                            sky.show("")
+                            assertNull(sky.phoneSignal)
+                            art.performing = true
+                        }
+                    }
+                    if (directory != null && mode == "Night" || frame in samples || frame % 12 == 0)
+                        draw()
+                }
+                val mini = TaskBlu(host.get())
+                mini.layout(0, 0, 128, 128)
+                render("mini-$mode", 128, 128) {
+                    it.drawColor(context.palette().card)
+                    mini.drawFrame(it, 128f, 128f)
+                }
+                all(root).filterIsInstance<TextView>().first { it.text == "Phones" }.performClick()
+                layout()
+                render("paired-$mode", 720, 1536, root::draw)
+            } finally {
+                host.pause().stop().destroy()
+                service.destroy()
+            }
+        }
+    }
+
+    @Test
     fun exportHomeGestures() {
         val directory = System.getenv("FREEFALL_GESTURE_DIR") ?: return
         context

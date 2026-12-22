@@ -1001,6 +1001,10 @@ class Main : ComponentActivity() {
         if (page == "devices") showPage("devices") else refresh()
     }
 
+    internal fun signal(event: PhoneSignal?) {
+        if (page == "home") art?.signal(event)
+    }
+
     fun refresh() {
         val session = sky.session
         if (session != null) startingVoice = false
@@ -1022,7 +1026,9 @@ class Main : ComponentActivity() {
                 sky.status == "Looking up a public answer…"
         val waiting = !thinking && (talking || sky.active && sky.status == "Listening…")
         chat?.listening(if (talking || sky.active && sky.status.isNotBlank()) sky.status else null)
-        art?.live = !thinking && (talking || sky.active)
+        val acting = sky.engine.navigating && !thinking && !waiting
+        art?.performing = acting
+        art?.live = !acting && sky.phoneSignal == null && !thinking && (talking || sky.active)
         art?.thinking = thinking
         if (Build.VERSION.SDK_INT >= 31)
             floatLabel?.text =
@@ -1031,6 +1037,8 @@ class Main : ComponentActivity() {
             when {
                 sky.engine.sketching || sky.status == "Drawing…" -> "Drawing…"
                 thinking -> "Thinking…"
+                sky.transfer != null -> "On ${sky.transfer?.name}"
+                acting -> "Working…"
                 example != null && !waiting -> if (sky.guide) "Guide mode" else "Drive mode"
                 waiting -> "Listening…"
                 ready -> "Say “Hey ${sky.wake}”"
@@ -1053,6 +1061,7 @@ class Main : ComponentActivity() {
                 sky.engine.sketching || voiceTap?.transcribing == true -> ""
                 talking && sky.status != "Listening…" -> sky.status
                 waiting -> "What would you like to do?"
+                sky.transfer != null -> sky.transfer?.detail
                 sky.status.isNotEmpty() -> sky.status
                 ready && sky.screen == null && !Settings.canDrawOverlays(this) ->
                     "Tap here to enable the listening wave over other apps."
@@ -2665,6 +2674,7 @@ class Main : ComponentActivity() {
             }
         status =
             text("", 16, muted, 12).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener {
@@ -3346,6 +3356,15 @@ class Main : ComponentActivity() {
         }
         if (peers.isNotEmpty() && mesh?.canHost != true) {
             space()
+            add(
+                BluIntro(this, greeting = false).apply {
+                    lesson = 2
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                196,
+                0,
+            )
             center("Connected", 26, fg, true)
             center(
                 "Try “Open YouTube and GitHub in separate tabs on ${peers.keys.first()}”. Keep both phones unlocked.",

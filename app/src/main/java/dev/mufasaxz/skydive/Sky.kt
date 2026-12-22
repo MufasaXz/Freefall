@@ -185,7 +185,23 @@ class Sky : Application() {
 
     internal val recent = RecentOutput()
     val engine by lazy { Engine(this) }
-    var status = ""
+    internal var transfer: PhoneUpdate? = null
+        private set
+
+    internal val phoneSignal
+        get() = transfer?.signal
+
+    private var message = ""
+    var status: String
+        get() = message
+        set(value) {
+            message = value
+            if (transfer != null) {
+                transfer = null
+                ui?.signal(null)
+            }
+        }
+
     var active = false
     @Volatile var level = 0f
     internal val liveStatus by lazy { LiveStatus(this) }
@@ -199,6 +215,14 @@ class Sky : Application() {
 
     fun update() {
         ui?.refresh()
+    }
+
+    internal fun phoneStatus(text: String, event: PhoneUpdate) {
+        message = text
+        transfer = event
+        ui?.signal(event.signal)
+        screen?.progress()
+        update()
     }
 
     fun show(text: String) {

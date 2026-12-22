@@ -45,11 +45,13 @@ class Engine(private val sky: Sky) {
     private var sequence: Job? = null
         set(value) {
             field = value
+            sky.update()
             sky.border.sync()
             screen?.progress()
             value?.invokeOnCompletion {
                 sky.mainExecutor.execute {
                     if (sequence === value) {
+                        sky.update()
                         sky.border.sync()
                         screen?.progress()
                     }

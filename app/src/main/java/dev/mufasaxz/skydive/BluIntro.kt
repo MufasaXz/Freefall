@@ -43,6 +43,21 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private var attention = 0f
     private var thought = 0f
     private val palette = c.palette()
+    private val motion = TaskMotion(palette)
+    internal var performing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) endPlay()
+            invalidate()
+        }
+
+    internal fun signal(event: PhoneSignal?) {
+        if (event != null) endPlay()
+        motion.signal(event, if (start < 0) 0f else elapsed())
+        invalidate()
+    }
+
     private val accent = palette.accent
     var thinking = false
         set(value) {
@@ -248,6 +263,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         super.performClick()
         if (start < 0) start = SystemClock.uptimeMillis()
         val now = elapsed()
+        motion.signal(null, now)
         if (!live && !thinking && !typing && tickle.tap(now, line != null)) {
             if (line == null) {
                 previous.blend(figure.pose, 1f)
@@ -340,12 +356,13 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         thought += ((if (thinking) 1f else 0f) - thought) * ease
         attention += ((if (typing) 1f else 0f) - attention) * ease
         level += ((if (animate && live) sky.level.coerceIn(0f, 1f) else 0f) - level) * ease
-        val x = width * .5f + size * .009f * sin(t * .94f)
+        motion.frame(age, step, performing, animate)
+        val x = width * .5f + size * (.009f * sin(t * .94f) + motion.shift)
         val y =
             height * (if (greeting) .695f else if (lesson != 0) .649f else .504f) +
                 (1 - travel) * (if (greeting) height * .72f + size * .82f else height * .51f) +
                 size * .014f * sin(t * 1.68f)
-        val scale = .43f + .57f * flight + level * .035f
+        val scale = (.43f + .57f * flight + level * .035f) * motion.scale
         if (flight < 1) {
             canvas.save()
             canvas.translate(x, y)
@@ -397,15 +414,17 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 pose.react(reaction.reaction, reactionAge, reaction.millis / 1000f)
                 if (animate && age - tapped < .2f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .2f))
-            } else if (animate) {
+            } else if (animate && !motion.visible) {
                 gesture(age, 1 - maxOf(thought, listening, attention))
                 if (age - tapped < .22f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
             }
+            if (motion.visible) motion.pose(pose, age)
             if (chat || greeting) atmosphere(canvas, x, y, t, flight)
             if (animate && lesson != 0 && age < 1.7f) orbit(canvas, x, y, age)
             figure.draw(canvas, x, y, size * scale * (1f - .075f * listening), flight)
-            if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
+            motion.draw(canvas, age, x, y, size * flight)
+            if (!motion.visible && (listening > .01f || thought > .01f)) signals(canvas, t, x, y)
         }
         if (animate && age - lastTouch in 0f..0.82f) touchRipple(canvas, age - lastTouch)
         if (reaction != null) bubble(canvas, reactionAge, x, y - size * .53f, reaction)

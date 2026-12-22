@@ -652,20 +652,31 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val id = token()
         val payload = JSONObject().put("type", "action").put("id", id).put("value", text)
         outstanding[link] = id
-        sky.show("Sending to $peer…")
+        sky.phoneStatus(
+            "Sending to $peer…",
+            PhoneUpdate(id, peer, PhoneSignal.SENDING, "Sending your request…"),
+        )
         if (runCatching { link.send(payload.toString()) }.isFailure) {
             outstanding.remove(link)
-            return sky.show("Link busy. Try again.")
+            return sky.phoneStatus(
+                "Link busy. Try again.",
+                PhoneUpdate(id, peer, PhoneSignal.STOPPED, "Link busy. Try again."),
+            )
         }
         scope.launch {
             delay(35000)
             if (outstanding[link] == id) {
                 outstanding.remove(link)
-                if (
-                    sky.unlocked &&
-                        sky.status in setOf("Sending to $peer…", "Waiting for $peer to approve.")
-                )
-                    sky.show("No reply from $peer. Check that it’s unlocked and up to date.")
+                if (sky.unlocked && sky.transfer?.id == id)
+                    sky.phoneStatus(
+                        "No reply from $peer. Check that it’s unlocked and up to date.",
+                        PhoneUpdate(
+                            id,
+                            peer,
+                            PhoneSignal.STOPPED,
+                            "No reply. Check that the phone is unlocked.",
+                        ),
+                    )
             }
         }
     }
@@ -705,23 +716,33 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun receipt(peer: String, id: String, state: String) {
         val link = peers[peer] ?: return
         if (outstanding[link] != id) return
-        val note =
+        val signal =
             when (state) {
-                "started" -> "$peer started the request."
-                "missing" -> "Chrome isn’t installed on $peer."
-                "access" -> "Enable screen assistance on $peer."
-                "review" -> "Waiting for $peer to approve."
-                "declined" -> "$peer declined the request."
-                "busy" -> "$peer is busy or in Guide mode."
-                "unavailable" -> "Open Freefall on $peer to review this request."
-                "blocked" -> "Use $peer directly for that request."
-                "stopped" -> "Stopped on $peer."
-                "expired" -> "The request to $peer expired."
+                "review" -> PhoneSignal.WAITING
+                "started" -> PhoneSignal.STARTED
+                else -> PhoneSignal.STOPPED
+            }
+        val (note, detail) =
+            when (state) {
+                "started" -> "$peer started the request." to "Blu started your request."
+                "missing" -> "Chrome isn’t installed on $peer." to "Chrome isn’t installed."
+                "access" ->
+                    "Enable screen assistance on $peer." to "Enable screen assistance first."
+                "review" -> "Waiting for $peer to approve." to "Waiting for approval…"
+                "declined" -> "$peer declined the request." to "Request declined."
+                "busy" -> "$peer is busy or in Guide mode." to "Busy or in Guide mode."
+                "unavailable" ->
+                    "Open Freefall on $peer to review this request." to
+                        "Open Freefall to review this request."
+                "blocked" ->
+                    "Use $peer directly for that request." to
+                        "Use that phone directly for this request."
+                "stopped" -> "Stopped on $peer." to "Request stopped."
+                "expired" -> "The request to $peer expired." to "Request expired."
                 else -> return
             }
         if (state != "review") outstanding.remove(link)
-        if (sky.status in setOf("Sending to $peer…", "Waiting for $peer to approve."))
-            sky.show(note)
+        if (sky.transfer?.id == id) sky.phoneStatus(note, PhoneUpdate(id, peer, signal, detail))
     }
 
     fun sendText(peer: String, text: String) = send(peer, packet("text", text.take(3500)))
