@@ -17,18 +17,7 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
 
     fun peer(names: Collection<String>): String? {
         if (app != null) return null
-        val key = to.replaceFirst(Regex("(?i)^(?:my|the) "), "")
-        return names.singleOrNull { it.equals(key, true) }
-            ?: names.singleOrNull()?.takeIf {
-                Commands.clean(key) in
-                    setOf(
-                        "second phone",
-                        "other phone",
-                        "other device",
-                        "second device",
-                        "other mobile",
-                    )
-            }
+        return PhoneTask.peerName(to, names)
     }
 
     companion object {
@@ -233,6 +222,11 @@ internal class RecentOutput(private val clock: () -> Long = SystemClock::elapsed
     fun rememberAction(user: String) {
         if (
             user.length in 1..512 &&
+                (ChatIntent.task(user) ||
+                    BrowserTask.parse(user) != null ||
+                    BackgroundMusic.destination(user) != null ||
+                    DrawingRequest.parse(user) != null ||
+                    DeviceControls.parse(user) != null) &&
                 Commands.remoteAllowed(user) &&
                 !Commands.sensitive(user) &&
                 !user.startsWith("type ", true) &&

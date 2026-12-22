@@ -74,7 +74,13 @@ class Sky : Application() {
                         (drawing.writing ||
                             drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
-                    NumberCommand.parse(text) != null ||
+                    PhoneTask.resolve(
+                        text,
+                        session?.mesh?.peers?.keys.orEmpty(),
+                        prefs.getStringSet("known", emptySet()).orEmpty(),
+                    ) != null ||
+                        FollowUp.parse(text) != null ||
+                        NumberCommand.parse(text) != null ||
                         BackgroundMusic.destination(text) != null ||
                         Destination.parse(text) != null && screen != null ||
                         screen != null && Workflow.parse(text)?.app != null ||
@@ -300,6 +306,7 @@ class Session : Service() {
                 if (i.action == Intent.ACTION_SCREEN_OFF || !sky.unlocked) {
                     locked = true
                     mesh.cancelPairing()
+                    mesh.clearApprovals()
                     pause()
                     sky.picker = null
                     ready = false
