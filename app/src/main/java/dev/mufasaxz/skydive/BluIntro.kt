@@ -42,7 +42,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private var listening = 0f
     private var attention = 0f
     private var thought = 0f
-    private val accent = c.palette().accent
+    private val palette = c.palette()
+    private val accent = palette.accent
     var thinking = false
         set(value) {
             field = value
@@ -126,6 +127,48 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     internal var timeline: (() -> Float)? = null
     private var start = -1L
     private var tapped = -20f
+    private val tickle = Tickle()
+    private var reactionStart = -20f
+    internal var onReaction: ((String) -> Unit)? = null
+    internal var line: Tickle.Line? = null
+        private set
+
+    private val followUp = Runnable { nextLine() }
+
+    private fun nextLine() {
+        if (!sky.unlocked || live || thinking || typing) {
+            endPlay()
+            return
+        }
+        line = tickle.next()
+        line?.let {
+            reactionStart = elapsed()
+            contentDescription = it.words
+            onReaction?.invoke(it.words)
+            postDelayed(followUp, it.millis)
+        }
+            ?: run {
+                tickle.finished(elapsed())
+                contentDescription = if (lesson != 0) tip else "Tap Blu for another move"
+            }
+        invalidate()
+    }
+
+    internal fun endPlay() {
+        tickle.reset()
+        removeCallbacks(followUp)
+        if (line != null) {
+            line = null
+            contentDescription = if (lesson != 0) tip else "Tap Blu for another move"
+            invalidate()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        endPlay()
+        super.onDetachedFromWindow()
+    }
+
     private var look = 0f
     private var pressed = -2f
     private var touchX = 0f
@@ -204,8 +247,17 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     override fun performClick(): Boolean {
         super.performClick()
         if (start < 0) start = SystemClock.uptimeMillis()
+        val now = elapsed()
+        if (!live && !thinking && !typing && tickle.tap(now, line != null)) {
+            if (line == null) {
+                previous.blend(figure.pose, 1f)
+                tapped = now
+                nextLine()
+            }
+            return true
+        }
         previous.blend(figure.pose, 1f)
-        tapped = elapsed()
+        tapped = now
         moveIndex = (moveIndex + 1) % Move.entries.size
         invalidate()
         return true
@@ -263,6 +315,9 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     override fun onDraw(canvas: Canvas) {
         if (start < 0) start = SystemClock.uptimeMillis()
         val animate = ValueAnimator.areAnimatorsEnabled()
+        if (line != null && (live || thinking || typing)) endPlay()
+        val reaction = line
+        val reactionAge = if (animate) elapsed() - reactionStart else .44f
         val age = if (animate) elapsed() else 3.7f
         val t =
             when {
@@ -338,7 +393,11 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             pose.think(t, thought)
             pose.roll += 2.8f * listening * sin(t * 4)
             pose.rightY -= 3 * listening * sin(t * 4)
-            if (animate) {
+            if (reaction != null) {
+                pose.react(reaction.reaction, reactionAge, reaction.millis / 1000f)
+                if (animate && age - tapped < .2f)
+                    pose.blend(previous, 1 - Arrival.ease((age - tapped) / .2f))
+            } else if (animate) {
                 gesture(age, 1 - maxOf(thought, listening, attention))
                 if (age - tapped < .22f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
@@ -349,8 +408,9 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
         }
         if (animate && age - lastTouch in 0f..0.82f) touchRipple(canvas, age - lastTouch)
-        if (greeting && t >= 2.72f) bubble(canvas, t, x, y - size * .57f)
-        if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
+        if (reaction != null) bubble(canvas, reactionAge, x, y - size * .53f, reaction)
+        else if (greeting && t >= 2.72f) bubble(canvas, t, x, y - size * .57f)
+        else if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
     }
 
     // A single sweep as a step arrives. The dots settle before the narration finishes.
@@ -427,15 +487,20 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         canvas.restore()
     }
 
-    private fun bubble(c: Canvas, t: Float, x: Float, y: Float) {
+    private fun bubble(c: Canvas, t: Float, x: Float, y: Float, reaction: Tickle.Line? = null) {
         val beat =
-            if (greeting) (t - 2.72f) % (captions.size * 4.5f) else (t - .22f).coerceAtLeast(0f)
+            if (reaction != null) t
+            else if (greeting) (t - 2.72f) % (captions.size * 4.5f)
+            else (t - .22f).coerceAtLeast(0f)
         val i = (beat / 4.5f).toInt().coerceIn(captions.indices)
         val begin = if (greeting) i * 4.5f else 0f
-        val words = if (greeting) captions[i] else tip
+        val words = reaction?.words ?: if (greeting) captions[i] else tip
         val a =
-            Arrival.ease((beat - begin) / .36f) *
-                (if (greeting) Arrival.ease((begin + 4.5f - beat) / .28f) else 1f)
+            if (reaction != null)
+                Arrival.ease(t / .15f) * Arrival.ease((reaction.millis / 1000f - t) / .18f)
+            else
+                Arrival.ease((beat - begin) / .36f) *
+                    (if (greeting) Arrival.ease((begin + 4.5f - beat) / .28f) else 1f)
         paint.textSize = 13.5f * density
         val available = width - 32 * density
         if (paint.measureText(words) > available)
@@ -443,7 +508,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         val w = paint.measureText(words) + density * 27
         val h = 34 * density
         val cx =
-            if (greeting && w < width) (x - size * .22f).coerceIn(w / 2, width - w / 2f)
+            if (reaction == null && greeting && w < width)
+                (x - size * .22f).coerceIn(w / 2, width - w / 2f)
             else width * .5f
         c.save()
         c.translate(cx, maxOf(h * .55f, y - h * .67f))
@@ -459,7 +525,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         paint.alpha = (a * 46).toInt()
         c.drawRoundRect(-w / 2, -h / 2, w / 2, h / 2, h * .47f, h * .47f, paint)
         paint.style = Paint.Style.FILL
-        paint.color = if (greeting) Color.WHITE else accent
+        paint.color = if (greeting || chat && palette.dark) Color.WHITE else accent
         paint.alpha = (a * 255).toInt()
         c.drawText(words, 0f, -(paint.ascent() + paint.descent()) * .5f, paint)
         c.restore()
