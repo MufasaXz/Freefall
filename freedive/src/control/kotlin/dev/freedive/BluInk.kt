@@ -24,7 +24,11 @@ class BluInk {
     }
 
     private fun connected() =
-        !cancelled && session != null && ModelSession.current === session && CloudVoice.connected
+        !cancelled &&
+            session != null &&
+            ModelSession.current === session &&
+            session.config.isValid &&
+            !session.config.isRealtime
 
     /**
      * Calls [preview] on this worker with cumulative complete rows. The final result reuses those
@@ -38,14 +42,7 @@ class BluInk {
         val goal = "Draw $subject"
         if (subject.isEmpty() || !standaloneMessage(goal)) return null
         val turn =
-            AgentTurn(
-                goal,
-                null,
-                emptyList(),
-                emptyList(),
-                standalone = true,
-                artOnly = true,
-            )
+            AgentTurn(goal, null, emptyList(), emptyList(), standalone = true, artOnly = true)
         val rows = mutableListOf<InkStroke>()
         val strokes = mutableListOf<Stroke>()
         val stream =

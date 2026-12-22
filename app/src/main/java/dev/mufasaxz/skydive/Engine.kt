@@ -1704,7 +1704,7 @@ class Engine(private val sky: Sky) {
         }
         // Connect AI is the session-wide choice of model. Keep action reviews at
         // the actual destination, rather than asking to select that model again.
-        if (CloudVoice.connected && !Goal.blocked(question)) return submit()
+        if ((CloudVoice.connected || !sky.reviews) && !Goal.blocked(question)) return submit()
         guard(
             "Ask $name?",
             "$question\n\nYour chosen model will receive this request. $note",
@@ -1815,7 +1815,7 @@ class Engine(private val sky: Sky) {
             sky.ui?.sketch("") ?: status("Open Freefall and say “Draw a whale” to start a sketch.")
             return
         }
-        if (android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected)
+        if (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null)
             return connectedDrawing(request)
         offlineDrawing(request)
     }
@@ -1882,7 +1882,7 @@ class Engine(private val sky: Sky) {
                     return@launch
                 }
                 pen = null
-                if (rows.isNullOrEmpty() || !CloudVoice.connected) {
+                if (rows.isNullOrEmpty() || BluControl.modelName == null) {
                     if (started) {
                         if (paper) current!!.sketchFailed() else sky.drawing.clear()
                     }
@@ -2023,7 +2023,7 @@ class Engine(private val sky: Sky) {
         if (
             allowModel &&
                 android.os.Build.VERSION.SDK_INT >= 31 &&
-                CloudVoice.connected &&
+                BluControl.modelName != null &&
                 !Goal.blocked(question)
         )
             return offerModel(question)

@@ -909,7 +909,7 @@ class Main : ComponentActivity() {
         ) {
             startForegroundService(Intent(this, Session::class.java).setAction("voice"))
         }
-        devicesChanged()
+        if (page == "models") showPage("models") else devicesChanged()
         sky.engine.resumeDrawing()
         if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         checkPicker()
@@ -952,7 +952,7 @@ class Main : ComponentActivity() {
         val session = sky.session
         if (aiAvailable)
             connectShortcut?.visibility =
-                if (chatting || CloudVoice.connected) View.GONE else View.VISIBLE
+                if (chatting || BluControl.modelName != null) View.GONE else View.VISIBLE
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
@@ -2425,7 +2425,7 @@ class Main : ComponentActivity() {
                     .apply {
                         minHeight = dp(48)
                         isFocusable = true
-                        visibility = if (CloudVoice.connected) View.GONE else View.VISIBLE
+                        visibility = if (BluControl.modelName != null) View.GONE else View.VISIBLE
                         setOnClickListener { showPage("ai") }
                     }
         art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
@@ -2831,7 +2831,10 @@ class Main : ComponentActivity() {
                 "More providers",
                 "OpenRouter, Anthropic, DeepSeek and local models",
             ) {
-                startActivity(Intent(this, dev.freedive.ModelSettings::class.java))
+                startActivity(
+                    Intent(this, dev.freedive.ModelSettings::class.java)
+                        .setAction("dev.freedive.CHOOSE_PROVIDER")
+                )
             }
             nanoLabel =
                 behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
