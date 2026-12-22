@@ -128,24 +128,23 @@ class BluFigure(private val context: Context) {
         val midY = y + dy * .5f
         spot(c, shadow, midX + 1.5f, midY + 8f, 24f)
         shape.rewind()
-        // A softly curved cuff, a round palm and a small, opposable thumb.
-        // Mirror the outline locally so the thumb follows the wrist through a wave.
-        val side = if (rest < 80) 1f else -1f
+        // Two half-ellipses share a tangent at the widest point. The palm keeps
+        // one continuous rounded silhouette as the arm stretches or turns.
         val reach = (length * .82f).coerceAtLeast(6f)
-        shape.moveTo(-9.8f, -reach)
-        shape.cubicTo(-10f, -reach - 13, 10f, -reach - 13, 10f, -reach)
-        val raised = ((105f - y) / 42f).coerceIn(0f, 1f)
-        shape.quadTo(9f, -reach * .54f, 11f, -7f + raised)
-        shape.cubicTo(18f, -11f + 3f * raised, 22f, -3f + 7f * raised, 17f, 3f + 4f * raised)
-        shape.quadTo(15f, 5f + 3f * raised, 13f, 6f + 2f * raised)
-        shape.cubicTo(9f, 18f, -11f, 17f, -14f, 5f)
-        shape.cubicTo(-17f, -4f, -11f, -reach * .6f, -9.8f, -reach)
+        val widest = -reach * .21f
+        val radiusX = 13.8f
+        val top = -reach - 9.4f
+        val tip = 13.8f
+        val k = .5522848f
+        val upper = widest - k * (widest - top)
+        val lower = widest + k * (tip - widest)
+        shape.moveTo(0f, top)
+        shape.cubicTo(k * radiusX, top, radiusX, upper, radiusX, widest)
+        shape.cubicTo(radiusX, lower, k * radiusX, tip, 0f, tip)
+        shape.cubicTo(-k * radiusX, tip, -radiusX, lower, -radiusX, widest)
+        shape.cubicTo(-radiusX, upper, -k * radiusX, top, 0f, top)
         shape.close()
-        matrix.setScale(side, 1f)
-        val cos = -dy / length
-        val sin = dx / length
-        val rotation = atan2(sin, cos) * 180f / PI.toFloat()
-        matrix.postRotate(rotation)
+        matrix.setRotate(atan2(dx, -dy) * 180f / PI.toFloat())
         matrix.postTranslate(x, y)
         shape.transform(matrix)
         val radius = 22 + reach * .6f
@@ -155,19 +154,5 @@ class BluFigure(private val context: Context) {
         paint.shader = lavender
         c.drawPath(shape, paint)
         paint.shader = null
-        c.save()
-        c.clipPath(shape)
-        val foldY = 3 - 4 * raised
-        val thumbX = x + side * 13 * cos + foldY * sin
-        val thumbY = y + side * 13 * sin - foldY * cos
-        // Soft contact shading at the fold and a small highlight facing the key light.
-        spot(c, fold, thumbX - 2f * side, thumbY + 5f, 8f)
-        spot(c, sheen, thumbX - 1f, thumbY - 2.2f, 6.5f)
-        spot(c, sheen, x - 5f, y - 4f, 8f)
-        c.restore()
     }
-
-    private val fold = RadialGradient(0f, 0f, 8f, 0x377448ac, 0x007448ac, Shader.TileMode.CLAMP)
-    private val sheen =
-        RadialGradient(0f, 0f, 8f, 0x80fff5ff.toInt(), 0x00fff5ff, Shader.TileMode.CLAMP)
 }
