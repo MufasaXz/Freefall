@@ -326,6 +326,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         val path = if (service == Provider.GEMINI) "interactions" else "audio/speech"
         val payload = SpokenAudio.payload(service, text, indian)
         return endpoint(token, path)
+            .apply { if (service == Provider.GEMINI) header("Api-Revision", "2026-05-20") }
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
     }
@@ -447,7 +448,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             client
                 .newBuilder()
                 .connectTimeout(2, TimeUnit.SECONDS)
-                .callTimeout(3800, TimeUnit.MILLISECONDS)
+                .callTimeout(7, TimeUnit.SECONDS)
                 .build()
         }
         private val searchClient by lazy {

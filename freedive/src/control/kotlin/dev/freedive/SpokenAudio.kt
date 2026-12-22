@@ -20,7 +20,8 @@ internal object SpokenAudio {
                 words.endsWith('!') -> "Bright and upbeat, with a smile."
                 else -> "Warm and conversational. Pause briefly between steps."
             }
-        return "Speak fluent $accent slightly briskly. Keep names and numbers clear. $tone"
+        return "You are Blu, a tiny, playful companion. Use a warm, light, smiling voice with a little bounce. " +
+            "Speak fluent $accent slightly briskly. Keep names and numbers clear. $tone"
     }
 
     fun payload(provider: CloudVoice.Provider, words: String, indian: Boolean): JSONObject {

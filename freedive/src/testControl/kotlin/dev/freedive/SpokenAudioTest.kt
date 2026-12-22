@@ -29,6 +29,16 @@ class SpokenAudioTest {
             assertTrue(raw.contains("curious"))
             if (google) {
                 assertFalse(body.getBoolean("store"))
+                assertEquals("2026-05-20", request.header("Api-Revision"))
+                assertTrue(raw.contains("tiny, playful companion"))
+                assertEquals(
+                    "Puck",
+                    body
+                        .getJSONObject("generation_config")
+                        .getJSONArray("speech_config")
+                        .getJSONObject(0)
+                        .getString("voice"),
+                )
                 assertEquals("gemini-3.8-flash-tts", body.getString("model"))
                 assertEquals(
                     "audio/l16",
