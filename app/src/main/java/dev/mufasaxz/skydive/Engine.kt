@@ -326,6 +326,26 @@ class Engine(private val sky: Sky) {
                 if (fromPeer && it.radio == "phone") return status("Disconnect on this phone.")
                 return radio(it)
             }
+        if (!sky.guide) {
+            AppSection.parse(text, root?.packageName?.toString())?.let { route ->
+                task = TaskState.plan(text, source)
+                val label = if (route.pkg == Apps.TG) "Telegram" else "WhatsApp"
+                return navigate(route.pkg, label) { status(section(route, label)) }
+            }
+            if (
+                s in
+                    setOf(
+                        "open phone settings",
+                        "open system settings",
+                        "open android settings",
+                        "open device settings",
+                    )
+            )
+                return launch(
+                    Intent(android.provider.Settings.ACTION_SETTINGS),
+                    "Opening phone settings.",
+                )
+        }
         if (numbering != null) return numbered(numbering)
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()

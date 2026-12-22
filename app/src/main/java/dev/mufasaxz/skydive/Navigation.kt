@@ -741,6 +741,46 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         throw Changed("I couldn’t verify one result for $query. Check the results.")
     }
 
+    internal suspend fun section(route: AppSection, app: String): String {
+        val help = "Open $app’s main screen and try again."
+        val (initial, _) = waitFor(help) { if (it.controls.isEmpty()) -1 else 0 }
+        if (initial.controls.any { it.composer }) {
+            val back =
+                initial.uniqueRow {
+                    it.top &&
+                        it.clickable &&
+                        !it.editable &&
+                        it.name in setOf("back", "navigate up", "go back")
+                } ?: throw Changed(help)
+            act(initial, back)
+        }
+        if (route.settings) {
+            val (page, i) =
+                waitFor(help) {
+                    if (it.controls.any(Control::composer)) -1
+                    else route.settingsRow(it) ?: route.menu(it) ?: -1
+                }
+            if (route.settingsRow(page) == null) {
+                act(page, i)
+                val (menu, row) =
+                    waitFor("I couldn’t identify Settings in $app.") { route.settingsRow(it) ?: -1 }
+                act(menu, row)
+            } else act(page, i)
+            return "Opening $app settings."
+        }
+        val (page, i) =
+            waitFor(help) {
+                if (it.controls.any(Control::composer)) -1
+                else route.statusRow(it) ?: route.updates(it) ?: -1
+            }
+        if (route.statusRow(page) == null && !page.controls[i].selected) act(page, i)
+        val person = route.person ?: return "Opening WhatsApp Updates."
+        val (updates, row) =
+            waitFor("I couldn’t find one visible status for $person.") { route.statusRow(it) ?: -1 }
+        act(updates, row)
+        return "Opening $person’s status."
+    }
+
     suspend fun selectRecipient(name: String, image: Boolean): String {
         if (pkg !in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) throw Changed("Select a contact.")
         val picker = { page: Page ->
