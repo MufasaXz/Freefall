@@ -1,6 +1,6 @@
 # Freefall for Android
 
-Freefall 1.0 (build 14) is a voice and screen assistant for one to three Android phones. It updates earlier installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
+Freefall 1.0 (build 15) is a voice and screen assistant for one to three Android phones. It updates earlier installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
@@ -82,9 +82,10 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Highlight Search” | Shows a target in the current app. Try “Guide mode” for instructions. |
 | “Type wireless earbuds and press Enter” | Checks the focused field, enters the words and submits once when the editor supports Enter. |
 | “Do the previous task” | Retries a recent task on this unlocked phone. Blu forgets an unsent message after five minutes or when it taps Send. |
+| “Open Dolby Atmos” | Blu checks for an app or audio panel, then looks in Settings. Availability depends on the phone. |
 | “Open YouTube and search for piano lessons” | Opens YouTube or the browser. An explicit channel handle can open a channel directly. |
 
-**Settings → Preview before acting** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn the preview on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
+**Settings → Preview before acting** defaults to off. A short, explicit Send request can go straight to a verified WhatsApp or Telegram chat when the recipient and draft match. Turn the preview on to approve these messages before sending. Uncertain recipients, sensitive messages and generated drafts still need review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. If the message box already contains the exact text you requested, Blu checks the recipient and uses that draft. A different draft stays intact. A Send tap cannot prove delivery.
 
 CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. Try “Open camera and zoom to 2x”, “Open the picture” after capture or “Record a video for ten seconds”. Zoom is limited by the camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
 
@@ -167,7 +168,7 @@ Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on S
 
 Try “Click a picture on Phone 2”, then “Send that picture back”. Blu remembers that capture for up to five minutes on the same unlocked link. “Open Gallery on Phone 2 and send the latest three photos back” uses the newest photos Android lets Freefall read. The limit is ten. If you allow selected photos only, Blu stays within that selection.
 
-Say “Share the file named Project Notes.pdf to Phone 2”. When Android limits access to Downloads, choose the file in the system picker. Blu checks the filename before sharing.
+Say “Share the file named Project Notes.pdf to Phone 2”. You can also say “Open Files, go to the Downloads section and share Field Notes.pdf with Maya on Signal”. Blu looks for a single matching file and checks its name again before sharing. When Android limits access or several files match, choose the file in the system picker. Other apps can receive a file if they support its type. Finish in the destination app if Blu can’t verify the recipient and preview.
 
 Attach a photo and say “Send this pic to Phone 3”. For videos and other files, try “Share a video on both phones” or “Send a file to Phone 2”. Blu uses the existing Wi-Fi or Nearby connection. In another app, open the file and say “Select this file and share it to Phone 3”. The app needs to expose the item and Share control and grant access to the original. Choose **Freefall** in Android’s share sheet if prompted. If the item is ambiguous or protected, use “Send a file” to open Android’s picker. WhatsApp and Messages can require a final selection or Send tap. Some SMS apps cannot attach every file type.
 
