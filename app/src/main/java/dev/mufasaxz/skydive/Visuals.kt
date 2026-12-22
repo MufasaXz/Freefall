@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.view.View
+import dev.freedive.BluInk
 import kotlin.math.*
 
 fun Context.dp(v: Int) = (resources.displayMetrics.density * v).roundToInt()
@@ -341,6 +342,19 @@ class Edge(c: Context) : Motion(c) {
     var caption = ""
     var ink: String? = null
     var illustration: Path? = null
+    private var pen: InkPlayback? = null
+
+    internal fun loadInk(strokes: List<BluInk.Stroke>) {
+        pen = InkPlayback(context.palette()).apply { load(strokes) }
+        invalidate()
+    }
+
+    internal fun updateInk(strokes: List<BluInk.Stroke>, append: Boolean = false): Boolean {
+        val playback = pen ?: return false
+        if (append) playback.append(strokes) else playback.update(strokes)
+        invalidate()
+        return true
+    }
 
     private var built = -1L
     private var oldW = 0f
@@ -441,6 +455,19 @@ class Edge(c: Context) : Motion(c) {
             canvas.drawPoints(points, head, min(6, length - head), p)
         }
         sparkles(canvas, p, points, length, size, 1.9f * s)
+        pen?.let {
+            val scale = min(w, h) * .0076f
+            canvas.save()
+            canvas.translate(w / 2f - 50f * scale, h / 2f - 50f * scale)
+            canvas.scale(scale, scale)
+            it.draw(
+                canvas,
+                android.os.SystemClock.uptimeMillis(),
+                ValueAnimator.areAnimatorsEnabled(),
+                overlay = true,
+            )
+            canvas.restore()
+        }
         p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.CENTER
         ink?.let {

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
+import dev.freedive.BluInk
 import kotlin.math.*
 
 /** Uniform spacing along curves, with a separate sample interval for each pen lift. */
@@ -56,7 +57,12 @@ internal fun sparkles(c: Canvas, p: Paint, dots: FloatArray, end: Int, size: Int
 class DotSketch(c: Context) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val paths = mutableListOf<Path>()
+    private val palette = c.palette()
+    private var pen: InkPlayback? = null
+    private var moves = 0
     private val dots = FloatArray(8192)
+    private val grid =
+        FloatArray(21 * 21 * 2) { i -> (if (i % 2 == 0) i / 2 % 21 else i / 42) * 5f }
     private var size = 0
     private var started = 0L
     private var drawing = false
@@ -64,11 +70,10 @@ class DotSketch(c: Context) : View(c) {
     private var y = 0f
     private var dirty = true
     private val colors =
-        if (context.palette().dark)
-            intArrayOf(0xffe6d2ff.toInt(), 0xffa79bff.toInt(), 0xffebaaff.toInt())
+        if (palette.dark) intArrayOf(0xffe6d2ff.toInt(), 0xffa79bff.toInt(), 0xffebaaff.toInt())
         else intArrayOf(0xff4c3679.toInt(), 0xff7451c3.toInt(), 0xff863686.toInt())
     private val tint = LinearGradient(4f, 4f, 96f, 96f, colors, null, Shader.TileMode.CLAMP)
-    private val paper = context.palette().base
+    private val paper = palette.base
 
     init {
         contentDescription = "Draw with your finger to add dots"
@@ -77,22 +82,44 @@ class DotSketch(c: Context) : View(c) {
     }
 
     fun load(path: Path?) {
+        contentDescription = "Draw with your finger to add dots"
+        pen = null
         drawing = false
         paths.clear()
+        size = 0
         if (path != null) paths.add(Path(path))
         dirty = true
         replay()
     }
 
+    fun loadInk(strokes: List<BluInk.Stroke>) {
+        load(null)
+        contentDescription = "Draw with your finger to add strokes"
+        pen = InkPlayback(palette).apply { load(strokes) }
+    }
+
+    fun appendInk(strokes: List<BluInk.Stroke>) {
+        val current = pen ?: return loadInk(strokes)
+        current.append(strokes)
+        invalidate()
+    }
+
+    fun updateInk(strokes: List<BluInk.Stroke>) {
+        val current = pen ?: return loadInk(strokes)
+        current.update(strokes)
+        invalidate()
+    }
+
     fun undo() {
         drawing = false
-        if (paths.isNotEmpty()) paths.removeAt(paths.lastIndex)
+        if (paths.isNotEmpty()) paths.removeAt(paths.lastIndex) else pen?.undo()
         dirty = true
         invalidate()
     }
 
     fun replay() {
         started = SystemClock.uptimeMillis()
+        pen?.replay(started)
         invalidate()
     }
 
@@ -105,7 +132,9 @@ class DotSketch(c: Context) : View(c) {
         val ny = (50f + (event.y - height / 2f) / scale).coerceIn(0f, 100f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (paths.size >= 128 || size >= dots.size) return false
+                if ((pen?.count ?: paths.size) >= 128 || size >= dots.size) return false
+                pen?.finish()
+                moves = 0
                 parent?.requestDisallowInterceptTouchEvent(true)
                 started = 0L
                 drawing = true
@@ -117,7 +146,9 @@ class DotSketch(c: Context) : View(c) {
                 )
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!drawing || hypot(x - nx, y - ny) < .65f || size >= dots.size) return true
+                if (!drawing || hypot(x - nx, y - ny) < .38f || size >= dots.size || moves >= 4096)
+                    return true
+                moves++
                 paths.last().quadTo(x, y, (x + nx) / 2, (y + ny) / 2)
             }
             MotionEvent.ACTION_CANCEL,
@@ -128,6 +159,7 @@ class DotSketch(c: Context) : View(c) {
                         paths.removeAt(paths.lastIndex)
                     else {
                         paths.last().lineTo(nx, ny)
+                        pen?.addPen(paths.removeAt(paths.lastIndex))
                         performClick()
                     }
                 }
@@ -148,6 +180,11 @@ class DotSketch(c: Context) : View(c) {
 
     private fun prepare() {
         if (!dirty) return
+        if (pen != null) {
+            size = 0
+            dirty = false
+            return
+        }
         val path = Path()
         paths.forEach { path.addPath(it) }
         size = sampleDots(path, 2.05f, dots)
@@ -156,27 +193,42 @@ class DotSketch(c: Context) : View(c) {
 
     override fun onDraw(canvas: Canvas) {
         prepare()
-        val corner=context.dp(26).toFloat()
-        paint.shader=null
-        paint.style=Paint.Style.FILL
-        paint.color=paper
-        canvas.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),corner,corner,paint)
-        paint.style=Paint.Style.STROKE
-        paint.strokeWidth=resources.displayMetrics.density
-        paint.color=0x6d9382d9
-        canvas.drawRoundRect(.8f,.8f,width-.8f,height-.8f,corner,corner,paint)
-        paint.style=Paint.Style.FILL
+        val corner = context.dp(26).toFloat()
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = paper
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), corner, corner, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = resources.displayMetrics.density
+        paint.color = 0x6d9382d9
+        canvas.drawRoundRect(.8f, .8f, width - .8f, height - .8f, corner, corner, paint)
+        paint.style = Paint.Style.FILL
         canvas.save()
         canvas.translate(width / 2f - 50 * scale, height / 2f - 50 * scale)
         canvas.scale(scale, scale)
         paint.shader = null
         paint.color = 0x429d8be7
-        for (i in 0..100 step 5) for (j in 0..100 step 5) canvas.drawCircle(
-            i.toFloat(),
-            j.toFloat(),
-            .27f,
-            paint,
-        )
+        paint.strokeWidth = .54f
+        canvas.drawPoints(grid, paint)
+        pen?.let { playback ->
+            if (
+                playback.draw(
+                    canvas,
+                    SystemClock.uptimeMillis(),
+                    ValueAnimator.areAnimatorsEnabled(),
+                ) && isShown
+            )
+                postInvalidateOnAnimation()
+            if (drawing) {
+                paint.color = palette.accent
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = InkPlayback.PEN_WIDTH
+                paint.strokeJoin = Paint.Join.ROUND
+                canvas.drawPath(paths.last(), paint)
+            }
+            canvas.restore()
+            return
+        }
         val duration = (450 + size * 3).coerceAtMost(4200)
         val f =
             if (started > 0 && ValueAnimator.areAnimatorsEnabled())
@@ -194,7 +246,10 @@ class DotSketch(c: Context) : View(c) {
     // Copy geometry on the main thread. Encode on a worker without reading the view or screen.
     fun export(): (() -> Boolean)? {
         prepare()
-        if (size == 0) return null
+        val strokes = pen?.snapshot()
+        if (strokes.isNullOrEmpty() && size == 0) return null
+        val theme = palette
+        val gradientColors = colors.copyOf()
         val data = dots.copyOf(size)
         val resolver = context.contentResolver
         return {
@@ -217,24 +272,30 @@ class DotSketch(c: Context) : View(c) {
                         val image = Bitmap.createBitmap(1536, 1536, Bitmap.Config.ARGB_8888)
                         try {
                             val canvas = Canvas(image)
-                            canvas.drawColor(paper)
+                            canvas.drawColor(theme.base)
                             canvas.scale(1536f / 116f, 1536f / 116f)
                             canvas.translate(8f, 8f)
-                            drawInk(
-                                canvas,
-                                Paint(Paint.ANTI_ALIAS_FLAG),
-                                data,
-                                data.size,
-                                LinearGradient(
-                                    4f,
-                                    4f,
-                                    96f,
-                                    96f,
-                                    colors,
-                                    null,
-                                    Shader.TileMode.CLAMP,
-                                ),
-                            )
+                            if (strokes != null) {
+                                InkPlayback(theme).apply {
+                                    load(strokes)
+                                    draw(canvas, 0L, false)
+                                }
+                            } else
+                                drawInk(
+                                    canvas,
+                                    Paint(Paint.ANTI_ALIAS_FLAG),
+                                    data,
+                                    data.size,
+                                    LinearGradient(
+                                        4f,
+                                        4f,
+                                        96f,
+                                        96f,
+                                        gradientColors,
+                                        null,
+                                        Shader.TileMode.CLAMP,
+                                    ),
+                                )
                             check(
                                 resolver.openOutputStream(uri)?.use {
                                     image.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -254,13 +315,13 @@ class DotSketch(c: Context) : View(c) {
                 .isSuccess
         }
     }
+}
 
-    private fun drawInk(c: Canvas, p: Paint, data: FloatArray, count: Int, gradient: Shader) {
-        p.color = Color.WHITE
-        p.shader = gradient
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = 1.41f
-        c.drawPoints(data, 0, count, p)
-        p.shader = null
-    }
+private fun drawInk(c: Canvas, p: Paint, data: FloatArray, count: Int, gradient: Shader) {
+    p.color = Color.WHITE
+    p.shader = gradient
+    p.strokeCap = Paint.Cap.ROUND
+    p.strokeWidth = 1.41f
+    c.drawPoints(data, 0, count, p)
+    p.shader = null
 }
