@@ -94,17 +94,34 @@ internal fun AccessibilityService.enterText(
             } else if (allowIme && Build.VERSION.SDK_INT >= 33) {
                 val editor = inputFor(node, false)
                 if (editor != null) {
-                    val around = editor.connection.getSurroundingText(1, 1, 0) ?: return false
-                    if (around.text.isNotEmpty() || around.selectionStart != 0 || around.selectionEnd != 0 ||
-                        !running() || !refresh() || !emptyEditor(node.text, node.hintText, node.isShowingHintText) ||
-                        inputFor(node, false)?.info !== editor.info || !running() ||
-                        inputMethod?.currentInputEditorInfo !== editor.info) return false
-                    editor.connection.commitText(value, 1, null)
-                    return true
+                    return commitIfStillEmpty(node, value, editor, running, refresh)
                 }
             } else return false
         }
         SystemClock.sleep(30)
     } while (SystemClock.elapsedRealtime() < deadline)
     return false
+}
+
+// Entry point for the host service. Never retry ACTION_SET_TEXT or change focus here.
+@RequiresApi(33)
+fun AccessibilityService.tryEmptyEditor(
+    node: Node, value: String, running: () -> Boolean, valid: () -> Boolean
+): Boolean {
+    if (value.isEmpty() || !running() || !valid() || !emptyEditor(node.text, node.hintText, node.isShowingHintText)) return false
+    val editor = inputFor(node, false) ?: return false
+    return commitIfStillEmpty(node, value, editor, running, valid)
+}
+
+@RequiresApi(33)
+private fun AccessibilityService.commitIfStillEmpty(
+    node: Node, value: String, editor: Editor, running: () -> Boolean, valid: () -> Boolean
+): Boolean {
+    val around = editor.connection.getSurroundingText(1, 1, 0) ?: return false
+    if (around.text.isNotEmpty() || around.selectionStart != 0 || around.selectionEnd != 0 ||
+        !running() || !valid() || !emptyEditor(node.text, node.hintText, node.isShowingHintText) ||
+        inputFor(node, false)?.info !== editor.info || !running() ||
+        inputMethod?.currentInputEditorInfo !== editor.info) return false
+    editor.connection.commitText(value, 1, null)
+    return true
 }

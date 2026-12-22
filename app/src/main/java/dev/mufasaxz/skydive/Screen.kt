@@ -245,6 +245,7 @@ class Screen : AccessibilityService() {
                         AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
                         AccessibilityEvent.TYPE_WINDOWS_CHANGED,
                         AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
                         AccessibilityEvent.TYPE_VIEW_SCROLLED,
                     )
         )
