@@ -1153,6 +1153,32 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "Added $title to the bag. Check the total in the store."
     }
 
+    internal suspend fun playFirst(request: MusicRequest, started: () -> Boolean): String {
+        if (request.player.pkg != pkg) throw Changed("The music app changed.")
+        val confirmed = "Playback started."
+        val (page, index) =
+            waitFor("I couldn’t verify a playable track. Check ${request.player.label}.") {
+                if (started() || request.playing(it)) throw Changed(confirmed)
+                request.firstSong(it) ?: -1
+            }
+        val target = page.controls[index]
+        val bounds = nodes[index].rect()
+        if (reviews) review("Play the first song?", target.label) else delay(85)
+        val fresh = snapshot() ?: throw Changed("The results closed.")
+        if (started() || request.playing(fresh)) return confirmed
+        if (
+            !sky.unlocked ||
+                fresh.window != page.window ||
+                request.firstSong(fresh) != index ||
+                fresh.controls[index] != target ||
+                nodes[index].rect() != bounds
+        )
+            throw Changed("The song changed.")
+        act(fresh, index)
+        return if (started() || snapshot()?.let(request::playing) == true) confirmed
+        else "Selected ${target.label.take(65)}."
+    }
+
     internal suspend fun call(
         request: WhatsAppCall,
         expected: Int? = null,
