@@ -1958,7 +1958,7 @@ class Engine(private val sky: Sky) {
 
     private fun illustrate(request: DrawingRequest) {
         val idea = request.idea
-        sky.show("Drawing on this phone…")
+        sky.show("Drawing…")
         job =
             scope.launch {
                 fun fallback() {

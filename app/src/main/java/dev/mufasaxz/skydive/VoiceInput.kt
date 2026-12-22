@@ -133,9 +133,20 @@ object VoiceInput {
                 var echo = false
                 var checks = 0
                 var current = version()
+                var lastSamples = android.os.SystemClock.elapsedRealtime()
                 while (currentCoroutineContext().isActive) {
-                    val n = mic.read(samples, 0, samples.size)
+                    // Some Android audio drivers stop returning buffers when a call or
+                    // another recorder takes the mic. A blocking read kept the old lease
+                    // alive indefinitely, even after unlock or returning to Freefall.
+                    val n = mic.read(samples, 0, samples.size, AudioRecord.READ_NON_BLOCKING)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (n == 0) {
+                        check(now - lastSamples < 2500L)
+                        delay(30)
+                        continue
+                    }
                     check(n > 0)
+                    lastSamples = now
                     currentCoroutineContext().ensureActive()
                     if (checks++ % 6 == 0) {
                         val blocked = mic.activeRecordingConfiguration?.isClientSilenced == true

@@ -76,6 +76,7 @@ class FlowTest {
         assertTrue(sky.prefs.getBoolean("setup", false))
         assertFalse(sky.prefs.getBoolean("handsFree", true))
         views(ui.window.decorView).first { it.contentDescription == "Settings" }.performClick()
+        (find("Voice & listening").parent.parent as View).performClick()
         (find("Wake name & phone name").parent.parent as View).performClick()
         (find("Freefall") as EditText).setText("Nova")
         (find("Main Phone") as EditText).setText("Studio")
@@ -99,7 +100,12 @@ class FlowTest {
         sky.engine.run("open blu control")
         assertEquals("Blu Control needs Android 12 or later.", sky.status)
         sky.engine.run("18 × 4")
-        assertTrue(sky.status.contains("72"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(java.time.Duration.ofMillis(1200))
+        assertTrue(
+            views(ui.window.decorView).filterIsInstance<TextView>().any { it.text.contains("72") }
+        )
+        if (ui.chatting) ui.onBackPressedDispatcher.onBackPressed()
         val ask =
             views(ui.window.decorView).filterIsInstance<EditText>().first {
                 it.hint == "Ask Blu anything"
@@ -115,7 +121,12 @@ class FlowTest {
         assertTrue(ask.text.isEmpty())
         assertFalse(sky.reviews)
         ui.submitVoice("Hey Nova, what is 18 × 4?")
-        assertTrue(sky.status.contains("72"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(java.time.Duration.ofMillis(1200))
+        assertTrue(
+            views(ui.window.decorView).filterIsInstance<TextView>().any { it.text.contains("72") }
+        )
+        if (ui.chatting) ui.onBackPressedDispatcher.onBackPressed()
         ask.setText("keep this draft")
         ui.submitVoice("Open camera")
         assertEquals("keep this draft", ask.text.toString())

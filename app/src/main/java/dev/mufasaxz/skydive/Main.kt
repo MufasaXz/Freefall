@@ -900,22 +900,46 @@ class Main : ComponentActivity() {
                 BluControl.toggle(this)
         }
         sky.border.sync()
-        if (
-            sky.session?.listening != true &&
-                prefs.getBoolean("handsFree", false) &&
-                !prefs.getBoolean("voiceStopped", false) &&
-                granted(RECORD_AUDIO) &&
-                sky.unlocked
-        ) {
-            startForegroundService(Intent(this, Session::class.java).setAction("voice"))
-        }
+        restoreVoice()
         if (page == "models") showPage("models") else devicesChanged()
         sky.engine.resumeDrawing()
         if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         checkPicker()
     }
 
+    private var startingVoice = false
+
+    internal fun restoreVoice() {
+        if (
+            sky.ui !== this ||
+                !prefs.getBoolean("handsFree", false) ||
+                prefs.getBoolean("voiceStopped", false) ||
+                !granted(RECORD_AUDIO) ||
+                !sky.unlocked
+        )
+            return
+        sky.session
+            ?.takeIf { it.listening }
+            ?.let {
+                it.resumeListening()
+                return
+            }
+        if (startingVoice) return
+        startingVoice = true
+        runCatching { startForegroundService(Intent(this, Session::class.java).setAction("voice")) }
+            .onFailure {
+                startingVoice = false
+                sky.show("Tap the mic to restart voice.")
+            }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && sky.ui === this) restoreVoice()
+    }
+
     override fun onPause() {
+        startingVoice = false
         if (sky.ui === this) sky.engine.cancelInk()
         art?.endPlay()
         sky.drawing.leaveActivity()
@@ -950,6 +974,7 @@ class Main : ComponentActivity() {
 
     fun refresh() {
         val session = sky.session
+        if (session != null) startingVoice = false
         if (aiAvailable)
             connectShortcut?.visibility =
                 if (chatting || BluControl.modelName != null) View.GONE else View.VISIBLE
@@ -964,7 +989,7 @@ class Main : ComponentActivity() {
                 voiceTap?.transcribing == true ||
                 sky.status == "Understanding…" ||
                 sky.status == "Thinking on this phone…" ||
-                sky.status == "Drawing on this phone…" ||
+                sky.status == "Drawing…" ||
                 sky.status == "Looking up a public answer…"
         val waiting = !thinking && (talking || sky.active && sky.status == "Listening…")
         chat?.listening(if (talking || sky.active && sky.status.isNotBlank()) sky.status else null)
@@ -975,6 +1000,7 @@ class Main : ComponentActivity() {
                 if (BluControl.floating) "On  ·  Tap to hide Blu" else "Show Blu over other apps"
         val prompt =
             when {
+                sky.engine.sketching || sky.status == "Drawing…" -> "Drawing…"
                 thinking -> "Thinking…"
                 example != null && !waiting -> if (sky.guide) "Guide mode" else "Drive mode"
                 waiting -> "Listening…"
@@ -995,6 +1021,7 @@ class Main : ComponentActivity() {
         status?.text =
             when {
                 page != "home" -> sky.status
+                sky.engine.sketching || voiceTap?.transcribing == true -> ""
                 talking && sky.status != "Listening…" -> sky.status
                 waiting -> "What would you like to do?"
                 sky.status.isNotEmpty() -> sky.status

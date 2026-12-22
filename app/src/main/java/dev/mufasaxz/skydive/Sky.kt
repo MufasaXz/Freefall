@@ -229,7 +229,13 @@ class Session : Service() {
     var listening = false
     var ready = false
     var awakeUntil = 0L
-    private val captureName = MutableStateFlow<String?>(null)
+
+    // A fresh lease must be observable even if mic handoff and return happen in the
+    // same frame. StateFlow could previously coalesce null -> the same wake name.
+    internal class WakeLease(val name: String)
+
+    private val captureName = MutableStateFlow<WakeLease?>(null)
+    @Volatile private var lastRead = 0L
     private var blocked = false
     private var preview = false
     @Volatile private var inputVersion = 0
@@ -242,15 +248,27 @@ class Session : Service() {
             pause()
             ready = false
             captureName.value = null
-        } else if (!locked && sky.unlocked) captureName.value = sky.wake
+        } else if (!locked && sky.unlocked) captureName.value = WakeLease(sky.wake)
+        notification()
+    }
+
+    internal fun resumeListening() {
+        if (!listening || !sky.unlocked || sky.session !== this || bluListening) return
+        val stale = ready && SystemClock.elapsedRealtime() - lastRead > 3500L
+        val restart = voiceJob?.isActive != true
+        if (!restart && !locked && !blocked && !stale && captureName.value?.name == sky.wake) return
+        locked = false
+        ready = false
+        blocked = false
+        if (restart) startVoice() else captureName.value = WakeLease(sky.wake)
         notification()
     }
 
     fun reloadName() {
-        if (listening && !locked && !bluListening && captureName.value != sky.wake) {
+        if (listening && !locked && !bluListening && captureName.value?.name != sky.wake) {
             pause()
             ready = false
-            captureName.value = sky.wake
+            captureName.value = WakeLease(sky.wake)
             notification()
         }
     }
@@ -276,7 +294,7 @@ class Session : Service() {
                     lastPartial = ""
                 } else if (locked) {
                     locked = false
-                    if (listening && !bluListening) captureName.value = sky.wake
+                    if (listening && !bluListening) captureName.value = WakeLease(sky.wake)
                 }
                 notification()
             }
@@ -359,7 +377,7 @@ class Session : Service() {
         if (mic && intent?.action == "invoke") {
             if (ready) invokeVoice() else invokeWhenReady = true
         }
-        if (start) startVoice()
+        if (start) startVoice() else if (mic) resumeListening()
         sky.update()
         return START_NOT_STICKY
     }
@@ -375,8 +393,10 @@ class Session : Service() {
     }
 
     private fun startVoice() {
-        sky.show("Preparing setup…")
-        captureName.value = if (locked || bluListening) null else sky.wake
+        blocked = false
+        if (sky.unlocked) locked = false
+        sky.show("Preparing voice…")
+        captureName.value = if (locked || bluListening) null else WakeLease(sky.wake)
         val indian = sky.indianEnglish
         val previous = voiceJob
         previous?.cancel()
@@ -407,8 +427,9 @@ class Session : Service() {
                     }
                     withContext(Dispatchers.Main) { sky.show("Finishing setup…") }
                     Model(dir.absolutePath).use { model ->
-                        captureName.collectLatest { name ->
-                            if (name == null) return@collectLatest
+                        captureName.collectLatest { lease ->
+                            if (lease == null) return@collectLatest
+                            val name = lease.name
                             var retry = 0
                             while (isActive) {
                                 try {
@@ -417,9 +438,12 @@ class Session : Service() {
                                         model,
                                         name,
                                         indian,
-                                        { sky.level = it },
+                                        {
+                                            lastRead = SystemClock.elapsedRealtime()
+                                            sky.level = it
+                                        },
                                         { available ->
-                                            if (captureName.value == name && sky.unlocked) {
+                                            if (captureName.value === lease && sky.unlocked) {
                                                 ready = available
                                                 blocked = !available
                                                 if (!available) pause()
@@ -435,10 +459,11 @@ class Session : Service() {
                                         { replies.speaking },
                                         { inputVersion },
                                         { frame, audio ->
-                                            if (captureName.value == name) hear(frame, audio)
+                                            if (captureName.value === lease) hear(frame, audio)
                                         },
                                     )
-                                    break
+                                    currentCoroutineContext().ensureActive()
+                                    error("Recorder stopped")
                                 } catch (e: Exception) {
                                     currentCoroutineContext().ensureActive()
                                     if (++retry > 3 || e is SecurityException) throw e
@@ -457,8 +482,11 @@ class Session : Service() {
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     withContext(Dispatchers.Main) {
+                        listening = false
+                        ready = false
+                        captureName.value = null
                         sky.show("Voice unavailable. Check microphone access and try again.")
-                        stopSelf()
+                        if (mesh.peers.isEmpty()) stopSelf() else notification()
                     }
                 }
             }
@@ -786,7 +814,7 @@ class Session : Service() {
         pause()
         unregisterReceiver(lock)
         replies.shutdown()
-        sky.session = null
+        if (sky.session === this) sky.session = null
         mesh.close()
         if (!sky.status.startsWith("Voice unavailable")) sky.show("Voice and links are off.")
         sky.ui?.devicesChanged()
