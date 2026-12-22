@@ -233,7 +233,11 @@ class Page(val window: Int, val controls: List<Control>) {
     internal data class ChatMatch(val index: Int, val title: String, val exact: Boolean)
 
     /** Only consider chat titles, never message previews. Similar names are suggestions. */
-    internal fun suggestChat(query: String, searching: Boolean): ChatMatch? {
+    internal fun suggestChat(
+        query: String,
+        searching: Boolean,
+        picker: Boolean = false,
+    ): ChatMatch? {
         if (
             searching && queryField(query) == null ||
                 !searching && controls.any { it.search && it.value.isNotBlank() || it.composer }
@@ -266,12 +270,35 @@ class Page(val window: Int, val controls: List<Control>) {
         val matches =
             controls
                 .mapIndexedNotNull { index, c ->
+                    // Some pickers only expose plain buttons, without contact row IDs.
+                    val exactButton =
+                        picker &&
+                            c.id.isBlank() &&
+                            c.name == typed &&
+                            typed !in
+                                setOf(
+                                    "send",
+                                    "next",
+                                    "done",
+                                    "share",
+                                    "search",
+                                    "cancel",
+                                    "back",
+                                    "close",
+                                )
                     if (
-                        (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
+                        (c.top &&
+                            !exactButton &&
+                            c.id !in known &&
+                            !c.structuredChat &&
+                            !c.countedChat) ||
                             c.editable ||
                             !c.clickable ||
                             c.checked == true ||
-                            c.id !in known && !c.structuredChat && !(searching && c.id.isBlank())
+                            !exactButton &&
+                                c.id !in known &&
+                                !c.structuredChat &&
+                                !(searching && c.id.isBlank())
                     )
                         return@mapIndexedNotNull null
                     val title = c.rowTitle
@@ -302,6 +329,63 @@ class Page(val window: Int, val controls: List<Control>) {
                 }
                 .distinctBy { controls[it.index].row ?: it.index }
         return matches.filter { it.exact }.ifEmpty { matches }.singleOrNull()
+    }
+
+    private companion object {
+        val pickerTitles =
+            setOf(
+                "send to",
+                "share with",
+                "select contact",
+                "choose a contact",
+                "select chat",
+                "forward to",
+                "choose a chat",
+                "select a chat",
+                "share to",
+                "choose recipients",
+                "select recipients",
+                "select a contact",
+                "choose contact",
+                "send file to",
+                "send document to",
+                "choose recipient",
+                "select recipient",
+                "send to contacts",
+            )
+    }
+
+    // Insets and bottom sheets can put the picker below the usual toolbar area.
+    // Accept an explicit picker toolbar or its leading label, never a message in a chat.
+    internal fun recipientPicker(): Boolean {
+        if (controls.any { it.composer }) return false
+        if (
+            controls.any {
+                !it.editable && it.id in setOf("contact_picker_toolbar", "send_to_title")
+            }
+        )
+            return true
+        val heading =
+            controls.firstOrNull { !it.clickable && !it.editable && it.name.isNotBlank() }
+                ?: return false
+        return heading.id in
+            setOf(
+                "",
+                "title",
+                "toolbar_title",
+                "action_bar_title",
+                "header_title",
+                "dialog_title",
+            ) && heading.name.trimEnd('…', '.', ':') in pickerTitles
+    }
+
+    internal fun visibleRecipient(name: String): Int? {
+        if (
+            !recipientPicker() ||
+                controls.any { it.checked == true || it.selected || it.name == "send" }
+        )
+            return null
+        return suggestChat(name, searching = false, picker = true)?.takeIf { it.exact }?.index
     }
 
     fun recipientIndex(name: String): Int? {
@@ -1249,42 +1333,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         var name = requested
         if (documentName == null && pkg !in SocialApps.chats && pkg !in SocialApps.profiles)
             throw Changed("Select a contact.")
-        val picker = { page: Page ->
-            page.controls.any {
-                it.top &&
-                    (it.name.trimEnd('…', '.') in
-                        setOf(
-                            "send to",
-                            "share with",
-                            "select contact",
-                            "choose a contact",
-                            "select chat",
-                            "forward to",
-                            "choose a chat",
-                            "select a chat",
-                            "share to",
-                            "choose recipients",
-                            "select recipients",
-                            "select a contact",
-                            "choose contact",
-                            "send file to",
-                            "send document to",
-                        ) || it.id in setOf("contact_picker_toolbar", "send_to_title"))
-            }
-        }
         val initial =
-            waitFor("Open the recipient picker in the sharing app.") { if (picker(it)) 0 else -1 }
+            waitFor("Open the recipient picker in the sharing app.") {
+                    if (it.recipientPicker()) 0 else -1
+                }
                 .first
         sky.show("Selecting $name…")
-        val direct =
-            initial.suggestChat(name, false)?.takeIf {
-                it.exact &&
-                    initial.controls.none { c ->
-                        c.checked == true || c.selected || c.name == "send"
-                    }
-            }
+        val direct = initial.visibleRecipient(name)
         val (page, i) =
-            if (direct != null) initial to direct.index else findRow(name, search(name, true), true)
+            if (direct != null) initial to direct else findRow(name, search(name, true), true)
         if (direct == null && page.recipientIndex(name) == null) {
             val match =
                 page.suggestChat(name, true)?.takeIf { it.index == i && !it.exact }
@@ -1302,7 +1359,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 throw Changed("The selection changed.")
             name = match.title
             act(fresh, i, recover = true)
-        } else act(page, i, recover = true)
+        } else {
+            stableAction(
+                page.window,
+                "I couldn’t verify one recipient for $name.",
+                recover = true,
+            ) { fresh ->
+                if (direct != null) fresh.visibleRecipient(name) else fresh.recipientIndex(name)
+            }
+        }
         val (selected, _) =
             waitFor("Check the recipient in the app.") { p ->
                 if (
@@ -1319,23 +1384,18 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 else -1
             }
         val manual = "Check $name and the attachment before sending."
-        selected.mediaNext(name)?.let { act(selected, it) }
-        val (preview, send) = waitFor(manual) { it.mediaSend(name, documentName) ?: -1 }
-        val box = nodes[send].rect()
+        if (selected.mediaNext(name) != null)
+            stableAction(selected.window, manual) { it.mediaNext(name) }
+        val (preview, _) = waitFor(manual) { it.mediaSend(name, documentName) ?: -1 }
         if (reviews)
             review(
                 "Send ${if(image) "photo" else "file"} to $name?",
                 "Check the attachment and recipient. This will tap Send once.",
             )
-        val fresh = snapshot() ?: throw Changed(manual)
-        val j = fresh.mediaSend(name, documentName) ?: throw Changed(manual)
-        if (
-            fresh.window != preview.window ||
-                fresh.controls != preview.controls ||
-                nodes[j].rect() != box
-        )
-            throw Changed("The preview changed. I stopped.")
-        act(fresh, j)
+        stableAction(preview.window, "The preview changed. I stopped.") { fresh ->
+            if (fresh.controls != preview.controls) throw Changed("The preview changed. I stopped.")
+            fresh.mediaSend(name, documentName)
+        }
         return "Send pressed once. Check the conversation for delivery."
     }
 
