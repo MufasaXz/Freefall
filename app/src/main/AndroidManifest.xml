@@ -70,7 +70,7 @@
         <activity android:name=".TileInvocation" android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" android:exported="false" android:taskAffinity=""/>
         <service android:name=".VoiceTile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:label="Freefall" android:icon="@drawable/mark" android:exported="true">
+            android:label="Freefall" android:icon="@drawable/blu_tile" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>
         <receiver android:name=".StopLiveTask" android:exported="false"/>

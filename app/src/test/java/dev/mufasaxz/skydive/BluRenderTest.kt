@@ -738,6 +738,20 @@ class BluRenderTest {
         frame("settings")
         assertNotNull(find("Float Blu"))
         assertNotNull(find("Phone tools"))
+        assertFalse(
+            all(root).filterIsInstance<TextView>().any {
+                it.text == "Shopping country" || it.text == "Gemini Nano"
+            }
+        )
+        fun openSetting(name: String) {
+            ((find(name).parent as View).parent as View).performClick()
+        }
+        openSetting("Android controls")
+        assertNotNull(find("Add Quick Settings tile"))
+        ui.onBackPressedDispatcher.onBackPressed()
+        openSetting("AI & models")
+        frame("models")
+        assertNotNull(find("More providers"))
         val models = find("Models & access")
         ((models.parent as View).parent as View).performClick()
         assertEquals(
@@ -749,6 +763,7 @@ class BluRenderTest {
                 it.text == "Meet Blu" || it.text == "Floating assistant"
             }
         )
+        ui.onBackPressedDispatcher.onBackPressed()
         ui.onBackPressedDispatcher.onBackPressed()
         find("Phones").performClick()
         frame("phones")
