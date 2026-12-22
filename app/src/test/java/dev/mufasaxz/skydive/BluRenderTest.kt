@@ -819,6 +819,16 @@ class BluRenderTest {
         assertEquals(View.VISIBLE, find("Phones").visibility)
         ui.attachImage(uri, photo)
         all(root).first { it.contentDescription == "Send request" }.performClick()
+        val direct = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(ResearchPage::class.java.name, direct.component?.className)
+        assertTrue(direct.getBooleanExtra("similar", false))
+        assertNull(direct.data)
+        val comparison = Robolectric.buildActivity(ResearchPage::class.java, direct).setup()
+        assertTrue(all(comparison.get().window.decorView).none { it is CircleSelection })
+        comparison.pause().stop().destroy()
+        ui.attachImage(uri, photo)
+        assertFalse(all(root).filterIsInstance<TextView>().any { it.text == "Circle to Search" })
+        ui.submitVoice("CTS")
         val lookup = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
         assertEquals(VisualSearch::class.java.name, lookup.component?.className)
         assertNull(lookup.data)

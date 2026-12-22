@@ -1621,6 +1621,8 @@ class Engine(private val sky: Sky) {
             service.imageForSearch { bitmap ->
                 if (step != generation || !sky.unlocked) return@imageForSearch
                 if (bitmap == null) status("I can’t read this screen. Choose a photo from Home.")
+                else if (!request.cart && request.shop == Shop.GOOGLE && (request.compare || request.query.isNotBlank()))
+                    ResearchPage.fromPhoto(service, bitmap, request.query, ImagePrompt.similar(request.query))
                 else VisualSearch.open(sky, request, bitmap)
             }
             return

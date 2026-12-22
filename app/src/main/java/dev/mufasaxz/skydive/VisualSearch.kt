@@ -71,7 +71,6 @@ class VisualSearch : ComponentActivity() {
         private class Selection(
             val request: Shopping,
             val bitmap: Bitmap?,
-            val autoCompare: Boolean,
         )
 
         private var pending: Selection? = null
@@ -80,10 +79,9 @@ class VisualSearch : ComponentActivity() {
             sky: Sky,
             request: Shopping,
             bitmap: Bitmap?,
-            autoCompare: Boolean = false,
         ) {
             if (!sky.unlocked) return
-            val entry = Selection(request, bitmap, autoCompare && bitmap != null && !request.cart)
+            val entry = Selection(request, bitmap)
             pending = entry
             val context: Context = sky.ui ?: sky.screen ?: sky
             runCatching {
@@ -330,25 +328,15 @@ class VisualSearch : ComponentActivity() {
         query.doAfterTextChanged { ready() }
         ready()
         if (entry?.bitmap == null && savedInstanceState == null) bar.getChildAt(1).performClick()
-        else if (
-            entry?.autoCompare == true &&
-                savedInstanceState == null &&
-                cloud() &&
-                !sky.guide &&
-                sky.unlocked
-        )
-            identifyItem(true)
     }
 
-    private fun identifyItem(autoCompare: Boolean = false) {
-        val clip = image.crop(fullPhoto = autoCompare) ?: return
+    private fun identifyItem() {
+        val clip = image.crop() ?: return
         val id = ++version
         image.busy = true
         query.isEnabled = false
         ready()
-        note.text =
-            if (autoCompare) "Finding the product for a price comparison…"
-            else "Looking at the selection…"
+        note.text = "Looking at the selection…"
         fun complete(name: String?, box: List<Int>?, error: String) {
             if (version != id || isDestroyed || !sky.unlocked) return
             image.busy = false
@@ -357,18 +345,6 @@ class VisualSearch : ComponentActivity() {
             else {
                 if (box != null) image.locate(box)
                 query.setText(name.take(100))
-                if (
-                    autoCompare &&
-                        cloud() &&
-                        !isFinishing &&
-                        !sky.guide &&
-                        !Goal.blocked(name) &&
-                        !Research.needsReview(name, sky.reviews)
-                ) {
-                    ResearchPage.open(this, Research(name))
-                    finish()
-                    return
-                }
                 note.text = "Check the words below, then choose where to compare live prices."
             }
             ready()
