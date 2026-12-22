@@ -16,12 +16,16 @@ internal object SpokenAudio {
         val accent = if (indian) "Indian English" else "American English"
         val tone =
             when {
+                words.startsWith("Ha ha") || words.startsWith("Hee hee") ->
+                    "A brief natural giggle, then finish with a soft smile."
+                words.contains("getting angry") ->
+                    "Playfully pretend to pout. Keep it gentle and amused."
                 words.endsWith('?') -> "Friendly and curious, with a small lift on the question."
                 words.endsWith('!') -> "Bright and upbeat, with a smile."
                 else -> "Warm and conversational. Pause briefly between steps."
             }
         return "You are Blu, a tiny, playful companion. Use a warm, light, smiling voice with a little bounce. " +
-            "Speak fluent $accent slightly briskly. Keep names and numbers clear. $tone"
+            "Speak fluent $accent at an easy, brisk pace, linking words naturally. Vary the melody gently. Keep names and numbers clear. $tone"
     }
 
     fun payload(provider: CloudVoice.Provider, words: String, indian: Boolean): JSONObject {
@@ -53,9 +57,54 @@ internal object SpokenAudio {
             .put("generation_config", JSONObject().put("speech_config", speakers))
     }
 
+    fun compatible(words: String, indian: Boolean): JSONObject {
+        require(words.length in 1..300)
+        val text = style(words, indian) + " Read just these words aloud. " + JSONObject.quote(words)
+        val speech =
+            JSONObject()
+                .put(
+                    "voiceConfig",
+                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Puck")),
+                )
+        return JSONObject()
+            .put(
+                "contents",
+                JSONArray()
+                    .put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))),
+            )
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put("speechConfig", speech),
+            )
+    }
+
     private fun decodedAudio(response: JSONObject): ByteArray {
         check(response.optString("status", "completed") == "completed")
-        val steps = response.getJSONArray("steps")
+        response
+            .optJSONArray("candidates")
+            ?.optJSONObject(0)
+            ?.optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?.optJSONObject(0)
+            ?.optJSONObject("inlineData")
+            ?.let { audio ->
+                val mime = audio.getString("mimeType").lowercase()
+                check(
+                    mime.substringBefore(';') in setOf("audio/l16", "audio/pcm") &&
+                        ("rate=" !in mime || "rate=24000" in mime)
+                )
+                return Base64.decode(audio.getString("data"), Base64.DEFAULT)
+            }
+        val steps =
+            response.optJSONArray("steps")
+                ?: JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("type", "model_output")
+                            .put("content", response.getJSONArray("outputs"))
+                    )
         for (i in steps.length() - 1 downTo 0) {
             val step = steps.optJSONObject(i) ?: continue
             if (step.optString("type") != "model_output") continue

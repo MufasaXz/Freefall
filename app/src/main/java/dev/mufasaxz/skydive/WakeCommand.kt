@@ -15,19 +15,14 @@ internal sealed interface WakeCommand {
         const val NEXT_COMMAND_MS = 12000L
         private val requestStart =
             Regex(
-                """^(?:(?:please|kindly|can you|could you|would you|will you|zara|jara) )*(?:on (?:my |the )?(?:other phone|connected phone|second phone|main phone|phone (?:2|3|two|three))|(?:dusre|doosre) phone (?:pe|par)|close|restore|select|forward|cts|open|launch|go|show|set|alarm|book|locate|create|add|make|give|bring|look|take|click|capture|zoom|draw|write|sketch|paint|generate|design|edit|search|find|compare|check|tell|ask|read|type|send|reply|message|share|play|start|turn|switch|call|video call|voice call|end call|hang up|solve|work out|follow|dial|tap|press|scroll|remind|explain|translate|summarize|describe|what|why|which|how|where|when|who|is there|i want|i need|wake me|circle|connect|disconnect|pair|join|copy|paste|navigate|change|increase|decrease|move|select|choose|calculate|plan|help|google|telegram|whats ?app|camera|youtube|spotify|gmail|chrome|mere|mujhe|screen pe|screen par)\b"""
+                """^(?:(?:please|kindly|can you|could you|would you|will you|zara|jara) )*(?:on (?:my |the )?(?:other phone|connected phone|second phone|main phone|phone (?:2|3|two|three))|(?:dusre|doosre) phone (?:pe|par)|record|shoot|install|download|browse|transfer|continue|repeat|do the same|hang up|close|restore|select|forward|cts|open|launch|go|show|set|alarm|book|locate|create|add|make|give|bring|look|take|click|capture|zoom|draw|write|sketch|paint|generate|design|edit|search|find|compare|check|tell|ask|read|type|send|reply|message|share|play|start|turn|switch|call|video call|voice call|end call|hang up|solve|work out|follow|dial|tap|press|scroll|remind|explain|translate|summarize|describe|what|why|which|how|where|when|who|is there|i want|i need|wake me|circle|connect|disconnect|pair|join|copy|paste|navigate|change|increase|decrease|move|select|choose|calculate|plan|help|google|telegram|tg|ig|insta|instagram|signal|messenger|facebook|discord|slack|whats ?app|camera|gallery|youtube|spotify|gmail|chrome|mere|mujhe|screen pe|screen par)\b"""
             )
 
         fun parse(frame: Transcript, name: String, size: Int, nextCommand: Boolean): WakeCommand? {
             if (frame.partial || size !in 1..256000 || frame.timing.isEmpty()) return null
             val words = Commands.clean(frame.words)
             val key = Commands.clean(frame.keyword)
-            if (
-                words.isEmpty() ||
-                    "[unk]" in words ||
-                    frame.timing.joinToString(" ") { it.word } != words
-            )
-                return null
+            if (words.isEmpty() || frame.timing.joinToString(" ") { it.word } != words) return null
             var previous = 0
             for (entry in frame.timing) {
                 if (entry.start < previous || entry.end <= entry.start || entry.end > size)
@@ -57,6 +52,17 @@ internal sealed interface WakeCommand {
             if (prefix == frame.timing.size) return Greeting
             val command = frame.timing.drop(prefix).joinToString(" ") { it.word }
             if (!requestStart.containsMatchIn(command) || command in Commands.stop) return null
+            // A recognisable action and a verified wake can still contain a locally
+            // unknown contact or product. Never upload a guessed wake or bare unknown.
+            if (
+                "[unk]" in command &&
+                    (prefix == 0 ||
+                        !Regex(
+                                """^(?:open|find|search|play|send|call|video call|share|message|draw|compare|show|type|look for) """
+                            )
+                            .containsMatchIn(command))
+            )
+                return null
             val wakeEnd = frame.timing.getOrNull(prefix - 1)?.end ?: 0
             val start = maxOf(wakeEnd, frame.timing[prefix].start - 800)
             val end = minOf(size, frame.timing.last().end + 1600)
