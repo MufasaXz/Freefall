@@ -626,7 +626,15 @@ class Engine(private val sky: Sky) {
                 return switchApps(it)
             }
             val namedRequest = Requests.parse(text)
-            if (namedRequest is Request.Chat) return message(namedRequest, voiceFirst)
+            if (namedRequest is Request.Chat)
+                return message(
+                    namedRequest,
+                    voiceFirst,
+                    direct =
+                        Regex("""(?i)\bsend\b""").containsMatchIn(original) &&
+                            !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""")
+                                .containsMatchIn(original),
+                )
             if (namedRequest != null) return execute(namedRequest)
             if (s.startsWith("open ") || s.startsWith("find ") || s.startsWith("search for "))
                 Requests.inMessenger(text, root?.packageName?.toString())?.let {
@@ -1519,7 +1527,12 @@ class Engine(private val sky: Sky) {
 
     private var lastConversation: Conversation? = null
 
-    private fun message(command: Request.Chat, first: String?, current: Boolean = false) {
+    private fun message(
+        command: Request.Chat,
+        first: String?,
+        current: Boolean = false,
+        direct: Boolean = false,
+    ) {
         val app =
             when (command.pkg) {
                 Apps.TG -> "Telegram"
@@ -1578,7 +1591,14 @@ class Engine(private val sky: Sky) {
                     else status("The post changed.")
                 }
             } else if (request.send) {
-                status(finishMessage(request, window, app))
+                val routine =
+                    direct &&
+                        requested.recipient.equals(matchedName, true) &&
+                        !Dictation.requiresReview(request.body, sky.reviews, first, matchedName) &&
+                        request.body.length <= 100 &&
+                        request.body.none(Char::isDigit) &&
+                        request.pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)
+                status(finishMessage(request, window, app, routine))
             } else
                 status(
                     if (request.body.isEmpty()) "Opened ${request.recipient}."
