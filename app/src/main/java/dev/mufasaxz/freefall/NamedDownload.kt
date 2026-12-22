@@ -2,7 +2,9 @@ package dev.mufasaxz.freefall
 
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -15,6 +17,22 @@ internal data class NamedDownload(
     val share: MediaShare,
     val appLabel: String? = null,
 ) {
+    // Some apps have an Android Share entry but no launcher. Match the app
+    // label and its launcher aliases, then check the actual MIME type at handoff.
+    fun resolve(context: Context, launchers: List<Launcher>): MediaShare? {
+        if (appLabel == null) return share
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_SEND).setType("*/*")
+        val handlers =
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .map { it.activityInfo }
+                .filter { it.exported && it.enabled && it.packageName != context.packageName }
+                .distinctBy { it.packageName }
+                .map { Launcher(it.packageName, it.applicationInfo.loadLabel(pm).toString()) }
+        val packages = handlers.mapTo(mutableSetOf()) { it.pkg }
+        return resolve(handlers + launchers.filter { it.pkg in packages })
+    }
+
     /** Only hand an attachment to one exact installed app. A close label is unsafe for files. */
     fun resolve(choices: List<Launcher>): MediaShare? {
         val wanted = appLabel ?: return share

@@ -415,14 +415,21 @@ class Engine(private val sky: Sky) {
             }
             NamedDownload.parse(input)?.let { download ->
                 cancel()
-                val share =
-                    if (download.appLabel == null) download.share
-                    else
-                        download.resolve(launchers())
-                            ?: return status(
+                if (download.appLabel == null) return media(download.share)
+                sequence =
+                    scope.launch {
+                        val share =
+                            withContext(Dispatchers.IO) {
+                                runCatching { download.resolve(sky, readLaunchers()) }.getOrNull()
+                            }
+                        if (!sky.unlocked || sky.guide) return@launch
+                        if (share == null)
+                            return@launch status(
                                 "I couldn’t find one app named ${download.appLabel} for sharing."
                             )
-                return media(share)
+                        media(share)
+                    }
+                return
             }
             MediaShare.parse(text)?.let { request ->
                 cancel()
