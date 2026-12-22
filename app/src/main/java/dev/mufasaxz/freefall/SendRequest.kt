@@ -103,6 +103,7 @@ internal object MessageAddress {
             if (values != null) values[2] to values[1]
             else {
                 val m = named.matchEntire(raw)?.groupValues ?: return null
+                if (Requests.parse(raw) is Request.Chat) return null
                 m[1] to m[2]
             }
         val target =

@@ -1176,6 +1176,9 @@ class Engine(private val sky: Sky) {
                         "I need an open conversation with a visible title and an empty message box."
                     )
             }
+            Requests.unfinishedChat(text)?.let { app ->
+                return status("Include the name and message, like “Send hello to Mira on $app”.")
+            }
             // Prefer the original user wording for in-app directions normalized to "open".
             val goal = Goal.parse(text) ?: Goal.parse(input.trim())
             Destination.parse(text)?.let { destination ->

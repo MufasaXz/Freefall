@@ -135,6 +135,7 @@ class Sky : Application() {
                                 Requests.parse(text) is Request.Youtube ||
                                 screen != null &&
                                     (Requests.parse(text) is Request.Chat ||
+                                        Requests.unfinishedChat(text) != null ||
                                         Requests.replyToCurrent(text) != null) ||
                                 Commands.otherRequest(text) != null)
                 if (

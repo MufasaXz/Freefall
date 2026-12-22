@@ -34,7 +34,7 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
                 """(?i)^(?:share|send|forward|post|mail|email) (it|(?:that|this|the|my|the last|your last)(?: $noun)?|price comparison) ((?:in|to|on|via|with|using|through) .+)$"""
             )
         private const val appName =
-            """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|whats|wa|tele ?gram|tg|${SocialApps.names}|you ?tube|g ?mail|google mail|(?:google )?(?:messages?|messaging|sms|text messages?))"""
+            """(?:${Requests.mobileMessenger}|${SocialApps.names}|you ?tube|g ?mail|google mail|(?:google )?(?:messages?|messaging|sms|text messages?))"""
         private val appFirst =
             Regex(
                 """(?i)^(?:on|using|through|via|in|to) (?:(?:my|the) )?($appName)(?: app)?(?: (?:on|in|to|with) (.+))?$"""

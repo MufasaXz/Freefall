@@ -23,6 +23,7 @@ object Apps {
             "whatsap" to "whatsapp",
             "whatapp" to "whatsapp",
             "wa" to "whatsapp",
+            "wp" to "whatsapp",
             "tg" to "telegram",
             "tellagram" to "telegram",
             "telegrahm" to "telegram",
@@ -296,9 +297,46 @@ sealed interface Request {
 }
 
 object Requests {
-    private const val chatApp =
-        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whats|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg|${SocialApps.names})"""
+    internal const val mobileMessenger =
+        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|whats|wa|w ?p|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
+    private const val chatApp = """(?:$mobileMessenger|${SocialApps.names})"""
     private const val join = """(?:and then|and|then)"""
+    private const val appJoin = """(?:$join|n|&)"""
+    private const val appStart = """(?:open |in |on |using )?"""
+    private const val appEnd = """(?: app)?(?: *[,.:;] *| )(?:$appJoin )?"""
+    private const val chatVerb =
+        """(?:send|post|write|type|draft|message|msg|open|find|search|go to|text)"""
+    private val messengerHead = Regex("""(?i)^$appStart($chatApp|[a-z]{5,15})$appEnd(.+)$""")
+    private val messageWords = Regex("""(?i)\b(?:send|post|write|type|draft|message|msg|text)\b""")
+
+    private fun head(s: String): Pair<String, String>? {
+        val m = messengerHead.matchEntire(s)?.groupValues ?: return null
+        val pkg = Apps.messenger(m[1]) ?: return null
+        val rest =
+            m[2].replaceFirst(
+                Regex("""(?i)^(?:ssnd|snd) (?=(?:a )?(?:msg|message|text)\b)"""),
+                "send ",
+            )
+        if (
+            !Regex("""(?i)$chatApp""").matches(m[1]) &&
+                !Regex("""(?i)^$chatVerb\b""").containsMatchIn(rest)
+        )
+            return null
+        return pkg to rest
+    }
+
+    // A partial dictation is not a launcher label.
+    internal fun unfinishedChat(s: String): String? {
+        val (pkg, action) = head(s.trim()) ?: return null
+        if (!messageWords.containsMatchIn(action)) return null
+        return when (pkg) {
+            Apps.TG -> "Telegram"
+            Apps.WA -> "WhatsApp"
+            Apps.BUSINESS -> "WhatsApp Business"
+            else -> null
+        }
+    }
+
     private const val yt = """(?:you ?tube|y ?t)"""
     private const val quick = """(?:via|using|through|with|by|on) quick ?share"""
 
@@ -409,34 +447,42 @@ object Requests {
             if (direct != null) return Request.Youtube(direct[1], direct[1], direct[2].isNotEmpty())
             return Request.Youtube(video)
         }
-        val corrected =
-            match(
-                """(?:open |in |on |using )?([a-zA-Z]{5,15})(?: app)?,? (?:$join )?((?:send|write|type|draft|message|msg|open|find|search|go to|text) .+)""",
-                s,
-            )
-        val prefix = match("""(?:open |in |on |using )?($chatApp)(?: app)?,?(?: $join)? (.+)""", s)
-        val suffix = match("""(.+?) (?:on|in|via|through|using) ($chatApp)( .*)?""", s)
-        val (app, action) =
-            when {
-                prefix != null -> prefix[1] to prefix[2]
-                suffix != null -> suffix[2] to (suffix[1] + suffix[3])
-                corrected != null && Apps.messenger(corrected[1]) != null ->
-                    corrected[1] to corrected[2]
-                else -> return null
-            }
-        val pkg = Apps.messenger(app) ?: return null
+        val (pkg, action) =
+            head(s)
+                ?: run {
+                    val suffix =
+                        match("""(.+?) (?:on|in|via|through|using) ($chatApp)( .*)?""", s)
+                            ?: return null
+                    val target = Apps.messenger(suffix[2]) ?: return null
+                    target to (suffix[1] + suffix[3])
+                }
         if (pkg in SocialApps.packages.values && !SocialApps.conversation(action)) return null
         // Bind the destination before looking for a text field. "Write" drafts unless
         // the user also asks to send. Keep spelling and case inside the message.
+        // A destination-first request must include a boundary before the message.
+        // Do not guess which word ends a multi-word name.
+        val addressed =
+            match(
+                """(?:send|post) (?:a |the |this )?(?:message|msg|text) (?:to|in|into|on) (.{1,80}?)(?:[, :] *(?:saying|that says|which says|says|with text|and say|and write|and type)[,:]? +| *[:,] *)(.{1,600})""",
+                action,
+            )
+        if (addressed != null) {
+            val recipient = cleanRecipient(addressed[1])
+            val body = addressed[2].trim()
+            if (!validRecipient(recipient) || body.isBlank()) return null
+            return Request.Chat(pkg, recipient, body, true)
+        }
         val explicitSend = Dictation.dispatch.containsMatchIn(action)
         val direct =
             match(
-                """(send|post|write|type|draft|text|msg|message) (.{1,400}) (to|in|into) (.{1,80})""",
+                """(send|post|write|type|draft|text|msg|message) (.{1,400}) (to|in|into|on) (.{1,80})""",
                 action.replace(Dictation.dispatch, ""),
             )
         if (
             direct != null &&
-                !action.contains(" saying ", true) &&
+                (!action.contains(" saying ", true) ||
+                    Regex("""(?i)^(?:send|post) (?:a |the )?(?:message|text|msg) saying """)
+                        .containsMatchIn(action)) &&
                 !direct[2].matches(
                     Regex("(?i)(?:a |the )?(?:text|message|msg|photo|file|picture|image)")
                 )
@@ -453,7 +499,14 @@ object Requests {
             if (
                 !validRecipient(recipient) ||
                     body.isBlank() ||
-                    direct[3].equals("in", true) &&
+                    direct[3].lowercase() in setOf("in", "on") &&
+                        !(direct[3].equals("in", true) &&
+                            direct[1].equals("send", true) &&
+                            pkg == Apps.TG &&
+                            !Regex(
+                                    """(?i)^(?:a |an |the |english|hindi|marathi|tamil|telugu|spanish|french|german|urdu|[0-9])"""
+                                )
+                                .containsMatchIn(recipient)) &&
                         !Regex("""(?i)\b(?:group|grp|channel|chat)\b""")
                             .containsMatchIn(direct[4]) &&
                         !direct[2].endsWith(" message", true) &&
@@ -480,7 +533,7 @@ object Requests {
                 .replaceFirst(Regex("""(?i)^msg """), "message ")
                 .replaceFirst(
                     Regex(
-                        """(?i)^((?:open|find|select|go to|search for) [^,]{1,80}?) *, *(?=(?:send|write|type|draft|msg|message) )"""
+                        """(?i)^((?:open|find|select|go to|search(?: for)?) [^,]{1,80}?)(?: *[,;] *| (?:n|&) | (?<=(?:channel|group|chat|grp) ))(?=(?:send|post|write|type|draft|msg|message) )"""
                     ),
                     "$1 then ",
                 )
@@ -543,6 +596,7 @@ object Requests {
     private fun cleanRecipient(name: String) =
         name
             .trim()
+            .trimEnd(',', '.', '!', '?')
             .replace(
                 Regex(
                     """(?i)^(?:(?:the|my|a|this) )?(?:group|grp|chat|channel|contact|phone number|number)(?: named| called| by (?:the )?name(?: of)?)? """

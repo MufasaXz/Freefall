@@ -5,6 +5,41 @@ import org.junit.Test
 
 class ConversationTest {
     @Test
+    fun spokenCommandsSeparateTheAppFromTheAction() {
+        val telegram = Request.Chat(Apps.TG, "Studio", "Hi", true)
+        for (words in
+            listOf(
+                "Open Telegragm n send msg Hi to Studio channel",
+                "Open Telegragm n ssnd msg Hi to Studio channel",
+                "Open Telegram. Send a message to Studio channel saying Hi",
+                "Open Telegram and send a message in Studio channel: Hi",
+                "Open Telegram and send msg to Studio channel, Hi",
+                "Open TG and send Hi in Studio",
+                "Open Telegram and send a message saying Hi to Studio",
+                "Open Telegram, and send Hi to Studio channel.",
+                "Open Telegram and go to Studio channel send Hi",
+            )) assertEquals(words, telegram, parse(words))
+        val whatsapp = Request.Chat(Apps.WA, "Nita", "Meet at 8", true)
+        for (words in
+            listOf(
+                "Open WP n send msg to Nita saying Meet at 8",
+                "Open WhatsApp and send a message to Nita: Meet at 8",
+                "Open WhatsApp, search for Nita, send Meet at 8",
+                "Send a message to Nita on WhatsApp saying Meet at 8",
+            )) assertEquals(words, whatsapp, parse(words))
+        assertNull(MessageAddress.draft("send a message to Nita on WhatsApp saying Meet at 8"))
+        assertEquals("Telegram", Requests.unfinishedChat("open telegragm n ssnd msg"))
+        assertNull(Requests.unfinishedChat("open Telegram"))
+        assertEquals(Apps.WA, FollowUp.parse("send this message to Nita on WP")?.app)
+        assertEquals(
+            Apps.WA,
+            NamedDownload.parse("share College.pdf to Rani on WP")?.share?.destination?.app,
+        )
+        assertNull(parse("Open WhatsApp and send a message to Nita"))
+        assertNull(parse("Open Telegram and don't send a message to Studio saying Hello"))
+    }
+
+    @Test
     fun punctuationAndRestartsInChatCommands() {
         for (phrase in
             listOf(
