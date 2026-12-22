@@ -33,6 +33,15 @@ class WakeCommandTest {
     }
 
     @Test
+    fun allowUnknownNamesOnlyAfterAStrongWakeAndExplicitAction() {
+        assertTrue(request(frame("hey blue search [unk] on instagram")) is WakeCommand.Speech)
+        assertTrue(request(frame("hey blue record a video")) is WakeCommand.Speech)
+        assertNull(request(frame("hey blue [unk] on instagram")))
+        assertNull(request(frame("open [unk]"), follow = true))
+        assertNull(request(frame("hey [unk] open photos")))
+    }
+
+    @Test
     fun tentativeWakesIdleSpeechAndUnsafeBoundariesStayLocal() {
         val spoken = frame("hey blue search for shirts")
         assertNull(request(spoken.copy(partial = true)))

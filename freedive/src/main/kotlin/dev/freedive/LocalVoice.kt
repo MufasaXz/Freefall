@@ -30,8 +30,10 @@ internal fun speechIntent(languageTag: String?, network: Boolean = false) = Inte
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1050L)
         if (Build.VERSION.SDK_INT >= 33) {
             val terms = arrayListOf("Freefall", "Blu", "Telegram", "WhatsApp", "YouTube", "selfie",
-                "click a pic", "group chat", "draw on my screen", "sketch", "smiley", "torch")
-            if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru", "Hyderabad", "Chennai", "kholo", "karo", "banao", "ek photo", "screen pe"))
+                "click a pic", "group chat", "draw on my screen", "sketch", "smiley", "torch",
+                "Phone 2", "Phone 3", "main phone", "gallery", "Play Store", "Instagram", "Insta", "Telegram channel",
+                "WhatsApp video call", "Signal", "Spotify", "Gmail", "compare prices", "earbuds", "refresh rate")
+            if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru", "Hyderabad", "Chennai", "kholo", "karo", "banao", "ek photo", "screen pe", "Bhaiya", "bhejo", "dikhao", "dhundo", "khol do", "Flipkart", "Meesho", "Myntra"))
             putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, terms)
         }
     }
