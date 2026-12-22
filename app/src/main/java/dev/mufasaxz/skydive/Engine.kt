@@ -98,6 +98,7 @@ class Engine(private val sky: Sky) {
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
         sky.picker = null
+        sky.gallery = null
         pendingBluetooth = null
         pendingRecipient = null
         pendingFile = null
@@ -199,6 +200,7 @@ class Engine(private val sky: Sky) {
             !sky.reviews &&
                 sky.prefs.contains("review") &&
                 session.mesh.permitsRoutine(link) &&
+                GalleryBatch.parse(command) == null &&
                 VideoCommand.parse(command) == null &&
                 FollowUp.parse(command) == null &&
                 !command.equals("paste", true) &&
@@ -261,7 +263,18 @@ class Engine(private val sky: Sky) {
                 )
         val link =
             mesh?.peers?.get(peer) ?: return status("$peer is offline. Pair it again in Phones.")
-        val command = Commands.returnPhoto(Commands.request(request.command), sky.name)
+        val raw = Commands.request(request.command)
+        val photos = GalleryBatch.parse(raw)
+        val command =
+            if (photos != null) {
+                if (
+                    !photos.returning &&
+                        !photos.destination.equals(sky.name, true) &&
+                        !(photos.destination == "main phone" && mesh.nickname == null)
+                )
+                    return status("Ask the other phone to send photos back to this one.")
+                photos.command
+            } else Commands.returnPhoto(raw, sky.name)
         if (
             !Commands.remoteAllowed(command) ||
                 PhoneTask.resolve(command, mesh.peers.keys, emptyList()) != null
@@ -318,6 +331,21 @@ class Engine(private val sky: Sky) {
             }
             return status("Enter private details on this phone.")
         }
+        if (!sky.guide)
+            GalleryBatch.parse(text)?.let { batch ->
+                val target =
+                    if (fromPeer && batch.returning && requestId != null) source
+                    else if (!fromPeer && !batch.returning) mesh?.identify(batch.destination)
+                    else null
+                val link =
+                    mesh?.peers?.get(target)
+                        ?: return status("Name a paired phone for these photos.")
+                cancel()
+                if (fromPeer) remoteOwner = link
+                sky.gallery = GalleryBatch.Pending(batch, link, requestId)
+                sky.ui?.checkPicker() ?: sky.bringUp()
+                return
+            }
         if (!fromPeer && !sky.guide) {
             if (mesh != null && sky.ui?.selectedImage == null) {
                 if (mesh.history.follow(text)) return

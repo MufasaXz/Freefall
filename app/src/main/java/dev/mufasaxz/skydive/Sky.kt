@@ -85,6 +85,7 @@ class Sky : Application() {
                             prefs.getStringSet("known", emptySet()).orEmpty(),
                         ) != null ||
                         AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
+                        GalleryBatch.parse(text) != null ||
                         MediaShare.parse(text) != null ||
                         MessageAddress.draft(text) != null ||
                         FollowUp.parse(text) != null ||
@@ -180,6 +181,7 @@ class Sky : Application() {
     internal var pendingView: Int? = null
 
     var picker: Picker? = null
+    internal var gallery: GalleryBatch.Pending? = null
     var pendingTorch: Boolean? = null
     val connections
         get() =

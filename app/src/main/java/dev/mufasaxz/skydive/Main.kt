@@ -392,6 +392,80 @@ class Main : ComponentActivity() {
     fun checkPicker() {
         sky.engine.resumeBluetooth(this)
         sky.engine.resumeRecipient(this)
+        sky.gallery?.let { pending ->
+            if (capturePending || !sky.unlocked || pending.started) return
+            val mesh = sky.session?.mesh ?: return
+            val name = mesh.peers.entries.singleOrNull { it.value === pending.link }?.key ?: return
+            fun valid() =
+                sky.gallery === pending &&
+                    sky.unlocked &&
+                    !sky.guide &&
+                    mesh.peers[name] === pending.link &&
+                    SystemClock.elapsedRealtime() - pending.requestTime in 0..180000L
+            val permission =
+                if (Build.VERSION.SDK_INT >= 33) READ_MEDIA_IMAGES else READ_EXTERNAL_STORAGE
+            pending.started = true
+            capturePending = true
+            request(
+                if (Build.VERSION.SDK_INT >= 34) listOf(permission, READ_MEDIA_VISUAL_USER_SELECTED)
+                else listOf(permission)
+            ) {
+                capturePending = false
+                if (!valid()) return@request
+                val limited =
+                    Build.VERSION.SDK_INT >= 34 && granted(READ_MEDIA_VISUAL_USER_SELECTED)
+                if (!granted(permission) && !limited) {
+                    sky.gallery = null
+                    return@request sky.show("Allow photo access to share recent images.")
+                }
+                lifecycleScope.launch {
+                    val count = pending.batch.count
+                    sky.show("Finding $count recent photos…")
+                    val images =
+                        withContext(Dispatchers.IO) {
+                            runCatching { GalleryBatch.latest(contentResolver, count) }
+                                .getOrDefault(emptyList())
+                        }
+                    if (!valid()) return@launch
+                    if (images.size != count) {
+                        sky.gallery = null
+                        return@launch sky.show(
+                            "I can see ${images.size} of $count requested photos. Nothing sent."
+                        )
+                    }
+                    fun next(i: Int) {
+                        if (!valid()) return
+                        if (i == count) {
+                            sky.gallery = null
+                            return sky.show("Saved $count photos on $name.")
+                        }
+                        mesh.files.send(
+                            images[i],
+                            mapOf(name to pending.link),
+                            captureId = pending.id,
+                            finished = { ok ->
+                                if (ok) next(i + 1)
+                                else if (valid()) {
+                                    sky.gallery = null
+                                    sky.show("$i of $count photos saved on $name.")
+                                }
+                            },
+                        )
+                    }
+                    if (pending.id == null && sky.reviews)
+                        confirmPhone(
+                            pending.link,
+                            "Send $count photos to $name?",
+                            "Only the newest accessible photos will be sent.",
+                            { sky.gallery = null },
+                        ) {
+                            next(0)
+                        }
+                    else next(0)
+                }
+            }
+            return
+        }
         sky.pendingView?.let { zoom ->
             sky.pendingView = null
             if (!sky.unlocked) return

@@ -61,6 +61,7 @@ internal class PairedFiles(
         targets: Map<String, Mesh.Link>,
         complete: () -> Unit = {},
         captureId: String? = null,
+        finished: (Boolean) -> Unit = {},
     ) {
         if (
             uri.scheme != "content" ||
@@ -68,12 +69,14 @@ internal class PairedFiles(
                 targets.any { (n, l) -> mesh.peers[n] !== l || !live(l) || l in outbound }
         ) {
             complete()
+            finished(false)
             return sky.show("Check the phone connections and try again.")
         }
         val entries =
             targets.mapValues { (_, link) ->
                 Transfer(UUID.randomUUID().toString()).also { outbound[link] = it }
             }
+        var verified = 0
         val results = mutableListOf<String>()
         val group =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -115,6 +118,7 @@ internal class PairedFiles(
                                                 }
                                         }
                                         success = true
+                                        verified++
                                     } catch (_: Exception) {
                                         runCatching { send(link, frame("abort", transfer.id)) }
                                     } finally {
@@ -139,6 +143,7 @@ internal class PairedFiles(
                 targets[n]?.let { l -> if (outbound[l] === t) outbound.remove(l) }
             }
             complete()
+            finished(it == null && verified == targets.size)
         }
         group.start()
     }
@@ -243,7 +248,8 @@ internal class PairedFiles(
         val capture = packet.optString("capture")
         val expected =
             mesh.history.expects(link, capture) &&
-                file.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
+                file.substringAfterLast('.').lowercase() in
+                    setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif") &&
                 length in 1..(40L * 1024 * 1024)
         val allowed = auto(link) || expected && !sky.reviews
         if (length !in -1..LIMIT || link in inbound || (!allowed && reviewing != null)) {

@@ -11,6 +11,7 @@ internal class PhoneHistory(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private class Task(val link: Mesh.Link, val id: String, val at: Long, val camera: Boolean) {
+        var remaining = 1
         var ready = false
         var requested = false
         var sent = false
@@ -35,7 +36,9 @@ internal class PhoneHistory(
         val capture = Capture.parse(command)
         last =
             Task(link, id, clock(), capture != null && !capture.previewOnly).apply {
-                sent = capture?.returnToPeer == true
+                val batch = GalleryBatch.parse(command)?.takeIf { it.returning }
+                remaining = batch?.count ?: 1
+                sent = capture?.returnToPeer == true || batch != null
             }
     }
 
@@ -99,7 +102,7 @@ internal class PhoneHistory(
 
     fun received(link: Mesh.Link, id: String, uri: Uri) {
         if (!expects(link, id)) return
-        last = null
+        last?.let { if (--it.remaining == 0) last = null }
         sky.lastPhoto = uri
     }
 
