@@ -36,6 +36,23 @@ class BluIntro
 constructor(c: Context, private val greeting: Boolean = true, private val chat: Boolean = false) :
     View(c) {
     private val figure = BluFigure(c)
+    private val scene by lazy { BluScene(context, figure) }
+    private var activity: ActivityArt? = null
+    private var copies = 1
+    private var percent = -1
+    private var sceneAt = 0f
+
+    internal fun work(next: ActivityArt?, count: Int = 1, progress: Int = -1) {
+        if (next != activity) {
+            sceneAt = if (start < 0) 0f else elapsed()
+            if (next != null) endPlay()
+        }
+        activity = next
+        copies = count.coerceIn(1, 2)
+        percent = progress.coerceIn(-1, 100)
+        invalidate()
+    }
+
     private val previous = dev.freedive.BluPose()
     private var moveIndex = -1
     private var lastFrame = -1f
@@ -323,6 +340,20 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         val time = since - 18f
         if (time >= 0f && weight > 0f) {
             val slot = (time / 21f).toInt()
+            if (slot % 5 == 1 || slot % 5 == 3) {
+                val beat =
+                    sin(PI.toFloat() * ((time % 21f) / 2.65f).coerceIn(0f, 1f)).coerceAtLeast(0f) *
+                        weight
+                pose.roll += beat * (if (slot % 5 == 1) 7f else -7f)
+                pose.gazeX += beat * (if (slot % 5 == 1) 5f else -4f)
+                pose.grin += beat * .5f
+                if (slot % 5 == 1) pose.rightY -= beat * 36
+                else {
+                    pose.leftY -= beat * 27
+                    pose.leftX += beat * 13
+                }
+                return
+            }
             val index = (moveIndex + 1 + slot) % Move.entries.size
             pose.play(Move.entries[index], time % 21f, weight * .83f)
         }
@@ -342,6 +373,16 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 else -> age + 3.66f
             }
         if (animate && isShown) postInvalidateOnAnimation()
+        activity?.let { act ->
+            val running = if (animate) max(0f, age - sceneAt) else 1.1f
+            val appear = Arrival.ease(running / .28f)
+            canvas.save()
+            canvas.translate(0f, height * .045f * (1 - appear))
+            canvas.scale(.94f + .06f * appear, .94f + .06f * appear, width * .5f, height * .5f)
+            scene.draw(canvas, act, running, width, height, copies, percent)
+            canvas.restore()
+            return
+        }
         if (greeting && animate) entrance(canvas, age)
         if (t < 1.325f) return
         val travel = Arrival.rise(t)

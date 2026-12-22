@@ -99,6 +99,7 @@ class VoicePacks(private val home: File) {
                     .filterNot(::installed)
             if (pending.isEmpty()) return@withLock
             val progress = Progress(pending.sumOf { it.size })
+            report("Downloading dependencies · 0%")
             var completed = 0L
             for (p in pending) {
                 val partial = File(home, p.name + ".partial")
@@ -126,6 +127,7 @@ class VoicePacks(private val home: File) {
                     }
                 }
             }
+            report("Dependencies ready · 100%")
         }
 
     private suspend fun download(p: Pack, file: File, report: suspend (Long) -> Unit) {

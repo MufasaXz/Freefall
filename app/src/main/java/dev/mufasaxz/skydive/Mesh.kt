@@ -898,6 +898,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val link = peers[peer] ?: return sky.show("Device disconnected.")
         runCatching {
                 link.send(msg)
+                sky.fileMotion(ActivityArt.SEND, hold = 2100)
                 sky.show("Sent to $peer for review.")
             }
             .onFailure { sky.show("Link busy.") }
@@ -995,6 +996,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                         review("Copy from $peer?", data.take(500)) {
                             sky.getSystemService(ClipboardManager::class.java)
                                 .setPrimaryClip(ClipData.newPlainText(peer, data.take(3500)))
+                            sky.fileMotion(ActivityArt.RECEIVE, hold = 2300)
                             sky.show("Copied. Focus a field and say paste.")
                         } ?: sky.show("Open Freefall to receive text. Ask $peer to resend.")
                 "file" ->

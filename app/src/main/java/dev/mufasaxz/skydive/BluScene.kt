@@ -1,0 +1,301 @@
+package dev.mufasaxz.skydive
+
+import android.content.Context
+import android.graphics.*
+import dev.freedive.BluFigure
+import kotlin.math.*
+
+internal enum class ActivityArt {
+    LOOK,
+    PAINT,
+    SEND,
+    RECEIVE,
+    DOWNLOAD,
+    VISIBLE,
+    FOUND,
+    PAIR,
+}
+
+internal class BluScene(context: Context, private val blu: BluFigure) {
+    private val colors = context.palette()
+    private val p =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+    private val others by lazy { Array(2) { BluFigure(context) } }
+    private val coral = 0xfff87188.toInt()
+    private val mint = 0xff52cfae.toInt()
+    private val lavender = 0xffab8afe.toInt()
+    private val gold = 0xffffbb60.toInt()
+    private val deep = 0xff312350.toInt()
+    private val path = Path()
+    private val stroke = Path()
+    private val arc = RectF()
+    private val accent = colors.accent
+
+    private fun tint(color: Int, alpha: Float = 1f) {
+        p.color = color
+        p.alpha = (255 * alpha.coerceIn(0f, 1f)).roundToInt()
+        p.style = Paint.Style.FILL
+    }
+
+    private fun line(c: Canvas, x: Float, y: Float, u: Float, v: Float, w: Float, color: Int) {
+        tint(color)
+        p.strokeWidth = w
+        c.drawLine(x, y, u, v, p)
+    }
+
+    private fun panel(c: Canvas, x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) {
+        tint(color)
+        c.drawRoundRect(x, y, x + w, y + h, r, r, p)
+    }
+
+    private fun pose(f: BluFigure, t: Float, look: Float = 0f) {
+        f.pose.apply {
+            reset()
+            gazeX = look
+            gazeY = 2f + sin(t * 1.4f)
+            roll = 1.75f * sin(t * 2)
+            lift = 2.2f * sin(t * 2.7f)
+            openLeft = 1f - 0.94f * exp(-((t % 4.2f - 3.3f) * 13).pow(2))
+            openRight = openLeft
+            grin = .29f + .16f * sin(t * 2f)
+        }
+    }
+
+    fun draw(c: Canvas, art: ActivityArt, t: Float, w: Int, h: Int, copies: Int, percent: Int) {
+        val scale = min(w / 280f, h / 174f)
+        if (scale <= 0f) return
+        c.save()
+        c.translate(w * .5f, h * .5f)
+        c.scale(scale, scale)
+        tint(accent, .07f)
+        c.drawOval(-103f, 52f, 103f, 70f, p)
+        when (art) {
+            ActivityArt.LOOK -> browse(c, t)
+            ActivityArt.PAINT -> paint(c, t)
+            ActivityArt.SEND,
+            ActivityArt.RECEIVE,
+            ActivityArt.PAIR -> transfer(c, t, art, copies)
+            ActivityArt.DOWNLOAD -> download(c, t, percent)
+            ActivityArt.VISIBLE,
+            ActivityArt.FOUND -> nearby(c, t, art == ActivityArt.FOUND)
+        }
+        c.restore()
+    }
+
+    private fun browse(c: Canvas, t: Float) {
+        pose(blu, t, 2f * sin(t * 3f))
+        blu.pose.apply {
+            rightY = 123f + 5 * sin(t * 7)
+            leftY = 121f - 4 * sin(t * 7)
+            gazeY = 6f
+        }
+        blu.draw(c, 0f, -14f, 143f)
+        c.save()
+        c.translate(0f, 3f)
+        c.rotate(sin(t * 2f))
+        panel(c, -51f, 0f, 105f, 62f, 9f, deep)
+        panel(c, -48f, 3f, 99f, 56f, 7f, 0xfff4f0ff.toInt())
+        c.save()
+        c.clipRect(-47f, 14f, 49f, 56f)
+        val y = 18f - 20 * Arrival.ease((t % 1.45f - 0.56f) / .53f)
+        for (i in 0..3) {
+            val top = y + 20 * i
+            panel(
+                c,
+                -42f,
+                top,
+                14f,
+                14f,
+                4f,
+                when ((i + (t / 1.45f).toInt()) % 3) {
+                    0 -> lavender
+                    1 -> mint
+                    else -> gold
+                },
+            )
+            line(c, -22f, top + 3, 30f, top + 3, 3f, deep)
+            line(c, -22f, top + 10, 13f, top + 10, 2.4f, lavender)
+        }
+        c.restore()
+        panel(c, -43f, 6f, 88f, 7f, 3.5f, 0xffdcd0fb.toInt())
+        for (i in 0..2) {
+            tint(deep, .5f + .45f * sin(t * 5 - i))
+            c.drawCircle(i * 5f - 37, 9.5f, 1.3f, p)
+        }
+        panel(c, -62f, 58f, 127f, 6f, 3f, 0xff8272b7.toInt())
+        val x = 28f + 9 * sin(t * 3)
+        val a = 30f + 7 * sin(t * 2)
+        tint(lavender, .43f)
+        c.drawCircle(x, a, 11f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f
+        p.color = deep
+        c.drawCircle(x, a, 10f, p)
+        line(c, x + 7, a + 7, x + 16, a + 16, 4f, deep)
+        c.restore()
+    }
+
+    private fun paint(c: Canvas, t: Float) {
+        pose(blu, t, 6f)
+        val wave = t * 3.1f
+        blu.pose.apply {
+            rightX = 146f + 10 * sin(wave)
+            rightY = 113f + 15 * cos(wave)
+            leftY = 105f
+            roll = 3 * sin(wave)
+        }
+        blu.draw(c, -55f, -4f, 133f)
+        line(c, 55f, -61f, 22f, 62f, 6f, 0xffbd8655.toInt())
+        line(c, 55f, -61f, 93f, 62f, 6f, 0xffbd8655.toInt())
+        panel(c, 8f, -47f, 97f, 86f, 7f, deep)
+        panel(c, 11f, -44f, 91f, 80f, 5f, 0xfffff6e4.toInt())
+        tint(gold)
+        c.drawCircle(78f, -24f, 9f, p)
+        for (i in 0..1) {
+            tint(if (i == 0) lavender else mint)
+            path.rewind()
+            path.moveTo(16f, 30f)
+            path.quadTo(if (i == 0) 42f else 76f, if (i == 0) -49f else -22f, 96f, 30f)
+            path.close()
+            c.drawPath(path, p)
+        }
+        panel(c, 3f, 37f, 108f, 6f, 3f, 0xffdba567.toInt())
+        val x = 37f + 11 * sin(wave)
+        val y = 7f + 11 * cos(wave)
+        tint(coral)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 4f
+        arc.set(26f, -4f, 48f, 18f)
+        c.drawArc(arc, 90f, -((wave * 57.296f) % 360), false, p)
+        line(c, -9f + 8 * sin(wave), 34f + 12 * cos(wave), x, y, 4.8f, deep)
+        line(c, x - 7, y + 4, x, y, 5.4f, 0xfffaf1ff.toInt())
+        tint(coral)
+        c.drawCircle(x, y, 4f, p)
+        tint(0xffffd293.toInt())
+        c.drawOval(-121f, 6f, -76f, 32f, p)
+        for (i in 0..2) {
+            tint(
+                when (i) {
+                    0 -> mint
+                    1 -> coral
+                    else -> lavender
+                }
+            )
+            c.drawCircle(-110f + i * 11, 17f, 4.2f, p)
+        }
+    }
+
+    private fun phone(c: Canvas, x: Float, y: Float, scale: Float) {
+        c.save()
+        c.translate(x, y)
+        c.scale(scale, scale)
+        panel(c, -12f, -21f, 24f, 42f, 5f, deep)
+        panel(c, -10f, -19f, 20f, 38f, 4f, 0xffe7ddff.toInt())
+        panel(c, -5f, -19f, 10f, 3f, 1f, deep)
+        panel(c, -7f, -8f, 14f, 15f, 3f, lavender)
+        tint(Color.WHITE)
+        c.drawCircle(3f, -4f, 1.8f, p)
+        line(c, -4f, 2f, 3f, 2f, 1.5f, Color.WHITE)
+        c.restore()
+    }
+
+    private fun transfer(c: Canvas, t: Float, art: ActivityArt, copies: Int) {
+        val n = if (copies >= 2) 2 else 1
+        if (art == ActivityArt.RECEIVE) c.scale(-1f, 1f)
+        pose(blu, t, 5f)
+        blu.pose.rightY = 108f + 6f * sin(t * 4f)
+        blu.draw(c, -82f, 1f, 108f)
+        phone(c, -51f, 27f, 1f)
+        for (i in 0 until n) {
+            val other = others[i]
+            val y = if (n == 1) 0f else -40f + i * 81f
+            pose(other, t + .55f + i, -5f)
+            other.pose.leftY = 107f + 5 * cos(t * 3f)
+            val size = if (n == 1) 108f else 74f
+            other.draw(c, 83f, y, size)
+            val x = 83f - size * .3f
+            val bottom = y + size * .25f
+            phone(c, x, bottom, size / 108f)
+            for (k in 0..8) {
+                val f = ((t * .58f + .2f * i + 1 - k * .042f) % 1f)
+                val v = sin(PI.toFloat() * f)
+                tint(if (art == ActivityArt.PAIR) mint else accent, v)
+                c.drawCircle(
+                    -46 + (x + 41) * f,
+                    24 + (bottom - 24) * f - v * 33,
+                    if (k == 0) 5f else 2.6f - .14f * k,
+                    p,
+                )
+            }
+        }
+    }
+
+    private fun download(c: Canvas, t: Float, percent: Int) {
+        pose(blu, t)
+        blu.pose.apply {
+            leftY = 110 + 9 * sin(t * 3)
+            rightY = 110 - 9 * sin(t * 3)
+        }
+        blu.draw(c, 0f, -11f, 130f)
+        val complete = percent == 100
+        tint(accent, .16f)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 4.3f
+        arc.set(-74f, -82f, 74f, 66f)
+        c.drawArc(arc, 0f, 360f, false, p)
+        p.color = if (complete) mint else accent
+        c.drawArc(
+            arc,
+            if (percent < 0) t * 92f else -90f,
+            if (percent < 0) 85f else percent * 3.6f,
+            false,
+            p,
+        )
+        for (i in 0..5) {
+            val u = (t * .82f + i / 6f) % 1f
+            tint(if (i % 2 == 0) lavender else mint, sin(u * PI.toFloat()))
+            c.drawCircle(
+                (if (i % 2 == 0) -1 else 1) * (90f + 4 * sin(i + t * 3)),
+                50 - u * 103f,
+                2.8f,
+                p,
+            )
+        }
+        panel(c, -31f, 42f, 62f, 28f, 14f, deep)
+        tint(Color.WHITE)
+        p.textSize = 14f
+        c.drawText(if (percent < 0) "•••" else "$percent%", 0f, 61f, p)
+    }
+
+    private fun nearby(c: Canvas, t: Float, found: Boolean) {
+        pose(blu, t, if (found) 6f else 0f)
+        if (found) {
+            blu.pose.rightX = 164f
+            blu.pose.rightY = 70 + 5 * sin(t * 3)
+            blu.draw(c, -42f, 0f, 128f)
+            phone(c, 72f, 3 * sin(t * 2), 2.25f)
+            for (i in 0..2) {
+                tint(accent, .56f + .38f * sin(t * 4 - i))
+                c.drawCircle(78f + 10 * i, -55f + i * 5, 2.5f, p)
+            }
+        } else {
+            for (i in 0..3) {
+                val f = (t * .48f + i / 4f) % 1f
+                tint(accent, 1 - f)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2.6f
+                val r = 56f + f * 72
+                arc.set(-r, -r, r, r)
+                c.drawArc(arc, -29f, 58f, false, p)
+                c.drawArc(arc, 151f, 58f, false, p)
+            }
+            blu.draw(c, 0f, -5f, 119f)
+            phone(c, 0f, 37f, 1.23f)
+        }
+    }
+}
