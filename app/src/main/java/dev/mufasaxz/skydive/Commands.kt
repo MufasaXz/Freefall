@@ -30,7 +30,7 @@ object Commands {
             NumberCommand.parse(heard).let {
                 it == NumberCommand.Show || it == NumberCommand.Hide
             } ||
-            BrowserTask.parse(heard)?.let { !it.laptop && it.mode != BrowserTask.Mode.HIDE } == true
+            BrowserTask.parse(heard)?.let { it.mode != BrowserTask.Mode.HIDE } == true
 
     fun request(raw: String): String {
         val source =

@@ -1079,12 +1079,6 @@ class Engine(private val sky: Sky) {
     }
 
     private fun browser(request: BrowserTask) {
-        if (request.laptop) {
-            val mesh = sky.session?.mesh
-            if (mesh?.peers?.values?.any { it.laptop } != true)
-                return status("Scan the Freefall Laptop code in Phones → Local Wi-Fi.")
-            return mesh.browser(request)
-        }
         val pkg = BrowserTask.CHROME
         val service = screen
         if (request.mode == BrowserTask.Mode.HIDE) {

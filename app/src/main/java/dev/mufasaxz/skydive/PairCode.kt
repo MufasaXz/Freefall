@@ -25,7 +25,6 @@ internal class PairCode(
     val certificate: String,
     val key: String,
     val used: List<String>,
-    val laptop: Boolean = false,
 ) {
     fun encode(): String =
         JSONObject()
@@ -36,7 +35,6 @@ internal class PairCode(
                 put("cert", certificate)
                 put("key", key)
                 put("used", used.joinToString(","))
-                if (laptop) put("kind", "browser")
             }
             .toString()
 
@@ -82,9 +80,7 @@ internal class PairCode(
                     val cert = data.getString("cert")
                     require(cert.length in 80..3072)
                     val used = data.optString("used").split(",").take(3).map(Commands::device)
-                    val kind = data.optString("kind")
-                    require(kind.isEmpty() || kind == "browser")
-                    PairCode(hosts, port, cert, key, used, kind == "browser")
+                    PairCode(hosts, port, cert, key, used)
                 }
                 .getOrNull()
     }
