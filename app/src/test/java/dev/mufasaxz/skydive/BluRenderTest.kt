@@ -522,6 +522,106 @@ class BluRenderTest {
     }
 
     @Test
+    fun repeatedTapsReactInOrderAndTheConnectedShortcutDisappears() {
+        val app = context as Sky
+        app.prefs
+            .edit()
+            .putBoolean("setup", true)
+            .putBoolean("metBlu9", true)
+            .putBoolean("handsFree", false)
+            .putString("theme", "Night")
+            .commit()
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = host.get()
+        val root = ui.findViewById<ViewGroup>(android.R.id.content)
+        fun layout() {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, 720, 1536)
+            all(root).forEach {
+                it.animate().cancel()
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+        }
+        layout()
+        val action = all(root).filterIsInstance<TextView>().single { it.text == "Connect AI" }
+        val brand = all(root).filterIsInstance<TextView>().single { it.text == "Freefall" }
+        val art = all(root).filterIsInstance<BluIntro>().single()
+        val words = mutableListOf<String>()
+        art.onReaction = { words.add(it) }
+        assertTrue(action.top >= brand.height)
+        assertTrue(action.bottom <= art.top)
+        val looper = org.robolectric.Shadows.shadowOf(ui.mainLooper)
+        var time = 2.2f
+        art.timeline = { time }
+        val bitmap = Bitmap.createBitmap(540, 1152, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { scale(.75f, .75f) }
+        val directory = System.getenv("FREEFALL_TICKLE_DIR")
+        var frame = 0
+        var nanos = 0L
+        fun frames(n: Int) {
+            repeat(n) {
+                val next = (frame + 1) * 1000L / 60
+                time = 2.2f + next / 1000f
+                looper.idleFor(Duration.ofMillis(next - nanos))
+                nanos = next
+                if (directory != null) {
+                    root.draw(canvas)
+                    File(directory, "%04d.png".format(java.util.Locale.ROOT, frame))
+                        .outputStream()
+                        .use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                }
+                frame++
+            }
+        }
+        frames(8)
+        // A single tap first shows the smooth wave. A later burst produces the whole reaction.
+        art.performClick()
+        frames(133)
+        assertTrue(words.isEmpty())
+        repeat(8) {
+            art.performClick()
+            frames(6)
+        }
+        for (reaction in dev.freedive.BluPose.Reaction.entries) {
+            val line = requireNotNull(art.line)
+            assertEquals(reaction, line.reaction)
+            assertEquals(line.words, art.contentDescription)
+            render("tickle-$reaction", 720, 1536, root::draw)
+            frames((line.millis * 60 / 1000).toInt())
+        }
+        frames(12)
+        assertNull(art.line)
+        assertEquals(4, words.size)
+        assertEquals("Now I’m getting angry!", words[2])
+        repeat(3) { art.performClick() }
+        assertNotNull(art.line)
+        art.endPlay()
+        frames(1)
+        assertNull(art.line)
+        try {
+            dev.freedive
+                .CloudVoice(dev.freedive.CloudVoice.Provider.GEMINI)
+                .connect("offline-test-value-for-ui", "gemini-4-hydrogen", false)
+            ui.refresh()
+            layout()
+            assertEquals(View.GONE, action.visibility)
+            render("connected-home", 720, 1536, root::draw)
+            assertFalse(
+                all(root).filterIsInstance<TextView>().any {
+                    it.visibility == View.VISIBLE && it.text.contains("Gemini")
+                }
+            )
+        } finally {
+            dev.freedive.CloudVoice.disconnect()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun homeAndTools() {
         val prefs = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
         prefs

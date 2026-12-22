@@ -41,6 +41,7 @@ class Main : ComponentActivity() {
     private var page = ""
     private var status: TextView? = null
     private var art: BluIntro? = null
+    private var connectShortcut: TextView? = null
     private var modeLabel: TextView? = null
     private var example: String? = null
     private var floatLabel: TextView? = null
@@ -816,6 +817,7 @@ class Main : ComponentActivity() {
 
     override fun onPause() {
         if (sky.ui === this) sky.engine.cancelInk()
+        art?.endPlay()
         sky.drawing.leaveActivity()
         endSpeech()
         stopInput()
@@ -847,6 +849,8 @@ class Main : ComponentActivity() {
 
     fun refresh() {
         val session = sky.session
+        if (aiAvailable)
+            connectShortcut?.visibility = if (CloudVoice.connected) View.GONE else View.VISIBLE
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
@@ -945,6 +949,7 @@ class Main : ComponentActivity() {
         if (next in setOf("devices", "ai")) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         content.removeAllViews()
         art = null
+        connectShortcut = null
         modeLabel = null
         example = null
         floatLabel = null
@@ -1106,11 +1111,36 @@ class Main : ComponentActivity() {
             }
         }
 
+    private fun tickleLine(words: String) {
+        if (
+            sky.ui !== this ||
+                !sky.unlocked ||
+                sky.active ||
+                sky.engine.working ||
+                voiceTap != null ||
+                direct?.isListening == true ||
+                modelRequest?.busy == true ||
+                !prefs.getBoolean("setupSpeech", true) ||
+                getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                    ?.isTouchExplorationEnabled == true
+        )
+            return
+        narration?.let(main::removeCallbacks)
+        narration = null
+        val session = sky.session
+        if (session?.listening == true) session.talk(words)
+        else {
+            prepareSpeech()
+            oneShot?.say(words)
+        }
+    }
+
     private fun welcome() {
         val known = prefs.getBoolean("setup", false)
         val white = Color.WHITE
         val soft = 0xffc4bfd3.toInt()
-        val bot = BluIntro(this)
+        val bot = BluIntro(this).apply { onReaction = ::tickleLine }
+        art = bot
         content.addView(
             narrationControl(white),
             LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END },
@@ -1206,6 +1236,8 @@ class Main : ComponentActivity() {
         )
         content.addView(
             BluIntro(this, false).apply {
+                onReaction = ::tickleLine
+                this@Main.art = this
                 lesson = index
                 tip = hint
                 contentDescription = hint
@@ -1494,24 +1526,6 @@ class Main : ComponentActivity() {
                 )
             }
         brand.addView(name, -1, dp(32))
-        if (page == "home" && aiAvailable && !CloudVoice.connected) {
-            val action =
-                label(
-                        "Connect AI",
-                        13,
-                        if (colors.dark) 0xffeee3ff.toInt() else 0xff493172.toInt(),
-                        true,
-                    )
-                    .apply {
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setOnClickListener { showPage("ai") }
-                    }
-            brand.addView(action, -1, -2)
-            brand.isFocusable = true
-            brand.contentDescription = "Freefall. ${action.text}"
-            brand.setOnClickListener { showPage("ai") }
-        }
         row.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
         if (page == "home") {
             val mode =
@@ -2211,7 +2225,21 @@ class Main : ComponentActivity() {
 
     private fun home() {
         brand()
-        art = BluIntro(this, false, chat = true)
+        if (aiAvailable)
+            connectShortcut =
+                center(
+                        "Connect AI",
+                        15,
+                        if (colors.dark) 0xfff3ecff.toInt() else 0xff493172.toInt(),
+                        true,
+                    )
+                    .apply {
+                        minHeight = dp(48)
+                        isFocusable = true
+                        visibility = if (CloudVoice.connected) View.GONE else View.VISIBLE
+                        setOnClickListener { showPage("ai") }
+                    }
+        art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
         content.addView(art, LinearLayout.LayoutParams(-1, dp(188), 1f))
         headline =
             HomePrompt(this).apply {
@@ -2940,7 +2968,7 @@ class Main : ComponentActivity() {
             text(example, 16, fg)
         }
         text(
-            "Some actions require a tap to confirm. Open questions and custom line drawings use Gemini Nano on supported phones."
+            "Blu uses your connected AI for questions and sketches. Try “Draw a sleeping kitten” offline."
         )
     }
 }

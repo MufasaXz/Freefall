@@ -262,6 +262,8 @@ class Replies(private val sky: Sky) {
 /** Subtle changes in pitch keep questions and confirmations easy to distinguish. */
 internal enum class ReplyTone(val rate: Float, val pitch: Float) {
     SPEAK(1.06f, 1f),
+    GIGGLE(1.14f, 1.18f),
+    POUT(1.03f, .91f),
     ASK(1.04f, 1.065f),
     CHEER(1.09f, 1.05f),
     CAREFUL(1.0f, .99f);
@@ -277,6 +279,10 @@ internal enum class ReplyTone(val rate: Float, val pitch: Float) {
 
         fun of(text: String): ReplyTone =
             when {
+                text == "Now I’m getting angry!" -> POUT
+                text.startsWith("Ha ha") ||
+                    text.startsWith("Hee hee") ||
+                    text.endsWith("tickles!") -> GIGGLE
                 text.count(Char::isDigit) >= 4 -> CAREFUL
                 text.endsWith('?') -> ASK
                 text.endsWith('!') -> CHEER
