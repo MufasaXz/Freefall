@@ -224,6 +224,9 @@ class Engine(private val sky: Sky) {
         if (!fromPeer) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (sky.ui?.handleAttachment(text) == true) return
+            (MusicRequest.parse(input) ?: MusicRequest.parse(text))?.let {
+                return music(it)
+            }
             (WhatsAppCall.parse(input) ?: WhatsAppCall.parse(text))?.let {
                 return whatsappCall(it, voiceFirst)
             }
@@ -1079,6 +1082,64 @@ class Engine(private val sky: Sky) {
         sky.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
+    }
+
+    private fun music(request: MusicRequest) {
+        val player = request.player
+        val service = screen
+        val manager = sky.packageManager
+        val play = request.playIntent().takeIf { it.resolveActivity(manager) != null }
+        val search =
+            request.searchIntent(Regions.selected(sky)).takeIf {
+                it.resolveActivity(manager) != null
+            }
+        val intent =
+            play
+                ?: search
+                ?: manager.getLaunchIntentForPackage(player.pkg)
+                ?: return status("${player.label} isn’t installed.")
+        // Release assistant audio focus before asking a player to take it.
+        sky.session?.pause()
+        sky.ui?.endSpeech()
+        val audio = sky.getSystemService(android.media.AudioManager::class.java)
+        val wasPlaying = audio.isMusicActive
+        if (service == null && sky.ui == null) return status("Open Freefall first.")
+        sky.show("Finding ${request.query}…")
+        sequence =
+            scope.launch {
+                try {
+                    (service ?: sky).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    if (service == null) {
+                        sky.show(
+                            if (play != null) "Requested playback in ${player.label}."
+                            else "Enable screen assistance to select a song."
+                        )
+                        return@launch
+                    }
+                    if (play != null) {
+                        // A successful native play request may leave Freefall in front.
+                        repeat(10) {
+                            delay(110)
+                            if (!wasPlaying && audio.isMusicActive) {
+                                sky.show("Playback started.")
+                                return@launch
+                            }
+                        }
+                        if (root?.packageName?.toString() != player.pkg) {
+                            sky.show("Requested playback in ${player.label}.")
+                            return@launch
+                        }
+                    }
+                    val nav = Navigation(service, player.pkg)
+                    if (play == null && search == null) nav.search(request.query)
+                    sky.show(nav.playFirst(request) { !wasPlaying && audio.isMusicActive })
+                } catch (e: Exception) {
+                    ensureActive()
+                    sky.show(
+                        (e as? Navigation.Changed)?.message ?: "I couldn’t start ${player.label}."
+                    )
+                }
+            }
     }
 
     private fun whatsappCall(request: WhatsAppCall, spoken: String?) {
