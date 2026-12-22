@@ -55,6 +55,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".ShareReceiver" android:exported="true"
+            android:label="Freefall" android:taskAffinity="" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".ResearchPage" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".AccessGuide" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".ImageStudio" android:exported="false" android:excludeFromRecents="true"
