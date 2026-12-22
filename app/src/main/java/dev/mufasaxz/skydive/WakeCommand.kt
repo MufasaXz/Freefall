@@ -15,7 +15,7 @@ internal sealed interface WakeCommand {
         const val NEXT_COMMAND_MS = 12000L
         private val requestStart =
             Regex(
-                """^(?:(?:please|kindly|can you|could you|would you|will you|zara|jara) )*(?:open|launch|go|show|set|alarm|book|locate|create|add|make|give|bring|look|take|click|capture|zoom|draw|write|sketch|paint|generate|design|edit|search|find|compare|check|tell|ask|read|type|send|reply|message|share|play|start|turn|switch|call|dial|tap|press|scroll|remind|explain|translate|summarize|describe|what|why|which|how|where|when|who|is there|i want|i need|wake me|circle|connect|copy|paste|navigate|change|increase|decrease|move|select|choose|calculate|plan|help|google|telegram|whats ?app|camera|youtube|screen pe|screen par)\b"""
+                """^(?:(?:please|kindly|can you|could you|would you|will you|zara|jara) )*(?:open|launch|go|show|set|alarm|book|locate|create|add|make|give|bring|look|take|click|capture|zoom|draw|write|sketch|paint|generate|design|edit|search|find|compare|check|tell|ask|read|type|send|reply|message|share|play|start|turn|switch|call|video call|voice call|end call|hang up|solve|work out|follow|dial|tap|press|scroll|remind|explain|translate|summarize|describe|what|why|which|how|where|when|who|is there|i want|i need|wake me|circle|connect|copy|paste|navigate|change|increase|decrease|move|select|choose|calculate|plan|help|google|telegram|whats ?app|camera|youtube|screen pe|screen par)\b"""
             )
 
         fun parse(frame: Transcript, name: String, size: Int, nextCommand: Boolean): WakeCommand? {

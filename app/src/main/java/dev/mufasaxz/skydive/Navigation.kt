@@ -1153,6 +1153,37 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "Added $title to the bag. Check the total in the store."
     }
 
+    internal suspend fun call(
+        request: WhatsAppCall,
+        expected: Int? = null,
+        uncertain: Boolean = false,
+    ): String {
+        if (pkg !in setOf(Apps.WA, Apps.BUSINESS)) throw Changed("Open WhatsApp first.")
+        val kind = if (request.video) "video" else "voice"
+        val (page, index) =
+            waitFor("I couldn’t verify a unique WhatsApp call button.") {
+                if (expected != null && it.window != expected) throw Changed("The chat changed.")
+                request.button(it) ?: -1
+            }
+        val bounds = nodes[index].rect()
+        if (uncertain || reviews)
+            review(
+                if (request.end) "End this call?" else "Start a $kind call?",
+                if (request.end) "WhatsApp" else request.name,
+            )
+        val fresh = snapshot() ?: throw Changed("The call screen closed.")
+        if (
+            !sky.unlocked ||
+                fresh.window != page.window ||
+                request.button(fresh) != index ||
+                page.controls[index] != fresh.controls[index] ||
+                nodes[index].rect() != bounds
+        )
+            throw Changed("The WhatsApp screen changed. I stopped.")
+        act(fresh, index)
+        return if (request.end) "Tapped End call." else "Tapped $kind call for ${request.name}."
+    }
+
     internal suspend fun follow(profile: Instagram): String {
         val name = "@${profile.username}"
         val (page, i) =

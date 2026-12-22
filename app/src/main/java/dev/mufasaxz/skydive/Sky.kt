@@ -74,6 +74,7 @@ class Sky : Application() {
                 val workflow =
                     ImagePrompt.create(text) ||
                         Instagram.parse(text) != null ||
+                        WhatsAppCall.parse(text) != null ||
                         (screen != null || ui != null) &&
                             (Commands.fileRequest(text) != null ||
                                 Shopping.parse(text) != null ||
