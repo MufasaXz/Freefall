@@ -84,6 +84,9 @@ class Main : ComponentActivity() {
     internal val canChat
         get() = page == "home" && attachment == null && sky.ui === this && sky.unlocked
 
+    internal val canDraw
+        get() = canChat || (page == "sketch" && sky.ui === this && sky.unlocked)
+
     internal val chatting
         get() = chat != null
 
@@ -2331,8 +2334,8 @@ class Main : ComponentActivity() {
                                     try {
                                         check(client.stillConnected() && sky.unlocked)
                                         val prompt =
-                                            "Draw a finished, finely detailed illustration on a plain background. Keep all the requested subjects in frame with a small margin. Use rich colors, expressive lines and accurate proportions. " +
-                                                question.take(1250)
+                                            "Draw a finished illustration. Preserve the subject’s likeness, pose, proportions, setting and distinctive details. Use layered colors, fine contours and natural shading. Follow the requested style. No captions or frame. Subject: " +
+                                                question.take(1200)
                                         val bytes = client.generateImage(prompt, jpg)
                                         val bitmap =
                                             try {
@@ -2393,14 +2396,18 @@ class Main : ComponentActivity() {
                 val raw = result.getOrNull().orEmpty()
                 if (drawing) {
                     val strokes = BluInk.decode(Study.unpack(raw))
-                    if (strokes != null) return@launch sketch("Photo sketch", strokes = strokes)
+                    if (strokes != null && DrawingArt.detailed(strokes))
+                        return@launch sketch("Illustration", strokes = strokes)
+                    if (photo == null) Illustrations.detailed(question)?.let {
+                        return@launch sketch(question, strokes = it)
+                    }
                 } else {
                     val parsed = Study.parse(raw) ?: local
                     if (parsed != null) return@launch display(parsed)
                 }
                 studyStatus?.text =
                     (result.exceptionOrNull() as? CloudVoice.Failure)?.detail
-                        ?: if (drawing) "I couldn’t trace that photo. Try a closer crop."
+                        ?: if (drawing) "I couldn’t get enough detail. Try attaching a reference photo."
                         else "I couldn’t read the problem clearly. Try one question at a time."
             }
     }
