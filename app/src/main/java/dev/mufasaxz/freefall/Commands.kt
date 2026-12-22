@@ -258,7 +258,7 @@ object Commands {
     )
 
     fun fileRequest(text: String): FileRequest? {
-        val app = """(?:what['’]?s ?(?:app|aap|up)(?: business)?|wa|tele ?gram|tg)"""
+        val app = Requests.mobileMessenger
         val media =
             """(?:a |an |the |this |one )?(photo|picture|image|pic|file|document)(?: from (?:my |the )?(?:gallery|photos|files))?"""
         val via = """(?:on|in|using|via|through|with|to)"""
