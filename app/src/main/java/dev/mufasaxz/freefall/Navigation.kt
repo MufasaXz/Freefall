@@ -379,7 +379,28 @@ class Page(val window: Int, val controls: List<Control>) {
         }
     }
 
-    fun mediaSend(name: String): Int? {
+    fun mediaSend(name: String, documentName: String? = null): Int? {
+        // A file preview may have no caption. Require the actual provider filename
+        // rather than a partial spoken query or an unrelated chat message.
+        val documents =
+            controls.filter {
+                !it.editable &&
+                    it.id in
+                        setOf(
+                            "file_name",
+                            "filename",
+                            "document_name",
+                            "attachment_name",
+                            "document_title",
+                            "media_name",
+                        )
+            }
+        if (documentName != null && documents.any { it.label != documentName }) return null
+        val verifiedDocument =
+            documentName != null &&
+                controls.count {
+                    !it.editable && it.label == documentName && (it.id.isEmpty() || it in documents)
+                } == 1
         val recipientIds =
             setOf(
                 "recipient_name",
@@ -404,12 +425,13 @@ class Page(val window: Int, val controls: List<Control>) {
                         !it.editable &&
                         (it.id in recipientIds || it.top)
                 } ||
-                controls.none {
-                    it.editable &&
-                        (it.id.contains("caption") ||
-                            it.hint.contains("caption", true) ||
-                            it.name.startsWith("add a caption"))
-                } ||
+                !verifiedDocument &&
+                    controls.none {
+                        it.editable &&
+                            (it.id.contains("caption") ||
+                                it.hint.contains("caption", true) ||
+                                it.name.startsWith("add a caption"))
+                    } ||
                 controls.any { it.editable && it.value.isNotBlank() }
         )
             return null
@@ -1219,9 +1241,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "Opening $person’s status."
     }
 
-    suspend fun selectRecipient(requested: String, image: Boolean): String {
+    suspend fun selectRecipient(
+        requested: String,
+        image: Boolean,
+        documentName: String? = null,
+    ): String {
         var name = requested
-        if (pkg !in SocialApps.chats && pkg !in SocialApps.profiles)
+        if (documentName == null && pkg !in SocialApps.chats && pkg !in SocialApps.profiles)
             throw Changed("Select a contact.")
         val picker = { page: Page ->
             page.controls.any {
@@ -1237,6 +1263,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             "choose a chat",
                             "select a chat",
                             "share to",
+                            "choose recipients",
+                            "select recipients",
+                            "select a contact",
+                            "choose contact",
+                            "send file to",
+                            "send document to",
                         ) || it.id in setOf("contact_picker_toolbar", "send_to_title"))
             }
         }
@@ -1275,7 +1307,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             waitFor("Check the recipient in the app.") { p ->
                 if (
                     p.mediaNext(name) != null ||
-                        p.mediaSend(name) != null ||
+                        p.mediaSend(name, documentName) != null ||
                         !image &&
                             p.controls.any {
                                 it.name in
@@ -1288,7 +1320,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             }
         val manual = "Check $name and the attachment before sending."
         selected.mediaNext(name)?.let { act(selected, it) }
-        val (preview, send) = waitFor(manual) { it.mediaSend(name) ?: -1 }
+        val (preview, send) = waitFor(manual) { it.mediaSend(name, documentName) ?: -1 }
         val box = nodes[send].rect()
         if (reviews)
             review(
@@ -1296,7 +1328,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 "Check the attachment and recipient. This will tap Send once.",
             )
         val fresh = snapshot() ?: throw Changed(manual)
-        val j = fresh.mediaSend(name) ?: throw Changed(manual)
+        val j = fresh.mediaSend(name, documentName) ?: throw Changed(manual)
         if (
             fresh.window != preview.window ||
                 fresh.controls != preview.controls ||
