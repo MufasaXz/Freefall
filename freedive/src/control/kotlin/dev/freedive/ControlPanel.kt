@@ -591,12 +591,15 @@ internal class ControlPanel(
                 return
             }
             voice.start(voicePill, { partial ->
-                if (feed != null && wantsEmailDraft(partial)) {
+                val sensitive = BluControl.privatePrompt?.invoke(partial) == true
+                if (feed != null && (sensitive || wantsEmailDraft(partial))) {
                     endFeed()
                     voicePill.endLive()
                 }
-                feed?.speech(partial)
-                voicePill.partial(if (feed?.channel != null) service.getString(R.string.agent_live_active, partial) else partial)
+                if (!sensitive) {
+                    feed?.speech(partial)
+                    voicePill.partial(if (feed?.channel != null) service.getString(R.string.agent_live_active, partial) else partial)
+                } else voicePill.partial("")
             }, { final ->
                 run(false, final, fromVoiceFollowUp = followUp)
             }, { message ->
@@ -630,6 +633,14 @@ internal class ControlPanel(
         }
         val text = spoken ?: input.text.toString()
         if (fromVoiceFollowUp && isVoiceFollowUpStop(text)) {
+            service.showHandle()
+            return
+        }
+        if (BluControl.privatePrompt?.invoke(text) == true) {
+            endFeed()
+            service.endVoiceFollowUp()
+            input.text.clear()
+            if (service.promptUnlocked()) BluControl.localRequest?.invoke(text, spoken != null)
             service.showHandle()
             return
         }

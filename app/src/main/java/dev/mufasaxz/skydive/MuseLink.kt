@@ -43,6 +43,9 @@ internal class MuseLink(private val sky: Sky) {
 
     private var quotaShown = false
 
+    fun limited(version: Long?) =
+        state.value == "Rate limited" && (epoch == version || epoch - 1 == version)
+
     fun setPreferred(enabled: Boolean) {
         prefs.edit().putBoolean("museFirst", enabled).apply()
         sync()

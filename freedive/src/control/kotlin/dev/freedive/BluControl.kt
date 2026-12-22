@@ -55,6 +55,7 @@ object BluControl {
     val floating get() = ControlService.connected?.showing == true
     val overlayService: android.accessibilityservice.AccessibilityService?
         get() = ControlService.connected?.takeIf { it.promptUnlocked() }
+    var privatePrompt: ((String) -> Boolean)? = null
     var localRequest: ((String, Boolean) -> Boolean)? = null
 
     fun toggle(activity: android.app.Activity) {

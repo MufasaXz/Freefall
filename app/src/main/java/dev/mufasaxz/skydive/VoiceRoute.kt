@@ -14,7 +14,12 @@ internal class VoiceRoute(private val sky: Sky) {
 
     private fun paired() = muse != null && muse.preferred && muse.generation == version
 
-    fun validRecording() = !cancelled && sky.unlocked && (paired() || key?.validRecording() == true)
+    fun validRecording() =
+        !cancelled &&
+            sky.unlocked &&
+            (paired() ||
+                (muse == null || muse.preferred && muse.limited(version)) &&
+                    key?.validRecording() == true)
 
     fun cancel() {
         cancelled = true
@@ -34,7 +39,12 @@ internal class VoiceRoute(private val sky: Sky) {
                         ?: throw CloudVoice.Failure("Muse is unavailable. Check your connection.")
                 withContext(Dispatchers.IO) { service.transcribe(audio, indian) }
             }
-        if (!SpokenLanguage.interpret(text) || !ChatIntent.safe(text)) return text
+        if (
+            !SpokenLanguage.interpret(text) ||
+                !ChatIntent.safe(text) ||
+                ConnectionRequest.sensitive(text)
+        )
+            return text
         val instruction = SpokenLanguage.instruction(text)
         val translation =
             try {
