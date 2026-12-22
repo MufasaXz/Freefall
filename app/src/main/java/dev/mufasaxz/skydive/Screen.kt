@@ -447,11 +447,29 @@ class Screen : AccessibilityService() {
         }
     }
 
-    internal fun settingsPanel(owner: String): AccessibilityNodeInfo? {
-        if (!sky.unlocked || owner != "com.android.settings" || privateWindow(owner)) return null
-        return rootInActiveWindow?.takeIf {
-            it.packageName?.toString() == owner &&
-                it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword != true
+    // Some Android versions host only the Settings search box in Settings Intelligence.
+    // This exception is scoped to a search we opened, never to the general screen agent.
+    internal fun settingsPanel(owner: String, search: Boolean = false): AccessibilityNodeInfo? {
+        if (!sky.unlocked || owner != "com.android.settings") return null
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        if (pkg != owner) {
+            if (!search || pkg != "com.android.settings.intelligence") return null
+            val trusted =
+                runCatching {
+                        packageManager
+                            .getApplicationInfo(
+                                pkg,
+                                android.content.pm.PackageManager.MATCH_SYSTEM_ONLY,
+                            )
+                            .flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+                    }
+                    .getOrDefault(false)
+            if (!trusted) return null
+        }
+        if (privateWindow(owner) || pkg != owner && privateWindow(pkg)) return null
+        return root.takeUnless {
+            it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
         }
     }
 

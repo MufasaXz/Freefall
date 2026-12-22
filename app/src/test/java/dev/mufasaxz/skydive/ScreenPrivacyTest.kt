@@ -31,6 +31,40 @@ class ScreenPrivacyTest {
     }
 
     @Test
+    fun settingsSearchMustBeAVisibleTrustedSystemComponentAndRemainPrivate() {
+        val host = org.robolectric.Robolectric.buildService(Screen::class.java).create()
+        val screen = host.get()
+        val pkg = "com.android.settings.intelligence"
+        val settings = "com.android.settings"
+        val pm = shadowOf(sky.packageManager)
+        val component = android.content.ComponentName(pkg, "Search")
+        pm.addActivityIfNotPresent(component)
+        val node = android.view.accessibility.AccessibilityNodeInfo.obtain().apply {
+            packageName = pkg
+            isVisibleToUser = true
+        }
+        node.javaClass.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(node, true)
+        shadowOf(screen).setRootInActiveWindow(node)
+        try {
+            assertNull(screen.settingsPanel(settings, search = true))
+            val trusted = sky.packageManager.getPackageInfo(pkg, 0)
+            val app = requireNotNull(trusted.applicationInfo)
+            app.flags = app.flags or android.content.pm.ApplicationInfo.FLAG_SYSTEM
+            pm.installPackage(trusted)
+            assertNull(screen.root())
+            assertNull(screen.settingsPanel(settings))
+            assertNotNull(screen.settingsPanel(settings, search = true))
+            PrivateApps.save(sky, setOf(settings))
+            assertNull(screen.settingsPanel(settings, search = true))
+            PrivateApps.save(sky, setOf(pkg))
+            assertNull(screen.settingsPanel(settings, search = true))
+        } finally {
+            PrivateApps.save(sky, emptySet())
+            host.destroy()
+        }
+    }
+
+    @Test
     fun reportIsBoundedNewestFirstAndClearedOnScreenOff() {
         val log = sky.activityLog
         val start = SystemClock.elapsedRealtime()

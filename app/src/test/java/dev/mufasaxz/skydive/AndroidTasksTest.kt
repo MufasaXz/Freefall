@@ -31,5 +31,6 @@ class AndroidTasksTest {
         assertNull(DisplayRequest.parse("open settings and search for reset phone"))
         assertNull(DisplayRequest.parse("open developer options in settings and grant access"))
         assertTrue(Commands.protectedPackage("com.android.settings"))
+        assertTrue(Commands.protectedPackage("com.android.settings.intelligence"))
     }
 }
