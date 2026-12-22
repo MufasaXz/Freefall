@@ -531,8 +531,41 @@ class Engine(private val sky: Sky) {
                     else begin()
                     return
                 }
-            DisplayRequest.parse(text)?.let { route ->
-                val intent = route.intent
+            if (NamedDownload.browsing(text)) return open("downloads")
+            val dolby = Apps.dolbyCommand(text)
+            if (dolby) {
+                appIntent("Dolby Atmos", false)?.let {
+                    return launch(it, "Opening Dolby Atmos.")
+                }
+                // Some OEMs only expose Dolby through their system audio effect panel.
+                val panel =
+                    Intent(
+                        android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL
+                    )
+                val pm = sky.packageManager
+                pm.queryIntentActivities(panel, 0)
+                    .filter {
+                        it.activityInfo.exported &&
+                            it.activityInfo.enabled &&
+                            it.activityInfo.permission == null &&
+                            (it.activityInfo.packageName in Apps.launchCandidates("Dolby Atmos") ||
+                                Apps.canonical(it.loadLabel(pm).toString()) == "dolbyatmos")
+                    }
+                    .singleOrNull()
+                    ?.activityInfo
+                    ?.let { info ->
+                        return launch(
+                            panel.setClassName(info.packageName, info.name),
+                            "Opening Dolby Atmos.",
+                        )
+                    }
+            }
+            (if (dolby) DisplayRequest("dolby atmos") else DisplayRequest.parse(text))?.let { route
+                ->
+                val intent =
+                    if (dolby && screen == null)
+                        Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
+                    else route.intent
                 val owner =
                     sky.packageManager
                         .resolveActivity(
@@ -544,7 +577,11 @@ class Engine(private val sky: Sky) {
                 val service = screen
                 fun settings() {
                     if (owner != null) intent.setPackage(owner)
-                    launch(intent, "Opening Settings…")
+                    launch(
+                        intent,
+                        if (dolby && service == null) "Look for Dolby Atmos in Sound settings."
+                        else "Opening Settings…",
+                    )
                     if (service != null && owner == "com.android.settings")
                         sequence =
                             scope.launch {
@@ -615,7 +652,8 @@ class Engine(private val sky: Sky) {
                 sky.ui?.endSpeech()
                 return launch(intent, "Opening $name.", quiet = true)
             }
-            if (KeyboardRequest.only(s)) return enterKey(null, fromPeer, searchOnly = s == "submit search")
+            if (KeyboardRequest.only(s))
+                return enterKey(null, fromPeer, searchOnly = s == "submit search")
             KeyboardRequest.text(text)?.let {
                 return enterKey(it, fromPeer)
             }
@@ -2008,20 +2046,12 @@ class Engine(private val sky: Sky) {
     }
 
     private fun open(name: String) {
-        if (
-            Apps.key(name) in
-                setOf(
-                    "downloads",
-                    "download",
-                    "downloadsfolder",
-                    "filesandgotodownloads",
-                    "filesandopendownloads",
-                )
-        )
-            return launch(
-                Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
-                "Opening Downloads.",
-            )
+        if (NamedDownload.browsing("open $name")) {
+            val downloads = Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+            if (downloads.resolveActivity(sky.packageManager) != null)
+                return launch(downloads, "Opening Downloads.")
+            return open("files")
+        }
         if (name.equals("video camera", true) || name.equals("camera in video mode", true))
             return launch(Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA), "Opening video camera.")
         if (name.equals("camera", true))
