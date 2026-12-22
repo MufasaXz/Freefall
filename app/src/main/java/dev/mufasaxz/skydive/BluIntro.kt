@@ -143,12 +143,42 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
 
     private val captions =
         arrayOf(
-            "Hey there!",
-            "What can I do for you?",
+            "Welcome to FreeFall",
+            "I’m Blu. Just ask me.",
             "I can open a chat",
-            "Draw on your screen",
-            "Or help on another phone",
+            "Or draw on your screen",
         )
+    internal var lesson = 0
+    internal var tip = ""
+
+    // A handful of glints gathers into the sphere, then disperses on the first landing.
+    private fun entrance(c: Canvas, age: Float) {
+        if (age >= 2.2f) return
+        val rise = Arrival.ease(age / 1.24f)
+        val burst = Arrival.ease((age - .97f) / .79f)
+        val alpha = Arrival.ease(age / .32f) * Arrival.ease((2.2f - age) / .84f)
+        val cy = height * (.96f - .26f * rise)
+        val cx = width * .5f
+        paint.style = Paint.Style.FILL
+        repeat(16) { i ->
+            val a = 2 * PI.toFloat() * i / 16f + rise * 2.2f + burst * .48f
+            val radius = size * (.53f + .07f * (i % 3)) * (1 - rise + .98f * burst)
+            val x = cx + cos(a) * radius
+            val y =
+                cy +
+                    sin(a) * radius * (.45f + .52f * burst) +
+                    size * .13f * (1 - rise) * cos(i * 2f)
+            paint.color = if (i % 3 == 0) 0xfff9dcff.toInt() else 0xffc5bfff.toInt()
+            paint.alpha = (alpha * (.48f + .45f * sin(a * 2.4f + age * 4)) * 235f).toInt()
+            val r = size * (.005f + .0025f * (i % 4))
+            c.drawCircle(x, y, r, paint)
+            if (i % 4 == 0) {
+                c.drawOval(x - r * .44f, y - r * 3, x + r * .44f, y + r * 3, paint)
+                c.drawOval(x - r * 2.5f, y - r * .35f, x + r * 2.5f, y + r * .35f, paint)
+            }
+        }
+        paint.alpha = 255
+    }
 
     init {
         contentDescription = "Tap Blu for another move"
@@ -158,7 +188,10 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         size =
-            min(w * (if (greeting) .555f else .51f), h * (if (greeting) .53f else .81f))
+            min(
+                    w * (if (greeting) .555f else .51f),
+                    h * (if (greeting) .53f else if (lesson != 0) .57f else .81f),
+                )
                 .coerceAtLeast(1f)
         figure.resize(size)
     }
@@ -195,8 +228,20 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             return
         }
         if (greeting && moveIndex < 0) {
-            pose.play(Move.WAVE, age - 2.72f)
+            pose.play(Move.WAVE, age - 1.91f)
             if (age > 18f) pose.play(Move.BOW, (age - 18f) % 23f, .65f)
+            return
+        }
+        if (lesson != 0 && moveIndex < 0 && age < 3f) {
+            pose.play(
+                when (lesson) {
+                    1 -> Move.WINK
+                    2 -> Move.WAVE
+                    else -> Move.BOW
+                },
+                age - .42f,
+                .65f,
+            )
             return
         }
         val time = since - 18f
@@ -213,11 +258,12 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         val age = if (animate) elapsed() else 3.7f
         val t =
             when {
-                greeting -> age
+                greeting -> age + .78f
                 chat -> 1.34f + age + .52f * minOf(age, 1f)
                 else -> age + 3.66f
             }
         if (animate && isShown) postInvalidateOnAnimation()
+        if (greeting && animate) entrance(canvas, age)
         if (t < 1.325f) return
         val travel = Arrival.rise(t)
         val flight = Arrival.ease((t - 1.56f) / .246f)
@@ -233,7 +279,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         level += ((if (animate && live) sky.level.coerceIn(0f, 1f) else 0f) - level) * ease
         val x = width * .5f + size * .009f * sin(t * .94f)
         val y =
-            height * (if (greeting) .715f else .504f) +
+            height * (if (greeting) .695f else if (lesson != 0) .649f else .504f) +
                 (1 - travel) * (if (greeting) height * .72f + size * .82f else height * .51f) +
                 size * .014f * sin(t * 1.68f)
         val scale = .43f + .57f * flight + level * .035f
@@ -293,7 +339,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             figure.draw(canvas, x, y, size * scale * (1f - .075f * listening), flight)
             if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
         }
-        if (greeting && t >= 2.98f) bubble(canvas, t, x, y - size * .57f)
+        if (greeting && t >= 2.72f) bubble(canvas, t, x, y - size * .57f)
+        if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
     }
 
     private fun signals(canvas: Canvas, t: Float, x: Float, y: Float) {
@@ -333,39 +380,26 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     }
 
     private fun bubble(c: Canvas, t: Float, x: Float, y: Float) {
-        val beat = (t - 2.98f) % 7.15f
-        val i =
-            when {
-                beat < 2f -> 0
-                beat < 3.08f -> 1
-                beat < 3.86f -> 2
-                beat < 4.59f -> 3
-                else -> 4
-            }
-        val begin =
-            when (i) {
-                0 -> 0f
-                1 -> 2f
-                2 -> 3.08f
-                3 -> 3.86f
-                else -> 4.59f
-            }
-        val end =
-            when (i) {
-                0 -> 2f
-                1 -> 3.08f
-                2 -> 3.86f
-                3 -> 4.59f
-                else -> 7.15f
-            }
-        val a = Arrival.ease((beat - begin) / .17f) * Arrival.ease((end - beat) / .10f)
-        paint.textSize = 12.6f * density
-        val w = paint.measureText(captions[i]) + density * 27
-        val h = 33 * density
-        val cx = (x - size * .33f).coerceAtLeast(w / 2 + 2 * density)
+        val beat =
+            if (greeting) (t - 2.72f) % (captions.size * 4.5f) else (t - .22f).coerceAtLeast(0f)
+        val i = (beat / 4.5f).toInt().coerceIn(captions.indices)
+        val begin = if (greeting) i * 4.5f else 0f
+        val words = if (greeting) captions[i] else tip
+        val a =
+            Arrival.ease((beat - begin) / .36f) *
+                (if (greeting) Arrival.ease((begin + 4.5f - beat) / .28f) else 1f)
+        paint.textSize = 13.5f * density
+        val available = width - 32 * density
+        if (paint.measureText(words) > available)
+            paint.textSize *= available.coerceAtLeast(1f) / paint.measureText(words)
+        val w = paint.measureText(words) + density * 27
+        val h = 34 * density
+        val cx =
+            if (greeting && w < width) (x - size * .22f).coerceIn(w / 2, width - w / 2f)
+            else width * .5f
         c.save()
-        c.translate(cx, y - h * .65f)
-        val pop = .74f + .26f * a + .047f * exp(-((beat - begin - .184f) * 20).pow(2))
+        c.translate(cx, maxOf(h * .55f, y - h * .67f))
+        val pop = .87f + .13f * a + .033f * exp(-((beat - begin - .39f) * 14).pow(2))
         c.scale(pop, pop)
         paint.color = 0xff808edb.toInt()
         paint.alpha = (a * 60).toInt()
@@ -377,9 +411,9 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         paint.alpha = (a * 46).toInt()
         c.drawRoundRect(-w / 2, -h / 2, w / 2, h / 2, h * .47f, h * .47f, paint)
         paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
+        paint.color = if (greeting) Color.WHITE else accent
         paint.alpha = (a * 255).toInt()
-        c.drawText(captions[i], 0f, -(paint.ascent() + paint.descent()) * .5f, paint)
+        c.drawText(words, 0f, -(paint.ascent() + paint.descent()) * .5f, paint)
         c.restore()
     }
 }
