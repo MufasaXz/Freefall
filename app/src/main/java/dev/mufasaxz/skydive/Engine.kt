@@ -220,6 +220,9 @@ class Engine(private val sky: Sky) {
         if (!fromPeer) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (sky.ui?.handleAttachment(text) == true) return
+            Instagram.parse(text)?.let {
+                return instagram(it)
+            }
             if (ImagePrompt.create(text)) {
                 val context =
                     sky.ui
@@ -1061,6 +1064,35 @@ class Engine(private val sky: Sky) {
         sky.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Freefall", text))
         status("Copied.")
+    }
+
+    private fun instagram(profile: Instagram) {
+        val intent = profile.intent()
+        val service = screen
+        if (intent.resolveActivity(sky.packageManager) == null)
+            return status("I couldn’t open Instagram on this phone.")
+        if (!profile.follow || service == null) {
+            return launch(
+                intent,
+                if (profile.follow)
+                    "Opened @${profile.username}. Enable screen assistance to follow."
+                else "Opening @${profile.username}.",
+            )
+        }
+        sequence =
+            scope.launch {
+                try {
+                    service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    sky.show("Opening @${profile.username}…")
+                    status(Navigation(service, Apps.INSTAGRAM).follow(profile))
+                } catch (e: Exception) {
+                    ensureActive()
+                    status(
+                        (e as? Navigation.Changed)?.message
+                            ?: "I couldn’t verify that Instagram profile."
+                    )
+                }
+            }
     }
 
     private fun launch(i: Intent, progress: String = "Opening it now.") {

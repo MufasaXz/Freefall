@@ -73,6 +73,7 @@ class Sky : Application() {
                             drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
                     ImagePrompt.create(text) ||
+                        Instagram.parse(text) != null ||
                         (screen != null || ui != null) &&
                             (Commands.fileRequest(text) != null ||
                                 Shopping.parse(text) != null ||

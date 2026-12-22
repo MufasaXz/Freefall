@@ -444,9 +444,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         repeat(30) { attempt ->
             delay(
                 when (attempt) {
-                    0 -> 85L
-                    1,
-                    2 -> 160L
+                    0 -> 30L
+                    1 -> 70L
+                    2 -> 130L
                     else -> 260L
                 }
             )
@@ -503,8 +503,16 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val action = if (text == null) "click" else "set_text"
         val bounds = node.rect()
         task?.phase = TaskState.Phase.VERIFY
-        delay(620)
-        val after = snapshot()
+        // Proceed as soon as the requested value or a screen transition is observable.
+        // Keep the full grace period on unchanged screens, before any recovery gesture.
+        var after: Page? = null
+        for (ms in longArrayOf(65, 95, 160, 300)) {
+            delay(ms)
+            after = snapshot()
+            if (after == null || after.window != page.window) break
+            if (text != null && after.controls.any { it.editable && it.value == text }) break
+            if (text == null && after.controls != page.controls) break
+        }
         val changed =
             after != null && (after.window != page.window || after.controls != page.controls)
         task?.remember(action, if (ok) "accepted" else "declined", changed)
@@ -785,7 +793,6 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     suspend fun chat(chat: Request.Chat, current: Boolean = false): Pair<Int, String> {
         val query = chat.recipient
         var name = query
-        delay(285)
         val start = snapshot()
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
@@ -813,7 +820,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     )
                 }
             }
-            delay(165)
+            delay(95)
             val fresh = snapshot() ?: throw Changed("Search closed.")
             val row =
                 if (visible != null)
@@ -984,7 +991,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val bounds = nodes[i].rect()
         screen.glow(bounds, "${request.position} · ${selected.label.take(42)}")
         if (request.highlight) return "Highlighted item ${request.position}."
-        review("Open item ${request.position}?", selected.label)
+        if (reviews || Goal.blocked(selected.label))
+            review("Open item ${request.position}?", selected.label)
         val fresh = snapshot() ?: throw Changed("The list closed.")
         val check = rowFor(fresh, request)
         if (page.window != fresh.window || check != selected || nodes[i].rect() != bounds)
@@ -1140,6 +1148,37 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return "Added $title to the bag. Check the total in the store."
     }
 
+    internal suspend fun follow(profile: Instagram): String {
+        val name = "@${profile.username}"
+        val (page, i) =
+            waitFor("I couldn’t verify $name and its Follow button.") {
+                profile.match(it)?.index ?: -1
+            }
+        val initial = profile.match(page) ?: throw Changed("The profile changed.")
+        fun outcome(state: String) =
+            if (state == "requested") "Follow request pending for $name." else "Following $name."
+        if (initial.done) return outcome(initial.state)
+        val bounds = nodes[i].rect()
+        screen.glow(bounds, "Follow $name")
+        if (reviews) review("Follow $name?", "Use the active Instagram account.") else delay(120)
+        val fresh = snapshot() ?: throw Changed("Profile closed.")
+        if (
+            fresh.window != page.window ||
+                profile.match(fresh) != initial ||
+                nodes[i].rect() != bounds ||
+                fresh.controls[i] != page.controls[i] ||
+                !sky.unlocked
+        )
+            throw Changed("The Instagram profile changed.")
+        // Once only. Never toggle Following back off after a delayed response.
+        act(fresh, i)
+        val (result, _) =
+            waitFor("Tapped Follow once. Check $name for the result.") {
+                profile.match(it)?.takeIf { match -> match.done }?.index ?: -1
+            }
+        return outcome(requireNotNull(profile.match(result)).state)
+    }
+
     internal suspend fun openResult(route: GoogleRoute) {
         val (page, i) =
             waitFor("Google is open. I couldn’t verify the requested result.") {
@@ -1147,7 +1186,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             }
         val bounds = nodes[i].rect()
         screen.glow(bounds, "Google result")
-        review("Open this result?", page.controls[i].label)
+        if (reviews || Goal.blocked(page.controls[i].label))
+            review("Open this result?", page.controls[i].label)
         val fresh = snapshot() ?: throw Changed("Search closed.")
         val j = route.result(fresh) ?: throw Changed("Search results changed.")
         if (
