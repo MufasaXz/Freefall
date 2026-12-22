@@ -1,6 +1,6 @@
 # Freefall for Android
 
-Freefall 1.0 (build 11) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and Connect AI require Android 12 or later.
+Freefall 1.0 (build 12) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and Connect AI require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
