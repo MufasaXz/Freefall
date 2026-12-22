@@ -68,11 +68,22 @@ class VisualSearch : ComponentActivity() {
         }
 
     companion object {
-        private var pending: Pair<Shopping, Bitmap?>? = null
+        private class Selection(
+            val request: Shopping,
+            val bitmap: Bitmap?,
+            val autoCompare: Boolean,
+        )
 
-        internal fun open(sky: Sky, request: Shopping, bitmap: Bitmap?) {
+        private var pending: Selection? = null
+
+        internal fun open(
+            sky: Sky,
+            request: Shopping,
+            bitmap: Bitmap?,
+            autoCompare: Boolean = false,
+        ) {
             if (!sky.unlocked) return
-            val entry = request to bitmap
+            val entry = Selection(request, bitmap, autoCompare && bitmap != null && !request.cart)
             pending = entry
             val context: Context = sky.ui ?: sky.screen ?: sky
             runCatching {
@@ -83,7 +94,7 @@ class VisualSearch : ComponentActivity() {
                 }
                 .onFailure {
                     pending = null
-                    sky.show("Open Circle to Search from + on Home.")
+                    sky.show("Open Circle to Search in Settings.")
                 }
             Handler(Looper.getMainLooper())
                 .postDelayed({ if (pending === entry) pending = null }, 5000)
@@ -135,7 +146,7 @@ class VisualSearch : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val entry = pending
         pending = null
-        request = entry?.first ?: Shopping(visual = true)
+        request = entry?.request ?: Shopping(visual = true)
         store = request.shop
         initialQuery = request.query
         val content =
@@ -212,7 +223,7 @@ class VisualSearch : ComponentActivity() {
             CircleSelection(this).apply {
                 background = surface(22)
                 clipToOutline = true
-                photo = entry?.second
+                photo = entry?.bitmap
                 changed = {
                     query.setText(initialQuery)
                     note.text = hint()
@@ -318,16 +329,26 @@ class VisualSearch : ComponentActivity() {
         add(row)
         query.doAfterTextChanged { ready() }
         ready()
-        if (entry?.second == null && savedInstanceState == null) bar.getChildAt(1).performClick()
+        if (entry?.bitmap == null && savedInstanceState == null) bar.getChildAt(1).performClick()
+        else if (
+            entry?.autoCompare == true &&
+                savedInstanceState == null &&
+                cloud() &&
+                !sky.guide &&
+                sky.unlocked
+        )
+            identifyItem(true)
     }
 
-    private fun identifyItem() {
-        val clip = image.crop() ?: return
+    private fun identifyItem(autoCompare: Boolean = false) {
+        val clip = image.crop(fullPhoto = autoCompare) ?: return
         val id = ++version
         image.busy = true
         query.isEnabled = false
         ready()
-        note.text = "Looking at the selection…"
+        note.text =
+            if (autoCompare) "Finding the product for a price comparison…"
+            else "Looking at the selection…"
         fun complete(name: String?, box: List<Int>?, error: String) {
             if (version != id || isDestroyed || !sky.unlocked) return
             image.busy = false
@@ -336,6 +357,18 @@ class VisualSearch : ComponentActivity() {
             else {
                 if (box != null) image.locate(box)
                 query.setText(name.take(100))
+                if (
+                    autoCompare &&
+                        cloud() &&
+                        !isFinishing &&
+                        !sky.guide &&
+                        !Goal.blocked(name) &&
+                        !Research.needsReview(name, sky.reviews)
+                ) {
+                    ResearchPage.open(this, Research(name))
+                    finish()
+                    return
+                }
                 note.text = "Check the words below, then choose where to compare live prices."
             }
             ready()
