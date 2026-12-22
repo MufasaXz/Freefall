@@ -25,7 +25,8 @@ internal object Arrival {
     }
 
     fun blink(t: Float): Float {
-        val offset = min(abs(t - 2.33f), abs((t + 1.01f) % 2.74f - 1.48f))
+        val cycle = t % 13.4f
+        val offset = minOf(abs(t - 2.33f), abs(cycle - 6.86f), abs(cycle - 11.42f))
         return .065f + .935f * ease((offset - .02f) / .092f)
     }
 }
@@ -130,21 +131,22 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
 
     private fun gesture(age: Float, weight: Float) {
         val pose = figure.pose
-        // Taps take priority and restart the quiet interval between spontaneous gestures.
-        if (moveIndex >= 0 && age - tapped < 5f) {
-            pose.play(Move.entries[moveIndex], age - tapped)
+        // Keep spontaneous gestures well apart, even after an interruption.
+        val since = if (moveIndex < 0) age else age - tapped
+        if (moveIndex >= 0 && since < 18f) {
+            pose.play(Move.entries[moveIndex], since)
             return
         }
         if (greeting && moveIndex < 0) {
-            if (age < 5.25f) pose.play(Move.WAVE, age - 2.72f)
-            else pose.play(Move.BOW, (age - 5.25f) % 7.15f, .7f)
+            pose.play(Move.WAVE, age - 2.72f)
+            if (age > 18f) pose.play(Move.BOW, (age - 18f) % 23f, .65f)
             return
         }
-        val time = if (moveIndex < 0) age - .65f else age - tapped - 5f
-        if (time >= 0f) {
-            val slot = (time / 6.7f).toInt()
+        val time = since - 18f
+        if (time >= 0f && weight > 0f) {
+            val slot = (time / 21f).toInt()
             val index = (moveIndex + 1 + slot) % Move.entries.size
-            pose.play(Move.entries[index], time % 6.7f, weight)
+            pose.play(Move.entries[index], time % 21f, weight * .83f)
         }
     }
 
@@ -172,11 +174,11 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         thought += ((if (thinking) 1f else 0f) - thought) * ease
         attention += ((if (typing) 1f else 0f) - attention) * ease
         level += ((if (animate && live) sky.level.coerceIn(0f, 1f) else 0f) - level) * ease
-        val x = width * .5f + size * .018f * sin(t * 1.54f)
+        val x = width * .5f + size * .009f * sin(t * .94f)
         val y =
             height * (if (greeting) .715f else .504f) +
                 (1 - travel) * (if (greeting) height * .72f + size * .82f else height * .51f) +
-                size * .02f * sin(t * 2.55f)
+                size * .014f * sin(t * 1.68f)
         val scale = .43f + .57f * flight + level * .035f
         if (flight < 1) {
             canvas.save()
@@ -195,17 +197,25 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             pose.reset()
             if (animate) {
                 val touch = 1 - Arrival.ease((age - pressed - .74f) / .6f)
-                val idle = sin(t * 1.65f) * .48f + cos(t * .73f) * .35f
+                val glance = t % 16.5f
+                val idle =
+                    .08f * sin(t * .95f) +
+                        .35f *
+                            Arrival.ease((glance - 5f) / .25f) *
+                            Arrival.ease((6.3f - glance) / .42f) -
+                        .31f *
+                            Arrival.ease((glance - 11f) / .29f) *
+                            Arrival.ease((12.4f - glance) / .36f)
                 val head = idle * (1 - touch) + look * touch
                 val turn = .95f + (head - .95f) * Arrival.ease((t - 1.75f) / .65f)
                 pose.gazeX = turn * 14f
-                pose.gazeY = sin(t * 2.1f) * 1.8f
-                pose.roll = -turn * 4.6f + 2f * sin(t * 2.7f)
-                pose.stretch = .18f * spring - .102f * dip + .01f * sin(t * 2.4f)
+                pose.gazeY = sin(t * 1.5f) * 1.25f
+                pose.roll = -turn * 4.6f + 1.25f * sin(t * 1.32f)
+                pose.stretch = .16f * spring - .09f * dip + .012f * sin(t * 1.68f)
                 pose.openLeft = Arrival.blink(t) * Arrival.ease((flight - .28f) / .63f)
                 pose.openRight = pose.openLeft
-                pose.leftY -= 2.1f * sin(t * 2.1f)
-                pose.rightY -= 2.1f * sin(t * 2.1f + .55f)
+                pose.leftY -= 1.7f * sin(t * 1.68f - .53f)
+                pose.rightY -= 1.7f * sin(t * 1.68f - .82f)
                 // Arms trail the upward motion, then float out as the body settles.
                 pose.leftX += 22 * spring - 17 * dip
                 pose.rightX += 17 * dip - 22 * spring
