@@ -3,7 +3,6 @@ package dev.mufasaxz.skydive
 import android.accessibilityservice.AccessibilityService
 import android.app.SearchManager
 import android.content.*
-import android.os.Bundle
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import com.google.mlkit.genai.common.DownloadStatus
@@ -902,42 +901,19 @@ class Engine(private val sky: Sky) {
             }
         }
         if (s.startsWith("type ") || s.startsWith("reply ") || s == "paste") {
+            val service = screen ?: return status("Enable screen assistance first.")
             val field =
-                items.firstOrNull { it.isEditable && it.isFocused }
+                items.singleOrNull { it.isEditable && it.isFocused && !secretInput(it.inputType) }
                     ?: return status("Select an editable field first.")
-            val id = field.windowId
+            val draft = VerifiedField(field)
             val value = arg()
-            val empty = field.isShowingHintText || field.text.isNullOrEmpty()
             val applyText: () -> Unit = {
-                if (
-                    root?.windowId != id ||
-                        !field.refresh() ||
-                        !field.isFocused ||
-                        field.isPassword ||
-                        !field.isVisibleToUser ||
-                        (empty && !field.isShowingHintText && !field.text.isNullOrEmpty())
-                )
-                    status("Field changed. Try again.")
-                else {
-                    screen?.acted()
-                    val ok =
-                        if (s == "paste") field.performAction(Node.ACTION_PASTE)
-                        else
-                            field.performAction(
-                                Node.ACTION_SET_TEXT,
-                                Bundle().apply {
-                                    putCharSequence(
-                                        Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                                        value,
-                                    )
-                                },
-                            )
-                    status(if (ok) "Draft ready." else "This field can’t be edited.")
-                }
+                sequence =
+                    scope.launch { status(draft.apply(service, value.takeUnless { s == "paste" })) }
             }
             if (
                 s != "paste" &&
-                    empty &&
+                    draft.empty &&
                     !fromPeer &&
                     !Dictation.requiresReview(value, sky.reviews, null) &&
                     !Goal.blocked(

@@ -1,6 +1,5 @@
 package dev.mufasaxz.skydive
 
-import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import kotlinx.coroutines.*
 
@@ -491,33 +490,56 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         )
             throw Changed("That control changed. I stopped.")
         screen.acted()
-        val ok =
+        var ok =
             if (text == null) {
                 val clickable = actionNode(node)
                 val expected = page.controls[index].row?.let { nodes[it] }
                 if (expected != null && clickable != expected) throw Changed("The row changed.")
                 clickable?.performAction(Node.ACTION_CLICK) == true
-            } else
-                node.isEditable &&
-                    node.editorValue().isEmpty() &&
-                    node.performAction(
-                        Node.ACTION_SET_TEXT,
-                        Bundle().apply {
-                            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                        },
-                    )
+            } else {
+                if (
+                    !node.isEditable ||
+                        secretInput(node.inputType) ||
+                        node.editorValue().isNotEmpty()
+                )
+                    throw Changed("The field isn’t empty or available.")
+                node.setTextAction(text)
+            }
         val action = if (text == null) "click" else "set_text"
         val bounds = node.rect()
         task?.phase = TaskState.Phase.VERIFY
-        // Proceed as soon as the requested value or a screen transition is observable.
-        // Keep the full grace period on unchanged screens, before any recovery gesture.
-        var after: Page? = null
-        for (ms in longArrayOf(65, 95, 160, 300)) {
-            delay(ms)
-            after = snapshot()
-            if (after == null || after.window != page.window) break
-            if (text != null && after.controls.any { it.editable && it.value == text }) break
-            if (text == null && after.controls != page.controls) break
+        val old = page.controls[index]
+        fun entered(next: Page?): Boolean {
+            if (text == null || next == null || next.window != page.window) return false
+            val matches =
+                next.controls.filter {
+                    it.editable && it.id == old.id && (it.id.isNotBlank() || it.top == old.top)
+                }
+            return matches.singleOrNull()?.value == text
+        }
+        suspend fun observe(): Page? {
+            var next: Page? = null
+            for (ms in longArrayOf(65, 95, 160, 300)) {
+                screen.awaitUpdate(ms)
+                next = snapshot()
+                if (next == null || next.window != page.window || entered(next)) break
+                if (text == null && next.controls != page.controls) break
+            }
+            return next
+        }
+        var after = observe()
+        if (
+            text != null &&
+                !ok &&
+                after?.window == page.window &&
+                !entered(after) &&
+                node.refresh() &&
+                node.rect() == before &&
+                node.editorValue().isEmpty() &&
+                screen.retryKeyboard(node, text)
+        ) {
+            ok = true
+            after = observe()
         }
         val changed =
             after != null && (after.window != page.window || after.controls != page.controls)
@@ -525,8 +547,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         sky.activityLog.record(
             if (text == null) ActionLog.Kind.TAP else ActionLog.Kind.INPUT,
             when {
-                text != null && after?.controls?.any { it.editable && it.value == text } == true ->
-                    ActionLog.Outcome.VERIFIED
+                entered(after) -> ActionLog.Outcome.VERIFIED
+                text != null -> ActionLog.Outcome.FAILED
                 changed -> ActionLog.Outcome.CHANGED
                 ok -> ActionLog.Outcome.UNCHANGED
                 else -> ActionLog.Outcome.FAILED
@@ -534,13 +556,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             began,
         )
         android.util.Log.d("FreefallAction", "action=$action accepted=$ok screen_changed=$changed")
+        if (entered(after)) return
         if (after == null || after.window != page.window) {
-            if (!ok) throw Changed("The app changed.")
+            if (text != null || !ok) throw Changed("The app changed.")
             return
         }
-        if (text != null && after.controls.none { it.editable && it.value == text }) {
+        if (text != null) {
             if (
-                node.refresh() &&
+                !ok &&
+                    node.refresh() &&
                     node.isEditable &&
                     !node.isPassword &&
                     node.isFocused &&
@@ -570,7 +594,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 screen.acted()
                 if (node.performAction(Node.ACTION_PASTE)) {
                     delay(600)
-                    if (node.refresh() && node.text?.toString() == text) return
+                    if (entered(snapshot())) {
+                        sky.activityLog.record(
+                            ActionLog.Kind.INPUT,
+                            ActionLog.Outcome.VERIFIED,
+                            began,
+                        )
+                        return
+                    }
                 }
             }
             throw Changed("The text couldn’t be verified. Check the field.")

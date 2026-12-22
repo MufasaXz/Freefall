@@ -1,0 +1,141 @@
+package dev.mufasaxz.skydive
+
+import android.app.AlertDialog
+import android.graphics.Rect
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo as Node
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class VerifiedFieldTest {
+    private val host = Robolectric.buildService(Screen::class.java)
+    private lateinit var screen: Screen
+    private lateinit var view: View
+    private val sky
+        get() = screen.application as Sky
+
+    private var attempts = 0
+    private var accept = true
+    private var update = true
+    private val clock
+        get() = shadowOf(Looper.getMainLooper())
+
+    @Before
+    fun setup() {
+        screen = host.create().get()
+        sky.screen = screen
+        view = View(screen)
+    }
+
+    @After
+    fun stop() {
+        host.destroy()
+    }
+
+    private fun page(textValue: String, type: Int = InputType.TYPE_CLASS_TEXT) {
+        val root = Node(View(screen)).apply { packageName = "sample.notes" }
+        val field =
+            Node(view).apply {
+                packageName = "sample.notes"
+                text = textValue
+                viewIdResourceName = "sample.notes:id/body"
+                isVisibleToUser = true
+                isEnabled = true
+                isEditable = true
+                isFocused = true
+                inputType = type
+                setBoundsInScreen(Rect(10, 10, 200, 60))
+            }
+        shadowOf(field).setRefreshReturnValue(true)
+        shadowOf(field).setOnPerformActionListener { action, args ->
+            if (action == Node.ACTION_SET_TEXT || action == Node.ACTION_PASTE) {
+                attempts++
+                if (update)
+                    page(
+                        if (action == Node.ACTION_PASTE) "clipboard"
+                        else
+                            args
+                                .getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                                .toString()
+                    )
+            }
+            accept
+        }
+        shadowOf(root).addChild(field)
+        val seal = Node::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType)
+        seal.invoke(root, true)
+        seal.invoke(field, true)
+        shadowOf(screen).setRootInActiveWindow(root)
+    }
+
+    private fun confirm() {
+        assertTrue(sky.status, screen.reviewing)
+        ShadowAlertDialog.getLatestAlertDialog()
+            .getButton(AlertDialog.BUTTON_POSITIVE)
+            .performClick()
+        clock.idleFor(Duration.ofSeconds(2))
+    }
+
+    @Test
+    fun verifiesDraftEvenIfTheAppReportsFailure() {
+        page("")
+        accept = false
+        sky.engine.run("type Hello world")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals(sky.status, 1, attempts)
+        assertEquals("Draft ready.", sky.status)
+        assertEquals(ActionLog.Outcome.VERIFIED, sky.activityLog.items().first().outcome)
+    }
+
+    @Test
+    fun neverRetriesAnAcceptedButMissingDraft() {
+        page("")
+        update = false
+        sky.engine.run("type Hello world")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals(sky.status, 1, attempts)
+        assertTrue(sky.status, sky.status.contains("couldn’t verify"))
+    }
+
+    @Test
+    fun sameLengthEditDuringReviewIsNeverOverwritten() {
+        page("mine")
+        sky.engine.run("type Hello world")
+        page("ours")
+        confirm()
+        assertEquals(0, attempts)
+        assertTrue(sky.status.contains("changed"))
+    }
+
+    @Test
+    fun neverTypesIntoPasswordVariations() {
+        page("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        sky.engine.run("type Hello world")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals(0, attempts)
+        assertFalse(screen.reviewing)
+    }
+
+    @Test
+    fun pasteRequiresReviewAndAnObservedChange() {
+        page("")
+        sky.engine.run("paste")
+        assertEquals(0, attempts)
+        confirm()
+        assertEquals(1, attempts)
+        assertEquals(ActionLog.Outcome.CHANGED, sky.activityLog.items().first().outcome)
+    }
+}
