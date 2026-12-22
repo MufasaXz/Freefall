@@ -14,7 +14,8 @@ import java.util.concurrent.Executors
 class Replies(private val sky: Sky) {
     private var tts: TextToSpeech? = null
     private var ready = false
-    private var natural = false
+    private val initialized = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    private var queued: String? = null
     private var closed = false
     private val worker = Executors.newSingleThreadExecutor()
     private var model: OfflineTts? = null
@@ -36,18 +37,20 @@ class Replies(private val sky: Sky) {
                         if (closed) return@execute
                         val voice = tts
                         if (result == TextToSpeech.SUCCESS && voice != null) {
-                            val preferred = if (sky.indianEnglish) "IN" else Locale.getDefault().country
+                            val preferred =
+                                if (sky.indianEnglish) "IN" else Locale.getDefault().country
                             val local =
                                 voice.voices.orEmpty().filter {
                                     it.locale.language == "en" &&
                                         !it.isNetworkConnectionRequired &&
                                         "notInstalled" !in it.features.orEmpty()
                                 }
-                            val choice = local.maxByOrNull {
-                                it.quality - it.latency / 4 +
-                                    if (it.locale.country == preferred) 1000
-                                    else if (it.locale.country == "US") 400 else 0
-                            }
+                            val choice =
+                                local.maxByOrNull {
+                                    it.quality - it.latency / 4 +
+                                        if (it.locale.country == preferred) 1000
+                                        else if (it.locale.country == "US") 400 else 0
+                                }
                             if (choice != null) {
                                 voice.setAudioAttributes(
                                     AudioAttributes.Builder()
@@ -57,15 +60,14 @@ class Replies(private val sky: Sky) {
                                 )
                                 voice.setSpeechRate(.97f)
                                 ready = voice.setVoice(choice) == TextToSpeech.SUCCESS
-                                natural =
-                                    ready &&
-                                        google &&
-                                        choice.quality >= android.speech.tts.Voice.QUALITY_NORMAL
                             }
                         }
                         if (!ready && google) {
                             voice?.shutdown()
                             start(false)
+                        } else {
+                            initialized.complete(ready)
+                            queued?.let { say(it) }
                         }
                     }
                 },
@@ -76,9 +78,13 @@ class Replies(private val sky: Sky) {
     fun say(text: String) {
         if (closed || !sky.unlocked) return
         stop()
+        if (!initialized.isCompleted) {
+            queued = text
+            return
+        }
         guardedUntil = SystemClock.elapsedRealtime() + 650
         if (
-            natural &&
+            ready &&
                 tts?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "skydive-$turn") ==
                     TextToSpeech.SUCCESS
         )
@@ -87,35 +93,38 @@ class Replies(private val sky: Sky) {
         busy = true
         worker.execute {
             if (id != turn) return@execute
-            val ok = runCatching {
-                val engine = model ?: prepare()
-                // Keep interruptions responsive and bound peak memory for long screen reads.
-                val chunks =
-                    text
-                        .take(1500)
-                        .replace("…", ".")
-                        .replace(" · ", ", ")
-                        .split(Regex("(?<=[.!?]) +"))
-                        .flatMap { phrase ->
-                            val pieces = mutableListOf<String>()
-                            var rest = phrase.trim()
-                            while (rest.length > 210) {
-                                val pos = rest.lastIndexOf(' ', 210).takeIf { it > 0 } ?: 210
-                                pieces += rest.take(pos)
-                                rest = rest.drop(pos).trimStart()
-                            }
-                            pieces + rest
+            val ok =
+                runCatching {
+                        val engine = model ?: prepare()
+                        // Keep interruptions responsive and bound peak memory for long screen
+                        // reads.
+                        val chunks =
+                            text
+                                .take(1500)
+                                .replace("…", ".")
+                                .replace(" · ", ", ")
+                                .split(Regex("(?<=[.!?]) +"))
+                                .flatMap { phrase ->
+                                    val pieces = mutableListOf<String>()
+                                    var rest = phrase.trim()
+                                    while (rest.length > 210) {
+                                        val pos =
+                                            rest.lastIndexOf(' ', 210).takeIf { it > 0 } ?: 210
+                                        pieces += rest.take(pos)
+                                        rest = rest.drop(pos).trimStart()
+                                    }
+                                    pieces + rest
+                                }
+                        for (line in chunks) {
+                            if (id != turn || !sky.unlocked) break
+                            if (line.none { it.isLetterOrDigit() }) continue
+                            val audio = engine.generate(line, 0, .97f)
+                            if (id != turn || !sky.unlocked) break
+                            check(audio.samples.isNotEmpty())
+                            play(id, audio)
                         }
-                for (line in chunks) {
-                    if (id != turn || !sky.unlocked) break
-                    if (line.none { it.isLetterOrDigit() }) continue
-                    val audio = engine.generate(line, 0, .97f)
-                    if (id != turn || !sky.unlocked) break
-                    check(audio.samples.isNotEmpty())
-                    play(id, audio)
-                }
-            }
-                .isSuccess
+                    }
+                    .isSuccess
             sky.mainExecutor.execute {
                 if (id == turn) {
                     busy = false
@@ -127,9 +136,8 @@ class Replies(private val sky: Sky) {
         }
     }
 
-    fun warmUp() {
-        if (!closed) worker.execute { runCatching { if (model == null) prepare() } }
-    }
+    suspend fun hasSystemVoice(): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(700L) { initialized.await() } == true
 
     private fun prepare(): OfflineTts {
         val dir = File(sky.filesDir, "lj-medium-1")
@@ -190,6 +198,7 @@ class Replies(private val sky: Sky) {
 
     @Synchronized
     fun stop() {
+        queued = null
         turn++
         busy = false
         tts?.stop()

@@ -51,6 +51,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".VisualSearch" android:exported="false" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".Assist" android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" android:exported="true" android:taskAffinity="">
             <intent-filter>

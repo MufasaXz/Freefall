@@ -6,6 +6,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import dev.freedive.BluPose.Move
 import java.io.File
 import java.time.Duration
 import org.junit.Assert.*
@@ -182,7 +183,13 @@ class BluRenderTest {
             }
             render(name, 720, 1536, root::draw)
         }
+        draw("day-opening")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1160))
         draw("day")
+        val wordmark = all(root).filterIsInstance<TextView>().single { it.text == "Freefall" }
+        assertTrue((wordmark.parent as ViewGroup).getChildAt(0) === wordmark)
+        assertEquals(1, wordmark.lineCount)
+        assertTrue(wordmark.compoundDrawables.all { it == null })
         val app = ui.application as Sky
         app.engine.run("guide mode")
         app.engine.run("open telegram and find the Cricket group")
@@ -190,7 +197,7 @@ class BluRenderTest {
         assertNull(org.robolectric.Shadows.shadowOf(ui).nextStartedActivity)
         app.engine.run("drive mode")
         assertFalse(app.guide)
-        all(root).filterIsInstance<TextView>().first { it.text == "Connect Gemini" }.performClick()
+        all(root).filterIsInstance<TextView>().first { it.text == "Connect AI" }.performClick()
         draw("gemini")
         val field = all(root).filterIsInstance<android.widget.EditText>().single()
         assertFalse(field.isSaveEnabled)
@@ -204,6 +211,21 @@ class BluRenderTest {
             .performClick()
         assertEquals(
             "https://aistudio.google.com/apikey",
+            org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.dataString,
+        )
+        all(root).filterIsInstance<TextView>().first { it.text == "OpenAI" }.performClick()
+        draw("openai")
+        val openAiKey = all(root).filterIsInstance<android.widget.EditText>().single()
+        assertFalse(openAiKey.isSaveEnabled)
+        openAiKey.setText("AIza-fake-wrong-provider")
+        all(root).filterIsInstance<TextView>().first { it.text == "Connect OpenAI" }.performClick()
+        assertNotNull(openAiKey.error)
+        all(root)
+            .filterIsInstance<TextView>()
+            .first { it.text == "Get an OpenAI API key" }
+            .performClick()
+        assertEquals(
+            "https://platform.openai.com/api-keys",
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.dataString,
         )
         host.pause().stop().destroy()
@@ -223,6 +245,88 @@ class BluRenderTest {
             ),
         )
         assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+    }
+
+    @Test
+    fun eightDistinctTapGesturesAndRestingHands() {
+        var now = 0f
+        val view =
+            BluIntro(context, false).apply {
+                timeline = { now }
+                layout(0, 0, 360, 324)
+            }
+        val frames = mutableListOf<Bitmap>()
+        render("blu-rest", view.width, view.height, view::draw)
+        for (move in Move.entries) {
+            assertTrue(view.performClick())
+            now +=
+                move.seconds *
+                    when (move) {
+                        Move.PEEK -> .38f
+                        Move.DANCE -> .36f
+                        else -> .5f
+                    }
+            val frame = render("move-${move.name}", view.width, view.height, view::draw)
+            assertTrue(frames.none { frame.sameAs(it) })
+            frames.add(frame)
+            now += move.seconds
+            view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
+        }
+        assertEquals(8, frames.size)
+        render("gestures", view.width * 4, view.height * 2) { canvas ->
+            canvas.drawColor(Palette.NIGHT.base)
+            for ((index, frame) in frames.withIndex()) canvas.drawBitmap(
+                frame,
+                (index % 4) * view.width.toFloat(),
+                (index / 4) * view.height.toFloat(),
+                null,
+            )
+        }
+    }
+
+    @Test
+    fun exportHomeGestures() {
+        val directory = System.getenv("FREEFALL_GESTURE_DIR") ?: return
+        context
+            .getSharedPreferences("setup", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("metBlu9", true)
+            .putBoolean("setup", true)
+            .putBoolean("handsFree", false)
+            .putString("theme", "Night")
+            .commit()
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val root = host.get().findViewById<ViewGroup>(android.R.id.content)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 720, 1536)
+        all(root).forEach {
+            it.animate().cancel()
+            it.alpha = 1f
+            it.translationY = 0f
+        }
+        val art = all(root).filterIsInstance<BluIntro>().single()
+        var index = 0
+        art.timeline = { index / 60f }
+        val bitmap = Bitmap.createBitmap(540, 1152, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(.75f, .75f)
+        fun frames(count: Int) {
+            repeat(count) {
+                root.draw(canvas)
+                File(directory, "%04d.png".format(java.util.Locale.ROOT, index++))
+                    .outputStream()
+                    .use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+        }
+        frames(80)
+        for (move in Move.entries) {
+            art.performClick()
+            frames((move.seconds * 60f).toInt() + 14)
+        }
+        host.pause().stop().destroy()
     }
 
     // Optional fixed-clock optical review of the real Android view hierarchy.
@@ -249,6 +353,143 @@ class BluRenderTest {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         }
+        host.pause().stop().destroy()
+    }
+
+    @Test
+    fun splitWindowCoordinatesScaleWithoutMovingOntoAnotherApp() {
+        val frame = ScreenFrame("store", 4, 0, Rect(0, 800, 1080, 2080), Rect(0, 0, 1080, 2160))
+        assertEquals(Rect(0, 400, 540, 1040), frame.crop(540, 1080))
+        assertEquals(Rect(80, 1020, 280, 1480), frame.map(Rect(40, 110, 140, 340), 540, 640))
+        assertNull(frame.map(Rect(100, 90, 560, 600), 540, 640))
+        assertNull(frame.map(Rect(1, 2, 10, 30), 0, 0))
+        assertNotEquals(frame, frame.copy(rotation = 2))
+        assertNotEquals(frame, frame.copy(window = 7))
+        assertNull(frame.copy(bounds = Rect(-10, 400, 800, 1000)).crop(540, 1080))
+    }
+
+    @Test
+    fun actionablePriceResults() {
+        val sample =
+            Page(
+                12,
+                listOf(
+                    Control("Indigo linen shirt ₹1,299"),
+                    Control("Blue cotton shirt ₹750"),
+                    Control("Light blue checked shirt ₹899"),
+                ),
+            )
+        val data = PriceList(Shop.FLIPKART.pkg, 12, "shirt", Offers.ranked(sample, "shirt"))
+        var selected = 0
+        var add = false
+        var shop: Shop? = null
+        var closed = false
+        val card =
+            PriceCard(
+                context,
+                data,
+                { position, bag ->
+                    selected = position
+                    add = bag
+                },
+                { shop = it },
+                { closed = true },
+            )
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(660, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.AT_MOST),
+        )
+        card.layout(0, 0, card.measuredWidth, card.measuredHeight)
+        render("prices", card.measuredWidth + 48, card.measuredHeight + 48) { c ->
+            c.drawColor(context.palette().base)
+            c.translate(24f, 24f)
+            card.draw(c)
+        }
+        assertEquals(0, selected)
+        card.getChildAt(2).performClick()
+        assertEquals(2, selected)
+        assertFalse(add)
+        val buttons = all(card).filterIsInstance<TextView>()
+        buttons.first { it.text == "Amazon" }.performClick()
+        assertEquals(Shop.AMAZON, shop)
+        assertFalse(add)
+        buttons.first { it.text == "Review for bag" }.performClick()
+        assertTrue(add)
+        assertEquals(1, selected)
+        buttons.first { it.contentDescription == "Close prices" }.performClick()
+        assertTrue(closed)
+    }
+
+    @Test
+    fun scanAnimationAndCircleMask() {
+        val scan = NearbyRadar(context, true, listOf("left", "right"))
+        scan.layout(0, 0, 520, 440)
+        scan.clock = { 1250L }
+        render("radar", 520, 440) { c ->
+            c.drawColor(Palette.NIGHT.base)
+            scan.draw(c)
+        }
+        val source = Bitmap.createBitmap(580, 500, Bitmap.Config.ARGB_8888)
+        val photo = Canvas(source)
+        photo.drawColor(0xffe6e2fa.toInt())
+        dev.freedive.BluFigure(context).draw(photo, 290f, 250f, 270f)
+        val app = context.applicationContext as Sky
+        VisualSearch.open(app, Shopping("Blu", visual = true), source)
+        val intent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertNull(intent.extras)
+        val host = Robolectric.buildActivity(VisualSearch::class.java, intent).setup()
+        val ui = host.get()
+        val root = ui.findViewById<ViewGroup>(android.R.id.content)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 720, 1536)
+        val selection = all(root).filterIsInstance<CircleSelection>().single()
+        selection.locate(listOf(110, 130, 890, 870))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(650))
+        render("circle", 720, 1536, root::draw)
+        val crop = selection.crop()!!
+        assertEquals(Color.WHITE, crop.getPixel(0, 0))
+        assertNotEquals(Color.WHITE, crop.getPixel(crop.width / 2, crop.height / 2))
+        assertTrue(crop.width < source.width)
+        assertTrue(
+            ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        )
+        all(root).filterIsInstance<TextView>().first { it.text == "Compare prices" }.performClick()
+        assertEquals(
+            "Blu",
+            org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.data?.getQueryParameter("q"),
+        )
+        host.pause().stop().destroy()
+    }
+
+    @Test
+    fun setupScreens() {
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val root = host.get().findViewById<ViewGroup>(android.R.id.content)
+        fun tap(label: String) =
+            all(root).filterIsInstance<TextView>().first { it.text == label }.performClick()
+        for ((index, button) in
+            listOf("Continue", "Continue", "Continue without hands-free").withIndex()) {
+            tap(button)
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, 720, 1536)
+            all(root).forEach {
+                it.animate().cancel()
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+            render("step${index+1}", 720, 1536, root::draw)
+            assertNotNull(
+                all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 3" }
+            )
+        }
+        tap("Finish setup")
+        assertTrue(all(root).any { it.contentDescription == "Microphone" })
         host.pause().stop().destroy()
     }
 
@@ -283,12 +524,29 @@ class BluRenderTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(3450))
         frame("welcome")
         find("Continue").performClick()
+        frame("chat-start")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1150))
         frame("home")
+        val input = all(root).filterIsInstance<android.widget.EditText>().single()
+        input.setText("Draw a cat")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(350))
+        frame("typing")
+        assertTrue(all(root).filterIsInstance<Composer>().single().active)
+        assertNotNull(all(root).first { it.contentDescription == "Send request" })
+        input.text.clear()
         val app = ui.application as Sky
         app.active = true
         app.show("Listening…")
         app.border.sync()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(350))
         frame("listening")
+        app.show("Understanding…")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        assertTrue(all(root).filterIsInstance<BluIntro>().single().thinking)
+        repeat(6) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(70))
+            frame("thinking")
+        }
         app.active = false
         app.border.sync()
         app.show("")
@@ -312,6 +570,15 @@ class BluRenderTest {
                 it.text == "Meet Blu" || it.text == "Floating assistant"
             }
         )
+        ui.onBackPressedDispatcher.onBackPressed()
+        find("Phones").performClick()
+        frame("phones")
+        find("Nearby").performClick()
+        frame("nearby")
+        assertNotNull(find("Scan for phones"))
+        assertNotNull(find("Make visible"))
+        find("Local Wi-Fi").performClick()
+        assertNotNull(find("Show pairing code"))
         ui.onBackPressedDispatcher.onBackPressed()
         find("Draw").performClick()
         find("Whale").performClick()

@@ -8,6 +8,6 @@
     <string name="voice_error_language_unavailable">Speech is unavailable for this language. Choose another or type.</string>
     <string name="voice_error_language_unsupported">This language is unsupported. Choose another or type.</string>
     <string name="voice_error_recognition">On-device recognition failed. Try typing instead.</string>
-    <string name="voice_error_language_pending">This speech pack is not ready yet. Try later or type.</string>
+    <string name="voice_error_language_pending">Preparing dependencies… Try again shortly or type.</string>
     <string name="voice_error_language_download">Install this language pack in your phone’s voice settings, or type.</string>
 </resources>

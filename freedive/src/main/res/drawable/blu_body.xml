@@ -49,10 +49,10 @@
     </path>
     <path android:pathData="M80,8 C112,8 125,32 134,58 C142,80 154,97 151,116 C147,144 120,152 80,152 C39,152 13,144 9,116 C6,97 18,80 26,58 C35,32 48,8 80,8Z" >
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="84" android:centerY="127" android:gradientRadius="56">
-                <item android:offset="0.0000" android:color="#AA381059" />
-                <item android:offset="0.5000" android:color="#523F136D" />
-                <item android:offset="1.0000" android:color="#00340B70" />
+            <gradient android:type="radial" android:centerX="78" android:centerY="108" android:gradientRadius="62">
+                <item android:offset="0.0000" android:color="#60F3D2FF" />
+                <item android:offset="0.5000" android:color="#30EDC9FD" />
+                <item android:offset="1.0000" android:color="#00F0D2FF" />
             </gradient>
         </aapt:attr>
     </path>

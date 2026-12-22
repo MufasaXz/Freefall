@@ -1,33 +1,40 @@
 # Freefall for Android
 
-Freefall 1.0 (build 9) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and Google AI Studio integration require Android 12 or later.
+Freefall 1.0 (build 10) is a voice and screen assistant for one to three Android phones. It updates existing Skydive installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and Connect AI require Android 12 or later.
 
 <p align="center"><img src="docs/meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="docs/home.png" width="235" alt="Freefall Home in Night mode"> <img src="docs/day.png" width="235" alt="Home in Day mode"></p>
 
 ## Start here
 
-1. Tap **Continue**, choose a wake name and give each phone a unique name. Keep **Freefall** for “Hey Freefall” and “Hey Blu”. Custom wake names carry over. The default also recognizes the former wake name.
-2. Select **English (India)** for Indian English and Hinglish. Freefall defaults to this profile in the Indian region or time zone. Change it under **Settings → Speech recognition**.
-3. For actions inside other apps, read the disclosure and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services in sideloaded apps. Enable **Blu Control** separately for the movable assistant and model-guided tasks.
-4. Type a request on Home or tap the microphone. Tap **Drive** to switch to **Guide** for instructions and highlights without performing the requested actions. Switch back to Drive to act. Say “stop” during a voice session or tap **Stop** on the task overlay to take over.
+Tap **Continue** to meet Blu. Setup has three steps.
 
-The intro plays once with the new Blu artwork. Tap Blu on Home to interact. Choose **Day** or **Night** under **Settings → Appearance**. Light installs migrate to Day. The other themes migrate to Night.
+1. Pick **English (India)** for Indian English and Hinglish or **English (US)**. You can change this under **Settings → Speech recognition**.
+2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
+3. For actions inside other apps, read the disclosure and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or finish setup without either permission.
+
+<p align="center"><img src="docs/step1.png" width="215" alt="Choose an English accent"> <img src="docs/step2.png" width="215" alt="Choose hands-free listening"> <img src="docs/step3.png" width="215" alt="Choose screen assistance or drawing"></p>
+
+**Home** has Float Blu, Draw and Phones above the input. Type a request or tap the microphone. Tap **Drive** to switch to **Guide** for instructions and highlights. Switch back to Drive to act. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Enable **Blu Control** separately to use the floating controller and model-guided actions.
+
+Tap Blu to cycle through eight gestures. Blu also listens, thinks and follows a touch. First launch uses a longer entrance than the chat screen. Existing build 9 users keep their setup and launcher icon. Choose **Day** or **Night** under **Settings → Appearance**. Change names under **Settings → Wake name & phone name**. The default responds to “Hey Freefall” and “Hey Blu”.
 
 <img src="docs/blu-icons.png" width="315" alt="Adaptive launcher icons in round, rounded square and monochrome masks">
 
-## Speech and Gemini
+## Speech and AI
 
 **Local voice** works independently of a Google account. When available, the Android on-device recognizer shows partial results, allows a pause between words and retries a timeout or empty result once. Android 13 and later may offer a missing language pack. Tap a transcript on Home to correct it.
 
-**Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB for Vosk, Whisper Base English and Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper checks activated requests. The rolling audio buffer stays on the phone. Local speech output uses the system voice or Piper.
+**Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB of dependencies, including Vosk, Whisper Base English and, when needed, Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper checks activated requests. The rolling audio buffer stays on the phone. Spoken replies prefer an installed offline Google voice with the selected accent, then another local Android voice or Piper.
 
 Wait for the wake prompt. Say “Hey Freefall, open camera” or say the name, wait for the wave and give your request. Follow-up listening lasts 45 seconds, or 12 seconds with **Continue listening** off. Locking suspends listening and cancels active commands. Use **End session** to stop voice and disconnect phones. Open Freefall again after reboot or a force stop. The Android assistant gesture and Quick Settings tile are optional.
 
-**Gemini voice** is optional. Tap **Connect Gemini** on Home, sign into [Google AI Studio](https://aistudio.google.com/apikey) in your browser and paste your API key into Freefall. Your Google account controls access, quotas and charges. A verified key stays in memory until disconnect or process exit. Turn on **Use Gemini for voice** to send one recording of up to 16 seconds to Google per Home microphone tap. Check the editable transcript and press Send. If the service fails, Freefall tries the installed local Whisper pack. Hands-free wake audio stays local.
+**Connect AI** on Home accepts an API key from [Google AI Studio](https://aistudio.google.com/apikey) or the [OpenAI API platform](https://platform.openai.com/api-keys). Gemini offers a limited free tier. OpenAI API usage is billed separately from ChatGPT. Model availability and quotas depend on the account. Freefall checks the provider’s model catalogue, prioritizing Gemini Flash-Lite or a supported small OpenAI model. The key stays in memory until disconnect or process exit.
 
-**App control with a model** has a separate sharing choice. Start with **Request only**. Enable **Visible controls**, or **Controls and screenshots** on Android 14 and later, only when comfortable sharing the active app. The image includes numbered targets matched to the accessible controls. Use **Float Blu** to open the controller, or try “Use Blu to find the sort menu in Files”. Check each handoff. Protected screens and ambiguous controls may require you to finish manually.
+Ordinary commands run locally. When connected, Blu can send unhandled requests, including recognized text and custom drawing requests, to the chosen model. Enable **Use Gemini for voice** or **Use OpenAI for voice** to send one recording of up to 16 seconds per explicit Home or Float Blu mic tap. Blu acts on the transcript when the input is empty. Typing a request takes priority. If the service fails, Freefall tries an installed Whisper pack. Wake detection and background listening stay on the phone.
 
-<p align="center"><img src="docs/gemini.png" width="225" alt="Google AI Studio key and microphone opt-in"> <img src="docs/appearance.png" width="225" alt="Appearance and voice settings"> <img src="docs/listening.png" width="225" alt="Listening wave on Home"></p>
+**App control with a model** has a separate sharing choice. Start with **Request only**. Enable **Visible controls**, or **Controls and screenshots** on Android 14 and later, only when comfortable sharing the active app. The image includes numbered targets matched to the accessible controls. Use **Float Blu** to open the controller, or try “Use Blu to find the sort menu in Files”. Protected screens and ambiguous controls may require you to finish manually.
+
+<p align="center"><img src="docs/gemini.png" width="225" alt="Google AI Studio key and microphone opt-in"> <img src="docs/openai.png" width="225" alt="OpenAI session key and optional voice"> <img src="docs/listening.png" width="225" alt="Listening wave on Home"></p>
 
 Home integrates [Freedive](freedive/README.md). Open **+ → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **+ → Models & access** offers other providers, compatible servers and optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
 
@@ -49,9 +56,20 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Highlight Search” | Shows a target in the current app. Try “Guide mode” for instructions. |
 | “Open YouTube and search for piano lessons” | Opens YouTube or the browser. An explicit channel handle can open a channel directly. |
 
-**Review actions** starts on. Turning it off skips some routine confirmations. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
+**Review actions** defaults to off for routine requests. Existing preferences carry over. Sensitive steps still get a review. Check message drafts, names and group titles carefully. An attachment can proceed through the share picker only when Freefall can identify the selection. Sending a photo requires a separate confirmation on a verified preview. If Freefall cannot establish the recipient or attachment, finish in the app. A Send tap cannot prove delivery.
 
 CameraX opens a live preview and focuses near the centre. Tap the preview to cancel the three-second countdown. “Take a selfie” uses the front camera. “Open camera” opens the system camera. Captures and saved drawings go to Pictures/Freefall. “Share a file via Quick Share” lets you select the file and receiving device.
+
+## Circle to Search and shopping
+
+1. Open **+ → Circle to Search** on Home and choose a photo or screenshot. While viewing an item in another app, say “Hey Blu, circle to search the shirt in this image”. This second option uses a temporary capture on Android 11+ with Freefall screen assistance. Android 14+ supports capturing the app window directly. Locked and protected content is unavailable.
+2. Tap the item or draw a loop. **Identify** sends the selected image area and item hint to your connected provider only when tapped. Pixels outside the oval are masked. Without a connection, read a printed label on the phone or type a search.
+3. Check the search terms. Choose Google Shopping, Amazon India, Flipkart, Myntra or Meesho, then **Compare prices**. The shop or browser receives the search terms. Screen assistance can compare visible, readable prices in a single currency and show up to three matches. The card below uses example prices.
+4. Tap a row or say “Open the second item”. Try another shop using the buttons or “Search this on Myntra”. In a supported store app, choose **Review for bag** or say “Add the 750 rupee one to my bag”. Blu checks the product and price again before a single reviewed Add tap. Select sizes, check shipping and complete checkout yourself.
+
+<p align="center"><img src="docs/circle.png" width="215" alt="Circle an item and edit the search"> <img src="docs/prices.png" width="340" alt="Sample results ranked by visible price"></p>
+
+Try “Flipkart pe shirt search karo aur sabse sasta dikhao” or “Open Amazon and search for linen shirt and add the cheapest one to my cart”. Comparisons cover readable results on the current screen. The filter skips ambiguous prices, EMI amounts and identified ads. Store layouts, product variants and app links vary. Some stores may open in the browser or require a manual step.
 
 ### Drawing
 
@@ -74,13 +92,18 @@ Tap **Draw** to sketch on a blank page or start from a built-in shape. **Replay*
 | “Open Maps and go to saved places” | Checks visible labels and can request an on-device navigation suggestion if available. |
 | “Take a photo on Second Phone and send it back” | Requests a visible capture and a reviewed local transfer from the paired phone. |
 
-For unfamiliar apps, use visible labels. Try “In Gallery go to Library then choose Landscapes” or “Use Field Book to open Projects then fill Title with April then turn on Grid”. A local goal supports up to eight steps and fourteen navigation attempts. Freefall can scroll up to five times for a result. It pauses on repeated screens, missing controls or ambiguous recipients. Voice gestures such as “double tap at 210 450” use display pixels and require review.
+For unfamiliar apps, use visible labels. In a single ordered list, try “Highlight the second item” or “Dusra result kholo”. Try “In Gallery go to Library then choose Landscapes” or “Use Field Book to open Projects then fill Title with April then turn on Grid”. A local goal supports up to eight steps and fourteen navigation attempts. Freefall can scroll up to five times for a result. It pauses on repeated screens, missing controls or ambiguous recipients. Voice gestures such as “double tap at 210 450” use display pixels and require review.
 
 ## Link phones
 
-Tap **Phones** on Home. On the main phone choose **Show pairing code**. On each other phone select **Scan a code** on the same Wi-Fi or hotspot. Each invitation lasts two minutes and carries a certificate pin and a single-use token. Use the refreshed code for the third phone.
+Open **Phones** on Home and keep both devices unlocked. Choose the same tab on both.
 
-If Wi-Fi pairing fails, Freefall tries Nearby when permitted. Without Wi-Fi, select **Find nearby without Wi-Fi** while the main phone is advertising. Check the matching numbers on both phones before approving. This fallback requires Google Play services, Bluetooth, Wi-Fi and the applicable Android permissions.
+- **Local Wi-Fi** works on the same Wi-Fi or hotspot. Tap **Show pairing code** on one phone and **Scan a code** on the other. Each code lasts two minutes and contains a fresh TLS certificate pin and a one-use token. Show a new code for the third phone. Guest Wi-Fi may block device-to-device connections.
+- **Nearby** uses Google Play services. Keep Bluetooth and Wi-Fi on. Choose **Make visible** on one phone, then **Scan for phones** on the other. Choose a discovered phone and verify the same digits on both before accepting. Radar markers represent discoveries and do not estimate distance.
+
+If both phones have the same name, Freefall uses temporary names such as Phone 2 for this session. Switching tabs cancels pending pairing and keeps established connections.
+
+<p align="center"><img src="docs/phones.png" width="215" alt="Pair over local Wi-Fi"> <img src="docs/nearby.png" width="215" alt="Discover a nearby phone"></p>
 
 With exactly one peer connected, use “my other phone” in a request. When two peers are connected, say the paired name. The Phones screen and session notification show connected and offline names. **Local devices** shows the transport and disconnect controls. Wi-Fi links send a heartbeat every five seconds and time out after 16 seconds without data. The last two peer names are stored locally for status display. Pair again for a new session.
 
@@ -98,11 +121,12 @@ App layouts, language, permissions and Android background restrictions affect re
 
 | Area | Main files |
 | --- | --- |
-| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `Visuals.kt`, `Palette.kt` |
+| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
 | Local planning and execution | `Engine.kt`, `TaskState.kt`, `Requests.kt`, `Routes.kt`, `Goal.kt`, `Workflows.kt` |
-| Screen, matching, gestures and overlays | `Screen.kt`, `Navigation.kt`, `Touch.kt`, `WakeBorder.kt` |
-| Camera, sharing and paired phones | `Photo.kt`, `Contact.kt`, `Main.kt`, `Mesh.kt` |
-| Voice | `Sky.kt`, `VoiceInput.kt`, `VoiceTap.kt`, `Commands.kt`, `CommandModel.kt`, `LocalVoice.kt`, `GeminiVoice.kt` |
+| Screen, matching, gestures and overlays | `Screen.kt`, `ScreenFrame.kt`, `Navigation.kt`, `RowRequest.kt`, `Touch.kt`, `WakeBorder.kt` |
+| Circle to Search and shopping | `VisualSearch.kt`, `CircleSelection.kt`, `Shopping.kt`, `PriceCard.kt` |
+| Camera, sharing and paired phones | `Photo.kt`, `Contact.kt`, `Main.kt`, `Mesh.kt`, `PairCode.kt`, `NearbyRadar.kt` |
+| Voice | `Sky.kt`, `VoiceInput.kt`, `VoiceTap.kt`, `Commands.kt`, `CommandModel.kt`, `LocalVoice.kt`, `CloudVoice.kt` |
 | Model controller | `BluControl.kt`, `AgentRun.kt`, `AgentJournal.kt`, `AgentAction.kt`, `AgentVision.kt` |
 
 Use the Logcat tags `FreefallAgent`, `FreefallVoice`, `FreefallAction` and `FreefallMesh` to follow progress. Logs contain action types, lengths, counts and change flags. Avoid recording transcripts, account details, screen text or key material.
@@ -118,12 +142,14 @@ Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash 
 
 For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. The key alias is skydive. Run `./gradlew :app:assembleRelease`. Keep signing files outside Git.
 
-### Build 9 checks
+### Build 10 checks
 
-The host suites cover setup, Day and Night rendering, gesture parsing, recipient checks, drawing overlays, app switching, model handoff, speech, local pairing and TLS trust. The release run used local speech pack fixtures. To test live downloads, run `SKY_PACK_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*VoicePacksTest' --rerun-tasks`.
+The host suites cover setup, Day and Night rendering, gesture parsing, recipient checks, drawing overlays, app switching, model handoff, speech, local pairing and TLS trust. The release run used local speech pack fixtures. The pairing suite sends data through the app’s TLS host and client contexts. The simulated store test checks that a confirmed item is added once and that a changed price stops the action. To test live downloads, run `SKY_PACK_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*VoicePacksTest' --rerun-tasks`.
 
-Set `SKY_RENDER_DIR` to an existing directory to export PNG screenshots from `BluRenderTest`. Set `FREEFALL_MOTION_DIR` for the 472-frame fixed-clock intro. Use `--rerun-tasks` if the tests are up to date. Playback at 60 fps illustrates timing. Measure device rendering separately.
+Set `SKY_RENDER_DIR` to an existing directory to export PNG screenshots from `BluRenderTest`. Set `FREEFALL_MOTION_DIR` for the 472-frame fixed-clock intro and `FREEFALL_GESTURE_DIR` for the shorter Home entrance and eight tap gestures. Use `--rerun-tasks` if the tests are up to date. Playback at 60 fps illustrates timing. Measure device rendering separately.
 
-Desktop replays used synthetic speech with both English profiles. Of 24 Freefall and Blu command runs, 21 yielded a usable request. The India profile missed requests about battery level, photos and a selfie. Both profiles ignored all three unrelated clips. These samples do not establish real-world accuracy. Test a live microphone, camera hardware, signed-in apps, Google API access and paired devices before relying on a specific workflow.
+Desktop replays used synthetic speech with both English profiles. Of 24 Freefall and Blu command runs, 23 yielded a usable request. The India profile missed the wake cue for a selfie request. Both profiles ignored all three unrelated clips. These samples do not establish real-world accuracy. Test a live microphone, camera hardware, signed-in apps, provider access and paired devices before relying on a specific workflow.
 
-Interaction references include [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/). See [library integration and licensing](freedive/README.md) for the upstream Freedive attribution.
+The controller builds on [Freedive](freedive/README.md). [Freedive’s beta](https://github.com/LarryWg/freedive/tree/ea63e3d014383e37894c43fbda9b9b1d4efbc623) informed list ordering and verification. [Droid’s task pages](https://github.com/AlexanderDetkov/droid/blob/38bc2769c256e64c738b68fa899b092338e04504/docs/how-it-works.md) inspired the native price card. [SkyPhone](https://github.com/qybaihe/skyphone/tree/61993f4bf1bc6bc2f003dc6e464571f59941f582) informed window coordinate mapping and app resolution. These features run through Android’s public APIs and do not require root or wireless debugging.
+
+Other interaction references include [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/). See [library integration and licensing](freedive/README.md) for the upstream Freedive attribution.

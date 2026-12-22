@@ -3,73 +3,96 @@ package dev.mufasaxz.skydive
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.*
-import dev.freedive.GeminiVoice
+import dev.freedive.CloudVoice
 import java.io.File
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 
-/** Only an explicit Home microphone tap reaches this recorder. Wake audio stays local. */
-internal class VoiceTap(private val sky: Sky, private val done: (String?, String) -> Unit) {
+/** Only an explicit microphone tap reaches this recorder. Wake audio stays local. */
+internal class VoiceTap(
+    private val sky: Sky,
+    private val listener: dev.freedive.BluControl.TapListener? = null,
+    private val done: (String?, String) -> Unit,
+) {
+    var transcribing = false
+        private set
+
     private val focus =
         dev.freedive.SpeechFocus(sky) {
             stop()
             done(null, "Listening stopped because another app needs the microphone.")
         }
-    private val google = GeminiVoice()
+    private val client = CloudVoice()
     private var job: Job? = null
 
     fun stop() {
-        google.cancel()
+        client.cancel()
         job?.cancel()
         sky.level = 0f
     }
 
     fun start() {
-        GeminiVoice.microphone(this, true)
+        CloudVoice.microphone(this, true)
         job =
             CoroutineScope(Dispatchers.Main.immediate).launch {
                 var clip: ShortArray? = null
                 var words: String? = null
-                var detail = "Check the transcript, then tap Send."
+                var detail = ""
                 try {
-                    sky.show("Listening…")
                     focus.acquire()
-                    delay(240)
-                    val audio = withContext(Dispatchers.IO) { record().also { clip = it } }
+                    if (sky.session?.listening == true) delay(90)
+                    val audio =
+                        withContext(Dispatchers.IO) {
+                            val raw = record()
+                            SpeechClip.prepare(raw).also {
+                                if (it !== raw) raw.fill(0)
+                                clip = it
+                            }
+                        }
                     focus.close()
-                    if (!sky.unlocked || !GeminiVoice.enabled) return@launch
-                    sky.show("Transcribing with Gemini…")
+                    check(sky.unlocked && client.validRecording())
+                    transcribing = true
+                    listener?.processing()
+                        ?: sky.show("Transcribing with ${CloudVoice.provider?.label}…")
                     words =
                         try {
                             withContext(Dispatchers.IO) {
-                                google.transcribe(audio, sky.indianEnglish)
+                                client.transcribe(audio, sky.indianEnglish)
                             }
                         } catch (e: Exception) {
                             ensureActive()
-                            detail = (e as? GeminiVoice.Failure)?.detail ?: "Gemini is unavailable."
+                            detail =
+                                (e as? CloudVoice.Failure)?.detail
+                                    ?: "Voice service unavailable. Try offline voice."
                             val file = File(sky.filesDir, "voice-015/commands.bin")
-                            if (!file.isFile || !sky.unlocked) null
+                            if (!file.isFile || !sky.unlocked || !client.validRecording()) null
                             else {
-                                sky.show("Trying offline recognition…")
+                                if (listener == null) sky.show("Trying offline recognition…")
                                 withContext(Dispatchers.Default) {
                                         CommandModel(file).use { it.transcribe(audio) }
                                     }
-                                    ?.also {
-                                        detail = "Offline transcript. Check it before sending."
+                                    ?.takeIf {
+                                        it.length in 1..512 &&
+                                            it.any(Char::isLetterOrDigit) &&
+                                            !it.startsWith("[") &&
+                                            !it.startsWith("(")
                                     }
                             }
                         }
                 } catch (e: Exception) {
                     ensureActive()
-                    detail = "No clear speech. Check microphone access and try again."
+                    detail =
+                        (e as? CloudVoice.Failure)?.detail
+                            ?: "No clear speech. Check microphone access and try again."
                 } finally {
                     focus.close()
                     clip?.fill(0)
                     sky.level = 0f
-                    GeminiVoice.microphone(this@VoiceTap, false)
+                    CloudVoice.microphone(this@VoiceTap, false)
                 }
                 ensureActive()
-                if (sky.unlocked) done(words, detail)
+                if (sky.unlocked && client.validRecording()) done(words, detail)
+                else done(null, "Voice request cancelled.")
             }
     }
 
@@ -95,31 +118,62 @@ internal class VoiceTap(private val sky: Sky, private val done: (String?, String
             )
         val data = ShortArray(256000)
         var size = 0
-        var loud = 0
-        var last = 0
+        val gate = SpeechBoundary()
         try {
             mic.startRecording()
+            check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            withContext(Dispatchers.Main) { listener?.ready() ?: sky.show("Listening…") }
             while (size < data.size) {
                 currentCoroutineContext().ensureActive()
                 val n = mic.read(data, size, minOf(640, data.size - size))
-                check(n > 0 && sky.unlocked && GeminiVoice.enabled)
+                check(n > 0 && sky.unlocked && client.validRecording())
                 var energy = 0L
                 for (i in size until size + n) energy += data[i] * data[i]
-                val level = sqrt(energy.toDouble() / n)
-                sky.level = (level / 2200).toFloat().coerceIn(0f, 1f)
+                val rms = sqrt(energy.toDouble() / n)
+                val level = (rms / 1800).toFloat().coerceIn(0f, 1f)
+                sky.level = level
+                if (listener != null) withContext(Dispatchers.Main) { listener.level(level) }
                 size += n
-                if (level > 160) {
-                    loud += n
-                    last = size
+                if (gate.end(rms, n)) {
+                    check(gate.speech)
+                    return data.copyOf(size)
                 }
-                if (loud >= 2400 && size - last > 32000) break
-                if (loud < 2400 && size > 96000) break
             }
-            check(loud >= 2400 && size < data.size)
-            return data.copyOf(size)
+            throw CloudVoice.Failure("That request was too long. Try a shorter one.")
         } finally {
             mic.release()
             data.fill(0)
         }
+    }
+}
+
+/** Time in samples at 16 kHz. Ignore a steady noise floor and brief transients. */
+internal class SpeechBoundary {
+    private var elapsed = 0
+    private var last = 0
+    private var voiced = 0
+    private var floor = Double.MAX_VALUE
+    private var peak = 0.0
+    private var silenceRun = 0
+    val speech
+        get() = voiced >= 2560 && peak >= maxOf(105.0, floor * 2.1)
+
+    fun end(rms: Double, samples: Int): Boolean {
+        elapsed += samples
+        // Some recorders open with several buffers of digital silence. Counting
+        // those as room noise keeps a fan above the gate for the whole recording.
+        silenceRun = if (rms == 0.0 && peak > 0.0) silenceRun + samples else 0
+        if (rms > 0.0 || silenceRun >= 1920) floor = minOf(floor, rms)
+        peak = maxOf(peak, rms)
+        if (rms > maxOf(85.0, if (voiced < 2560) 85.0 else floor * 1.75)) {
+            voiced += samples
+            last = elapsed
+        } else if (!speech && rms > 85.0) {
+            // A quiet utterance may start before the first noise sample.
+            last = elapsed
+        }
+        // Give multi-part instructions more time between phrases than quick requests.
+        val silence = if (voiced > 24000) 17280 else 14080
+        return (speech && elapsed - last >= silence) || (!speech && elapsed >= 96000)
     }
 }

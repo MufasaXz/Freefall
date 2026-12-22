@@ -29,8 +29,67 @@ class Screen : AccessibilityService() {
     }
 
     fun feedback(text: String) {
+        if (prices != null) return
         if (edge?.box == null && edge?.illustration == null && edge?.ink == null && dialog == null)
             glow(label = text)
+    }
+
+    private var prices: PriceCard? = null
+
+    internal fun visiblePrices(): PriceList? {
+        val ref = prices?.result ?: return null
+        val current = root() ?: return null
+        return ref.takeIf {
+            it.pkg == current.packageName?.toString() && current.windowId == it.window
+        }
+    }
+
+    internal fun closePrices() {
+        prices?.let { runCatching { wm.removeView(it) } }
+        prices = null
+    }
+
+    internal fun showPrices(data: PriceList) {
+        closePrices()
+        if (!sky.unlocked || data.items.isEmpty() || sky.screen !== this) return
+        val card =
+            PriceCard(
+                this,
+                data,
+                { rank, cart ->
+                    if (visiblePrices() === data) sky.engine.selectPrice(data, rank, cart)
+                    else closePrices()
+                },
+                { shop ->
+                    if (visiblePrices() === data) {
+                        sky.engine.cancel()
+                        sky.engine.shop(Shopping(data.query, shop, compare = true))
+                    } else closePrices()
+                },
+                ::closePrices,
+            )
+        val layout =
+            WindowManager.LayoutParams(
+                    minOf(dp(386), resources.displayMetrics.widthPixels - dp(24)),
+                    -2,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                    PixelFormat.TRANSLUCENT,
+                )
+                .apply {
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    y = dp(14)
+                }
+        if (runCatching { wm.addView(card, layout) }.isFailure) return
+        prices = card
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            card.translationY = dp(22).toFloat()
+            card.alpha = 0f
+            card.animate().alpha(1f).translationY(0f).setDuration(230L).start()
+        }
+        handler.postDelayed({ if (prices === card) closePrices() }, 45000L)
     }
 
     private var lastAction = 0L
@@ -142,6 +201,20 @@ class Screen : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        if (prices != null && e.packageName != packageName) {
+            if (
+                e.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START &&
+                    !sky.engine.navigating
+            )
+                return
+            if (
+                e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+                    e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                    e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                        visiblePrices() == null
+            )
+                closePrices()
+        }
         if (
             e.packageName == packageName ||
                 dialog != null ||
@@ -268,11 +341,18 @@ class Screen : AccessibilityService() {
         return root
     }
 
-    fun nodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    fun nodes(
+        root: AccessibilityNodeInfo,
+        includePasswordMarker: Boolean = false,
+    ): List<AccessibilityNodeInfo> {
         val list = mutableListOf<AccessibilityNodeInfo>()
         var count = 0
         fun add(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || ++count > 420 || depth > 32 || n.isPassword) return
+            if (n == null || ++count > 420 || depth > 32) return
+            if (n.isPassword) {
+                if (includePasswordMarker && n.isVisibleToUser) list.add(n)
+                return
+            }
             if (n.isVisibleToUser) list.add(n)
             for (i in 0 until minOf(100, n.childCount)) add(n.getChild(i), depth + 1)
         }
@@ -280,38 +360,108 @@ class Screen : AccessibilityService() {
         return list
     }
 
-    fun ocr(done: (List<Pair<String, Rect>>) -> Unit) {
-        if (Build.VERSION.SDK_INT < 30 || root() == null) return done(emptyList())
-        val window = root()?.windowId
-        takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            mainExecutor,
+    /** An image and its coordinate system have one lifetime, including rotation and split view. */
+    @androidx.annotation.RequiresApi(30)
+    private fun captureFrame(): ScreenFrame? {
+        val source = root() ?: return null
+        val pkg = source.packageName?.toString() ?: return null
+        if (
+            pkg == packageName ||
+                nodes(source, true).any { it.isPassword || it.isEditable && it.isFocused }
+        )
+            return null
+        val target =
+            windows.singleOrNull {
+                it.id == source.windowId &&
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    it.displayId == Display.DEFAULT_DISPLAY
+            } ?: return null
+        val display =
+            getSystemService(android.hardware.display.DisplayManager::class.java)
+                .getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val area = Rect().also(target::getBoundsInScreen)
+        if (area.isEmpty) return null
+        return ScreenFrame(pkg, target.id, display.rotation, area, wm.maximumWindowMetrics.bounds)
+    }
+
+    private fun capture(done: (ScreenFrame?, Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) return done(null, null)
+        val frame = captureFrame() ?: return done(null, null)
+        val singleWindow = Build.VERSION.SDK_INT >= 34
+        val callback =
             object : TakeScreenshotCallback {
-                override fun onFailure(errorCode: Int) = done(emptyList())
+                override fun onFailure(errorCode: Int) = done(null, null)
 
                 override fun onSuccess(result: ScreenshotResult) {
                     val bitmap =
-                        result.hardwareBuffer.use {
-                            Bitmap.wrapHardwareBuffer(it, result.colorSpace)
-                                ?.copy(Bitmap.Config.ARGB_8888, false)
-                        } ?: return done(emptyList())
-                    val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    reader.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener {
-                        val lines =
-                            if (it.isSuccessful && root()?.windowId == window)
-                                it.result.textBlocks.flatMap { b ->
-                                    b.lines.mapNotNull { l ->
-                                        l.boundingBox?.let { r -> l.text to r }
+                        runCatching {
+                                result.hardwareBuffer.use { buffer ->
+                                    if (captureFrame() != frame) return@use null
+                                    val source =
+                                        Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                            ?: return@use null
+                                    val copy =
+                                        source.copy(Bitmap.Config.ARGB_8888, false)
+                                            ?: return@use null
+                                    if (singleWindow) copy
+                                    else {
+                                        // Android 11–13 supplies the full display. Discard other
+                                        // app windows locally.
+                                        val region =
+                                            frame.crop(copy.width, copy.height)
+                                                ?: run {
+                                                    copy.recycle()
+                                                    return@use null
+                                                }
+                                        Bitmap.createBitmap(
+                                                copy,
+                                                region.left,
+                                                region.top,
+                                                region.width(),
+                                                region.height(),
+                                            )
+                                            .also { if (it !== copy) copy.recycle() }
                                     }
                                 }
-                            else emptyList()
-                        bitmap.recycle()
-                        reader.close()
-                        done(lines)
-                    }
+                            }
+                            .getOrNull()
+                    done(frame, bitmap)
                 }
+            }
+        handler.postDelayed(
+            {
+                if (frame != captureFrame()) return@postDelayed done(null, null)
+                runCatching {
+                        if (Build.VERSION.SDK_INT >= 34)
+                            takeScreenshotOfWindow(frame.window, mainExecutor, callback)
+                        else takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
+                    }
+                    .onFailure { done(null, null) }
             },
+            240,
         )
+    }
+
+    internal fun imageForSearch(done: (Bitmap?) -> Unit) = capture { _, bitmap -> done(bitmap) }
+
+    fun ocr(done: (List<Pair<String, Rect>>) -> Unit) = capture { frame, bitmap ->
+        if (bitmap == null || frame == null || Build.VERSION.SDK_INT < 30)
+            return@capture done(emptyList())
+        val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        reader.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener { answer ->
+            val lines =
+                if (answer.isSuccessful && frame == captureFrame())
+                    answer.result.textBlocks.flatMap { block ->
+                        block.lines.mapNotNull { line ->
+                            val box = line.boundingBox ?: return@mapNotNull null
+                            frame.map(box, bitmap.width, bitmap.height)?.let { line.text to it }
+                        }
+                    }
+                else emptyList()
+            bitmap.recycle()
+            reader.close()
+            done(lines)
+        }
     }
 }
 

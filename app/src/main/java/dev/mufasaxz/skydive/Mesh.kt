@@ -5,18 +5,18 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.*
 import java.io.*
 import java.net.*
-import java.security.*
+import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.*
 import javax.net.ssl.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.json.JSONObject
 
 private const val SERVICE = "dev.mufasaxz.skydive.v1"
@@ -33,31 +33,12 @@ private fun token() = UUID.randomUUID().toString()
 
 // The QR carries a pinned public certificate and a short-lived, single-use invitation.
 // No client accepts an untrusted certificate, even on a private hotspot.
-private fun hostContext(): Pair<SSLContext, String> {
-    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    val alias = "skydive.local"
-    if (!store.containsAlias(alias)) {
-        val spec =
-            KeyGenParameterSpec.Builder(
-                    alias,
-                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
-                )
-                .setKeySize(256)
-                .setDigests(
-                    KeyProperties.DIGEST_SHA256,
-                    KeyProperties.DIGEST_SHA384,
-                    KeyProperties.DIGEST_SHA512,
-                )
-                .build()
-        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-            initialize(spec)
-            generateKeyPair()
-        }
-    }
-    val km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-    km.init(store, null)
-    val tls = SSLContext.getInstance("TLS").apply { init(km.keyManagers, null, null) }
-    return tls to encoded(store.getCertificate(alias).encoded)
+internal fun hostContext(): Pair<SSLContext, String> {
+    // Scope both the TLS identity and the QR pin to this invitation. Android's
+    // TLS provider cannot use the digest-restricted key from older builds.
+    val credential = HeldCertificate.Builder().ecdsa256().commonName("Freefall").build()
+    val keys = HandshakeCertificates.Builder().heldCertificate(credential).build()
+    return keys.sslContext() to encoded(credential.certificate.encoded)
 }
 
 internal fun clientContext(cert: String): SSLContext {
@@ -85,15 +66,47 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private val scope = session.scope
     private var server: SSLServerSocket? = null
     private var nonce = ""
-    private var certificate = ""
-    private var addresses = listOf<String>()
     private var hosting = false
     private var nearbyClient: ConnectionsClient? = null
     private val pending = mutableMapOf<String, String>()
     private val partial = mutableMapOf<String, Pair<String, ByteArrayOutputStream>>()
-    private var attempt = 0
+    @Volatile private var attempt = 0
+    private var connectingSocket: SSLSocket? = null
+    private var requested: String? = null
+    private var timer: Job? = null
+    private var lifecycle: ConnectionLifecycleCallback? = null
+    private val endpoints = linkedMapOf<String, String>()
+    val found: Map<String, String>
+        get() = endpoints.toMap()
+
+    enum class Mode {
+        IDLE,
+        WIFI_HOST,
+        WIFI_JOIN,
+        ADVERTISING,
+        DISCOVERING,
+    }
+
+    var mode = Mode.IDLE
+        private set
+
+    var pairingStatus = ""
+        private set
+
     var invite: String? = null
         private set
+
+    var nickname: String? = null
+        private set
+
+    val canJoin
+        get() = peers.isEmpty()
+
+    val canHost
+        get() = peers.isEmpty() || hosting && peers.size < 2
+
+    val connecting
+        get() = requested != null || pending.isNotEmpty()
 
     private fun refresh() {
         if (sky.session === session) {
@@ -102,125 +115,201 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
     }
 
-    private fun rotate() {
-        nonce = token()
-        invite =
-            if (hosting && peers.size < 2 && server != null)
-                JSONObject()
-                    .apply {
-                        put("sky", 1)
-                        put("ip", addresses.joinToString(","))
-                        put("port", server!!.localPort)
-                        put("cert", certificate)
-                        put("key", nonce)
-                    }
-                    .toString()
-            else null
-        val current = nonce
-        if (invite != null)
-            scope.launch {
-                delay(120000)
-                if (nonce == current) {
-                    nonce = ""
-                    invite = null
-                    refresh()
-                }
-            }
+    private fun update(message: String) {
+        pairingStatus = message
         refresh()
     }
 
-    fun host(nearby: Boolean) {
-        if (server != null) {
-            rotate()
-            if (nearby) advertise()
-            return
+    private fun current(version: Int) =
+        version == attempt && scope.isActive && sky.session === session
+
+    /** Tear down invitations and incomplete handshakes. Existing links have their own lifetime. */
+    fun cancelPairing(message: String = "", notify: Boolean = true) {
+        attempt++
+        timer?.cancel()
+        timer = null
+        nonce = ""
+        invite = null
+        val oldServer = server
+        server = null
+        val socket = connectingSocket
+        connectingSocket = null
+        runCatching { oldServer?.close() }
+        runCatching { socket?.close() }
+        val api = nearbyClient
+        if (api != null) {
+            if (mode == Mode.DISCOVERING) runCatching { api.stopDiscovery() }
+            if (mode == Mode.ADVERTISING) runCatching { api.stopAdvertising() }
+            pending.keys.toList().forEach { id -> runCatching { api.rejectConnection(id) } }
+            requested?.let { id ->
+                if (peers.values.none { it.id == id })
+                    runCatching { api.disconnectFromEndpoint(id) }
+            }
         }
-        hosting = true
-        if (nearby) advertise()
-        scope.launch {
-            runCatching {
-                    val (ssl, cert) = withContext(Dispatchers.IO) { hostContext() }
-                    certificate = cert
-                    addresses =
-                        NetworkInterface.getNetworkInterfaces()
-                            .toList()
-                            .filter {
-                                it.isUp &&
-                                    !it.isLoopback &&
-                                    !it.name.startsWith("rmnet") &&
-                                    !it.name.startsWith("tun")
-                            }
-                            .flatMap { it.inetAddresses.toList() }
-                            .mapNotNull { it.hostAddress }
-                            .filter(Commands::validInviteHost)
-                            .distinct()
-                            .take(5)
-                    if (addresses.isEmpty()) {
-                        sky.show("No local Wi-Fi address. Use Nearby or start a hotspot.")
-                        return@launch
-                    }
-                    val listener =
-                        withContext(Dispatchers.IO) {
-                            ssl.serverSocketFactory.createServerSocket(0, 3) as SSLServerSocket
-                        }
-                    server = listener
-                    rotate()
-                    sky.show("Scan the code from another phone. It expires in two minutes.")
-                    withContext(Dispatchers.IO) {
-                        while (isActive && !listener.isClosed) {
-                            val socket = listener.accept() as SSLSocket
-                            if (!Commands.validInviteHost(socket.inetAddress.hostAddress.orEmpty()))
-                                socket.close()
-                            else
-                                scope.launch(Dispatchers.IO) {
-                                    runCatching { connect(socket, null) }
-                                }
-                        }
-                    }
-                }
-                .onFailure { if (isActive) sky.show("Wi-Fi host unavailable. Try Nearby.") }
+        requested = null
+        pending.clear()
+        endpoints.clear()
+        lifecycle = null
+        if (peers.isEmpty()) {
+            hosting = false
+            nickname = null
+        }
+        mode = Mode.IDLE
+        pairingStatus = message
+        if (notify) refresh()
+    }
+
+    private fun start(next: Mode, message: String): Int {
+        cancelPairing(notify = false)
+        hosting = next == Mode.WIFI_HOST || next == Mode.ADVERTISING
+        mode = next
+        update(message)
+        return attempt
+    }
+
+    private fun timeout(version: Int, millis: Long, message: String) {
+        timer?.cancel()
+        timer =
+            scope.launch {
+                delay(millis)
+                if (current(version)) cancelPairing(message)
+            }
+    }
+
+    private fun localNetworks(): List<android.net.Network> {
+        val cm = sky.getSystemService(android.net.ConnectivityManager::class.java)
+        return cm.allNetworks.filter { network ->
+            cm.getNetworkCapabilities(network)?.let {
+                it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                    it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            } == true
         }
     }
 
-    fun join(raw: String, nearby: Boolean) {
-        if (hosting || peers.isNotEmpty())
-            return sky.show("End this session before joining another host.")
-        val data =
-            runCatching {
-                    require(raw.length < 4096)
-                    JSONObject(raw).also {
-                        require(it.getInt("sky") == 1 && it.getInt("port") in 1024..65535)
-                        val hosts = it.getString("ip").split(",")
-                        require(hosts.size <= 5 && hosts.all(Commands::validInviteHost))
-                        require(it.getString("key").length == 36)
+    private fun localAddresses(): List<String> {
+        val cm = sky.getSystemService(android.net.ConnectivityManager::class.java)
+        val wifi =
+            localNetworks()
+                .flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty() }
+                .map { it.address }
+        // Hotspot interfaces need not appear in ConnectivityManager's list of default networks.
+        val interfaces =
+            NetworkInterface.getNetworkInterfaces()
+                .toList()
+                .filter {
+                    it.isUp &&
+                        !it.isLoopback &&
+                        !it.name.startsWith("rmnet") &&
+                        !it.name.startsWith("tun")
+                }
+                .flatMap { it.inetAddresses.toList() }
+        return (wifi + interfaces)
+            .mapNotNull { it.hostAddress }
+            .filter(Commands::validInviteHost)
+            .distinct()
+            .take(5)
+    }
+
+    fun host() {
+        if (!canHost) return update("Disconnect a phone before adding another.")
+        val version = start(Mode.WIFI_HOST, "Creating a private pairing code…")
+        scope.launch {
+            try {
+                val (ssl, cert, ips) =
+                    withContext(Dispatchers.IO) {
+                        val keys = hostContext()
+                        Triple(keys.first, keys.second, localAddresses())
+                    }
+                if (!current(version)) return@launch
+                if (ips.isEmpty())
+                    return@launch cancelPairing(
+                        "Connect to Wi-Fi or turn on a hotspot and try again."
+                    )
+                val listener =
+                    withContext(Dispatchers.IO) {
+                        ssl.serverSocketFactory.createServerSocket(0, 3) as SSLServerSocket
+                    }
+                if (!current(version) || !sky.unlocked) {
+                    listener.close()
+                    return@launch
+                }
+                server = listener
+                nonce = token()
+                invite =
+                    PairCode(ips, listener.localPort, cert, nonce, listOf(sky.name) + peers.keys)
+                        .encode()
+                update("Use the other phone to scan this code within two minutes.")
+                timeout(version, 120000, "Code expired. Show a new code to try again.")
+                withContext(Dispatchers.IO) {
+                    while (isActive && version == attempt && !listener.isClosed) {
+                        val socket = listener.accept() as SSLSocket
+                        if (!Commands.validInviteHost(socket.inetAddress.hostAddress.orEmpty()))
+                            socket.close()
+                        else
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { connect(socket, null, version, sky.name) }
+                            }
                     }
                 }
-                .getOrNull() ?: return sky.show("Scan a valid Freefall code.")
-        val generation = ++attempt
-        sky.show("Connecting over local Wi-Fi…")
+            } catch (e: Exception) {
+                if (current(version))
+                    cancelPairing("Couldn’t host on this network. Try a hotspot or Nearby.")
+            }
+        }
+    }
+
+    fun join(raw: String) {
+        if (!canJoin) return update("Disconnect before joining another phone.")
+        val data =
+            PairCode.parse(raw)
+                ?: return cancelPairing("This isn’t a Freefall pairing code. Scan a new code.")
+        val version = start(Mode.WIFI_JOIN, "Connecting over local Wi-Fi…")
+        val chosen = pairName(sky.name, data.used)
         scope.launch(Dispatchers.IO) {
-            for (ip in data.getString("ip").split(",")) {
-                if (!isActive || generation != attempt) return@launch
+            val ssl = runCatching { clientContext(data.certificate) }.getOrNull()
+            if (ssl == null) {
+                withContext(Dispatchers.Main) {
+                    if (current(version)) cancelPairing("Invalid pairing code. Show a new one.")
+                }
+                return@launch
+            }
+            var reached = false
+            val wifi = runCatching { localNetworks().firstOrNull() }.getOrNull()
+            // A phone may prefer mobile data on a Wi-Fi network without internet.
+            val networks = listOf(wifi, null).distinct()
+            for (network in networks) for (ip in data.addresses) {
+                if (!isActive || version != attempt) return@launch
                 val connected = runCatching {
-                    val ssl = clientContext(data.getString("cert"))
-                    val socket = ssl.socketFactory.createSocket() as SSLSocket
-                    socket.use {
-                        it.connect(InetSocketAddress(ip, data.getInt("port")), 2300)
-                        connect(it, data.getString("key"))
+                    (ssl.socketFactory.createSocket() as SSLSocket).use { socket ->
+                        withContext(Dispatchers.Main) {
+                            check(current(version) && sky.unlocked)
+                            connectingSocket = socket
+                        }
+                        network?.bindSocket(socket)
+                        socket.connect(InetSocketAddress(ip, data.port), 2400)
+                        reached = true
+                        connect(socket, data.key, version, chosen)
                     }
                 }
                 if (connected.isSuccess) return@launch
             }
             withContext(Dispatchers.Main) {
-                if (generation == attempt && peers.isEmpty()) {
-                    if (nearby) discover()
-                    else sky.show("Couldn’t connect. Check Wi-Fi or enable Nearby.")
-                }
+                if (current(version) && peers.isEmpty())
+                    cancelPairing(
+                        if (reached) "The code may have expired. Show a new code and scan again."
+                        else
+                            "Can’t reach the other phone. Join the same Wi-Fi or hotspot. Guest Wi-Fi may block pairing."
+                    )
             }
         }
+        timeout(
+            version,
+            18000,
+            "Connection timed out. Check both phones are on the same Wi-Fi or hotspot.",
+        )
     }
 
-    private suspend fun connect(client: SSLSocket, key: String?) =
+    private suspend fun connect(client: SSLSocket, key: String?, version: Int, localName: String) =
         client.use { socket ->
             socket.soTimeout = 8000
             socket.startHandshake()
@@ -228,7 +317,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
             val output = DataOutputStream(socket.getOutputStream().buffered())
             if (key != null) {
                 output.writeUTF(key)
-                output.writeUTF(sky.name)
+                output.writeUTF(localName)
                 output.flush()
             }
             val challenge = if (key == null) input.readUTF() else null
@@ -246,14 +335,17 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     },
                 )
             withContext(Dispatchers.Main) {
-                require(sky.unlocked && sky.session === session)
+                require(sky.unlocked && current(version))
                 if (challenge != null) require(nonce.isNotBlank() && nonce == challenge)
-                require(add(peer, link))
-                if (challenge != null) rotate()
+                else {
+                    require(connectingSocket === socket)
+                    connectingSocket = null
+                }
+                require(add(peer, link, localName))
             }
             try {
                 if (key == null) {
-                    output.writeUTF(sky.name)
+                    output.writeUTF(localName)
                     output.flush()
                 }
                 socket.soTimeout = 16000
@@ -279,7 +371,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     while (scope.isActive) {
                         val text = input.readUTF()
                         withContext(Dispatchers.Main) {
-                            if (peers[peer] === link) receive(peer, text)
+                            peers.entries
+                                .firstOrNull { it.value === link }
+                                ?.let { receive(it.key, text) }
                         }
                     }
                 } finally {
@@ -293,20 +387,14 @@ class Mesh(private val session: Session, private val sky: Sky) {
             }
         }
 
-    private fun add(name: String, link: Link): Boolean {
-        if (
-            name.isBlank() ||
-                (peers.keys + sky.name).any { it.equals(name, true) } ||
-                peers.size >= if (hosting) 2 else 1
-        ) {
-            sky.show("Choose distinct names and connect at most three phones.")
-            return false
-        }
-        if (!sky.unlocked) return false
+    private fun add(remote: String, link: Link, localName: String): Boolean {
+        if (remote.isBlank() || !sky.unlocked || peers.size >= (if (hosting) 2 else 1)) return false
+        if (!hosting) nickname = pairName(localName, listOf(remote))
+        val name = pairName(remote, listOf(sky.name) + peers.keys)
         peers[name] = link
         val history = sky.prefs.getStringSet("known", emptySet()).orEmpty()
         sky.prefs.edit().putStringSet("known", (peers.keys + history).take(2).toSet()).apply()
-        if (!hosting) nearbyClient?.stopDiscovery()
+        cancelPairing("Connected to $name", notify = false)
         sky.show("Connected to $name")
         refresh()
         return true
@@ -316,8 +404,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val name = peers.entries.firstOrNull { it.value.id == id }?.key ?: return
         partial.remove(name)
         peers.remove(name)?.let { runCatching { it.stop() } }
+        if (peers.isEmpty() && mode == Mode.IDLE) {
+            nickname = null
+            hosting = false
+        }
         sky.show("$name disconnected")
-        refresh()
+        update("$name disconnected")
     }
 
     fun disconnect(name: String) {
@@ -327,109 +419,171 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun nearby() =
         nearbyClient ?: Nearby.getConnectionsClient(sky).also { nearbyClient = it }
 
-    private fun advertise() {
+    private fun failNearby(version: Int) {
+        if (current(version))
+            cancelPairing(
+                "Nearby couldn’t start. Check Bluetooth, Wi-Fi, Nearby permissions and Google Play services."
+            )
+    }
+
+    fun advertise() {
+        if (!canHost) return update("Disconnect before adding another phone.")
+        val version = start(Mode.ADVERTISING, "Making this phone visible…")
+        val listener = connections(version, sky.name)
+        lifecycle = listener
         runCatching {
-            nearby().stopAdvertising()
-            nearby()
-                .startAdvertising(
-                    sky.name,
-                    SERVICE,
-                    lifecycle,
-                    AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
-                )
-                .addOnFailureListener {
-                    sky.show("Nearby unavailable. You can still pair on Wi-Fi.")
-                }
-        }
+                nearby()
+                    .startAdvertising(
+                        sky.name,
+                        SERVICE,
+                        listener,
+                        AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
+                    )
+                    .addOnSuccessListener {
+                        if (current(version))
+                            update(
+                                "On the other phone, tap Scan for phones and choose ${sky.name}."
+                            )
+                    }
+                    .addOnFailureListener { failNearby(version) }
+                timeout(version, 120000, "Visibility ended. Make this phone visible again to pair.")
+            }
+            .onFailure { failNearby(version) }
     }
 
     fun discover() {
-        if (hosting || peers.isNotEmpty())
-            return sky.show("End the current session before joining.")
-        sky.show("Looking nearby… Keep both phones unlocked.")
+        if (!canJoin) return update("Disconnect before joining another phone.")
+        val version = start(Mode.DISCOVERING, "Scanning for nearby phones…")
         runCatching {
-                nearby().stopDiscovery()
                 nearby()
                     .startDiscovery(
                         SERVICE,
                         object : EndpointDiscoveryCallback() {
                             override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-                                if (pending.isEmpty() && scope.isActive && peers.isEmpty())
-                                    nearby().requestConnection(sky.name, id, lifecycle)
+                                if (
+                                    !current(version) ||
+                                        info.serviceId != SERVICE ||
+                                        endpoints.size >= 12
+                                )
+                                    return
+                                val name = Commands.device(info.endpointName)
+                                if (name.isBlank()) return
+                                endpoints[id] = name
+                                if (!connecting) update("Choose the phone you want to connect to.")
                             }
 
                             override fun onEndpointLost(id: String) {
-                                pending.remove(id)
+                                // Disappearing from the scan list is expected during a connection.
+                                if (!current(version)) return
+                                if (endpoints.remove(id) != null && !connecting)
+                                    update(
+                                        if (endpoints.isEmpty()) "Scanning for nearby phones…"
+                                        else "Choose a phone."
+                                    )
                             }
                         },
                         DiscoveryOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
                     )
-                    .addOnFailureListener {
-                        sky.show("Enable Bluetooth, Wi-Fi and Nearby permissions on both phones.")
-                    }
+                    .addOnFailureListener { failNearby(version) }
+                timeout(
+                    version,
+                    60000,
+                    "Scan finished. Make the other phone visible, then scan again.",
+                )
             }
-            .onFailure { sky.show("Nearby needs Google Play services.") }
+            .onFailure { failNearby(version) }
     }
 
-    private val lifecycle =
+    fun choose(id: String) {
+        val name = endpoints[id] ?: return
+        if (mode != Mode.DISCOVERING || connecting || !sky.unlocked) return
+        val version = attempt
+        requested = id
+        update("Connecting to $name…")
+        val chosen = pairName(sky.name, listOf(name))
+        val listener = connections(version, chosen)
+        lifecycle = listener
+        timeout(version, 35000, "No response. Make both phones visible and try again.")
+        runCatching {
+                nearby().requestConnection(chosen, id, listener).addOnFailureListener {
+                    if (current(version))
+                        cancelPairing("Couldn’t reach $name. Move closer and scan again.")
+                }
+            }
+            .onFailure { failNearby(version) }
+    }
+
+    private fun connections(version: Int, localName: String) =
         object : ConnectionLifecycleCallback() {
             override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
                 val ui = sky.ui
                 val name = Commands.device(info.endpointName)
                 val digits = info.authenticationDigits
                 if (
-                    !scope.isActive ||
+                    !current(version) ||
                         !sky.unlocked ||
                         ui == null ||
                         digits.isNullOrBlank() ||
+                        name.isBlank() ||
                         pending.isNotEmpty() ||
-                        info.isIncomingConnection != hosting
+                        info.isIncomingConnection != hosting ||
+                        (!hosting && (requested != id || endpoints[id]?.let { it != name } == true))
                 ) {
-                    nearby().rejectConnection(id)
+                    runCatching { nearby().rejectConnection(id) }
                     return
                 }
                 pending[id] = name
+                timeout(version, 45000, "Pairing timed out. Try again with both phones unlocked.")
                 ui.confirm(
                     "Pair with $name?",
-                    "Only accept if both screens show $digits.",
+                    "Check that both phones show $digits.",
                     reject = {
-                        pending.remove(id)
-                        nearby().rejectConnection(id)
+                        if (current(version) && pending.containsKey(id))
+                            cancelPairing("Pairing cancelled.")
                     },
                 ) {
-                    if (scope.isActive && pending.containsKey(id))
-                        nearby().acceptConnection(id, payload)
+                    if (current(version) && pending[id] == name && sky.unlocked) {
+                        update("Waiting for $name to confirm…")
+                        runCatching {
+                                nearby().acceptConnection(id, payload).addOnFailureListener {
+                                    if (current(version))
+                                        cancelPairing("Pairing failed. Scan again.")
+                                }
+                            }
+                            .onFailure { failNearby(version) }
+                    }
                 }
             }
 
             override fun onConnectionResult(id: String, result: ConnectionResolution) {
+                if (!current(version)) return
                 val name = pending.remove(id) ?: return
-                if (!result.status.isSuccess || !scope.isActive) {
-                    sky.show("Nearby pairing ended.")
-                    return
-                }
-                if (
-                    !add(
-                        name,
-                        Link(
-                            id,
-                            "Nearby",
-                            { msg ->
-                                nearby()
-                                    .sendPayload(id, Payload.fromBytes(msg.toByteArray()))
-                                    .addOnFailureListener { sky.show("Transfer interrupted") }
-                            },
-                            { nearby().disconnectFromEndpoint(id) },
-                        ),
+                if (!result.status.isSuccess || !sky.unlocked)
+                    return cancelPairing("Pairing ended. Keep both phones unlocked and try again.")
+                val link =
+                    Link(
+                        id,
+                        "Nearby",
+                        { msg ->
+                            nearby()
+                                .sendPayload(id, Payload.fromBytes(msg.toByteArray()))
+                                .addOnFailureListener { sky.show("Transfer interrupted") }
+                        },
+                        { nearby().disconnectFromEndpoint(id) },
                     )
-                )
-                    nearby().disconnectFromEndpoint(id)
+                if (!add(name, link, localName)) {
+                    link.stop()
+                    cancelPairing("Couldn’t add this phone. Disconnect and retry.")
+                }
             }
 
             override fun onDisconnected(id: String) {
-                remove(id)
+                if (current(version) && (id == requested || pending.containsKey(id)))
+                    cancelPairing("The other phone disconnected.")
+                else if (scope.isActive) remove(id)
             }
         }
+
     private val payload =
         object : PayloadCallback() {
             override fun onPayloadTransferUpdate(id: String, update: PayloadTransferUpdate) {}
@@ -644,10 +798,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
     }
 
     fun close() {
-        nonce = ""
-        invite = null
-        attempt++
-        runCatching { server?.close() }
+        cancelPairing(notify = false)
         peers.values.toList().forEach { runCatching { it.stop() } }
         peers.clear()
         partial.clear()

@@ -1,7 +1,7 @@
 package dev.mufasaxz.skydive
 
 /** An explicit follow-up is required before navigating away from Google results. */
-internal data class GoogleRoute(val query: String, val title: String?) {
+internal data class GoogleRoute(val query: String, val title: String?, val position: Int = 1) {
     companion object {
         fun parse(raw: String): GoogleRoute? {
             val m =
@@ -17,11 +17,13 @@ internal data class GoogleRoute(val query: String, val title: String?) {
                         .containsMatchIn(name)
             )
                 return null
-            val first =
-                Regex("""(?i)(?:first|1st|top)(?: search)? (?:result|link|website|page)""")
-                    .matches(name)
-            if (!first && !raw.contains("google", true)) return null
-            return GoogleRoute(query, if (first) null else name.removeSuffix(" result"))
+            val rank = RowRequest.parse("open $name")?.position
+            if (rank == null && !raw.contains("google", true)) return null
+            return GoogleRoute(
+                query,
+                if (rank == null) name.removeSuffix(" result") else null,
+                rank ?: 1,
+            )
         }
     }
 
@@ -50,7 +52,7 @@ internal data class GoogleRoute(val query: String, val title: String?) {
                         (title == null || c.name.substringBefore('\n') == Commands.clean(title))
                 }
                 .distinctBy { page.controls[it].row ?: it }
-        return if (title == null) links.firstOrNull() else links.singleOrNull()
+        return if (title == null) links.getOrNull(position - 1) else links.singleOrNull()
     }
 }
 

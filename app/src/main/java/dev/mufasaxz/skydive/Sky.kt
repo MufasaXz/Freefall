@@ -21,10 +21,26 @@ class Sky : Application() {
         registerReceiver(
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action == Intent.ACTION_SCREEN_OFF) engine.forgetOnLock()
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                        ui?.endSpeech()
+                        engine.forgetOnLock()
+                    }
                 }
             },
             IntentFilter(Intent.ACTION_SCREEN_OFF),
+        )
+        registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    engine.refreshApps()
+                }
+            },
+            IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addDataScheme("package")
+            },
         )
         val theme = if (prefs.getString("theme", null) in setOf("Light", "Day")) "Day" else "Night"
         prefs
@@ -48,6 +64,9 @@ class Sky : Application() {
                 val workflow =
                     (screen != null || ui != null) &&
                         (Commands.fileRequest(text) != null ||
+                            Shopping.parse(text) != null ||
+                            RowRequest.parse(text) != null ||
+                            Shopping.rupeeChoice(text) != null ||
                             GoogleRoute.parse(text) != null ||
                             AppSequence.parse(text) != null ||
                             Capture.parse(text) != null ||
@@ -61,6 +80,11 @@ class Sky : Application() {
                     true
                 } else false
             }
+            dev.freedive.BluControl.startTap = { listener ->
+                val tap = VoiceTap(this, listener, listener::finish)
+                tap.start()
+                tap::stop
+            }
             dev.freedive.BluControl.microphoneChanged = { session?.bluMicrophone(it) }
         }
     }
@@ -69,7 +93,7 @@ class Sky : Application() {
         get() = prefs.getBoolean("guide", false)
 
     val reviews
-        get() = prefs.getBoolean("review", true)
+        get() = prefs.getBoolean("review", false)
 
     val indianEnglish
         get() =
@@ -79,8 +103,11 @@ class Sky : Application() {
                     java.util.TimeZone.getDefault().id in setOf("Asia/Kolkata", "Asia/Calcutta"),
             )
 
-    val name
+    val savedName
         get() = prefs.getString("name", "Main Phone")!!
+
+    val name
+        get() = session?.mesh?.nickname ?: savedName
 
     val wake
         get() = prefs.getString("wake", "Freefall")!!
@@ -137,7 +164,7 @@ class Sky : Application() {
 
     fun speak(text: String) {
         show(text)
-        session?.talk(text)
+        if (session?.listening == true) session?.talk(text) else ui?.answerVoice(text)
         if (ui == null && unlocked) screen?.feedback(text)
     }
 
@@ -207,6 +234,7 @@ class Session : Service() {
             override fun onReceive(c: Context, i: Intent) {
                 if (i.action == Intent.ACTION_SCREEN_OFF || !sky.unlocked) {
                     locked = true
+                    mesh.cancelPairing()
                     pause()
                     sky.picker = null
                     ready = false
@@ -314,7 +342,7 @@ class Session : Service() {
     }
 
     private fun startVoice() {
-        sky.show("Preparing offline voice…")
+        sky.show("Preparing setup…")
         captureName.value = if (locked || bluListening) null else sky.wake
         val indian = sky.indianEnglish
         val previous = voiceJob
@@ -326,7 +354,7 @@ class Session : Service() {
                     val packs = VoicePacks(filesDir)
                     val dir = packs.wakeDirectory(indian)
                     try {
-                        packs.ensure(indian) { label ->
+                        packs.ensure(indian, speaker = !replies.hasSystemVoice()) { label ->
                             withContext(Dispatchers.Main) { sky.show(label) }
                         }
                     } catch (e: Exception) {
@@ -344,10 +372,7 @@ class Session : Service() {
                         }
                         return@launch
                     }
-                    withContext(Dispatchers.Main) {
-                        replies.warmUp()
-                        sky.show("Starting offline voice…")
-                    }
+                    withContext(Dispatchers.Main) { sky.show("Finishing setup…") }
                     Model(dir.absolutePath).use { model ->
                         captureName.collectLatest { name ->
                             if (name == null) return@collectLatest
@@ -568,6 +593,19 @@ class Session : Service() {
             return
         }
         val named = !recover && (verify || Commands.heard(phrase, sky.wake, false, key) != null)
+        val exactWake =
+            !recover &&
+                ((Commands.acceptsBlu(sky.wake) &&
+                    phrase.startsWith("hey blue ") &&
+                    key.startsWith("hey blue ")) ||
+                    (Commands.isDefaultWake(sky.wake) &&
+                        phrase.startsWith("hey free fall ") &&
+                        key.startsWith("hey free fall ")))
+        if ((!uncertain || exactWake) && Commands.immediate(text)) {
+            sky.show(text)
+            sky.engine.run(text, voiceFirst = text)
+            return
+        }
         val clip = audio.copy()
         sky.show("Understanding…")
         decodeJob =

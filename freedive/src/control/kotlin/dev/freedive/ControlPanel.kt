@@ -138,6 +138,7 @@ internal class ControlPanel(
     private var writing = false
     private var active = false
     private var followUpWindow: SelectionSource? = null
+    private var cancelTap: (() -> Unit)? = null
     private var voiceGeneration = 0L
     private var editing = false
     private var closeOnBack: Any? = null
@@ -505,6 +506,8 @@ internal class ControlPanel(
 
     private fun cancelRecognizer() {
         voiceGeneration++
+        cancelTap?.invoke()
+        cancelTap = null
         voice.cancel()
     }
 
@@ -565,6 +568,26 @@ internal class ControlPanel(
             if (!active || generation != voiceGeneration || !voicePill.isShown) return
             if (followUp && followUpWindow?.let { model != null && service.canResumeVoice(model, it) } != true) {
                 service.showHandle()
+                return
+            }
+            // Only an explicit tap may use cloud audio. Automatic follow-ups stay local.
+            val tap = BluControl.startTap
+            if (tap != null && resumeAt == null && !followUp && useAgent.isChecked &&
+                model != null && model === ModelSession.current && CloudVoice.enabled && feed == null) {
+                cancelTap = tap(object : BluControl.TapListener {
+                    private fun current() = active && generation == voiceGeneration && voicePill.isShown
+                    override fun ready() { if (current()) voicePill.ready() }
+                    override fun level(strength: Float) { if (current()) voicePill.level(strength * 12f - 2f) }
+                    override fun processing() { if (current()) voicePill.processing() }
+                    override fun finish(text: String?, error: String) {
+                        if (!current()) return
+                        cancelTap = null
+                        if (text == null || ModelSession.current !== model || !service.promptUnlocked()) {
+                            voicePill.reset()
+                            done(error.ifBlank { service.getString(R.string.model_cancelled) }, false)
+                        } else run(false, text)
+                    }
+                })
                 return
             }
             voice.start(voicePill, { partial ->

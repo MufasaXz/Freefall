@@ -17,14 +17,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal enum class PipMood(val art: Int, val accent: Int) {
-    IDLE(R.drawable.pip_button_idle, 0xFF74DFFF.toInt()),
-    LISTENING(R.drawable.pip_idle, 0xFF4DDFFF.toInt()),
-    THINKING(R.drawable.pip_idle, 0xFFA287FF.toInt()),
-    WORKING(R.drawable.pip_idle, 0xFF4E96F9.toInt()),
-    PAUSED(R.drawable.pip_blink, 0xFFF6A722.toInt()),
-    ERROR(R.drawable.pip_idle, 0xFFE63B56.toInt()),
-    DONE(R.drawable.pip_blink, 0xFF18BE8A.toInt())
+internal enum class PipMood(val accent: Int) {
+    IDLE(0xFF74DFFF.toInt()),
+    LISTENING(0xFFD6BAFF.toInt()),
+    THINKING(0xFFA287FF.toInt()),
+    WORKING(0xFFAEA0FF.toInt()),
+    PAUSED(0xFFF6A722.toInt()),
+    ERROR(0xFFE63B56.toInt()),
+    DONE(0xFF18BE8A.toInt())
 }
 
 @SuppressLint("AppCompatCustomView")
@@ -41,7 +41,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
     private var sampled = 0L
     private var volume = 0f
     private val redraw = Runnable { invalidate() }
-    private var eyesClosed = false
+    private val blu = BluFigure(context)
 
     var move: (Int, Int) -> Unit = { _, _ -> }
     var stopping = false
@@ -54,7 +54,6 @@ internal class PipButton(context: Context) : ImageButton(context) {
             if (field == value) return
             field = value
             since = SystemClock.uptimeMillis()
-            setImageResource(value.art)
             invalidate()
         }
     var level = 0f
@@ -68,8 +67,6 @@ internal class PipButton(context: Context) : ImageButton(context) {
         filterTouchesWhenObscured = true
         background = null
         setPadding(0, 0, 0, 0)
-        setImageResource(mood.art)
-        scaleType = ScaleType.FIT_CENTER
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -94,23 +91,27 @@ internal class PipButton(context: Context) : ImageButton(context) {
         var rise = 0f
         var shake = 0f
         var frame = 0L
-        var blinking = false
+        val pose = blu.pose
+        pose.reset()
         brush.style = Paint.Style.STROKE
         brush.strokeWidth = density
         brush.color = mood.accent
         when (mood) {
             PipMood.IDLE -> {
-                val drift = elapsed % 6600L
-                if (drift < 1760L) {
-                    blinking = drift in 820L..960L
-                    rise = 0.5f * (1f - kotlin.math.cos(2 * PI * drift / 1760).toFloat())
+                val drift = elapsed % 8500L
+                if (drift < 2220L) {
+                    val moves = BluPose.Move.entries
+                    val move = moves[(elapsed / 8500L % moves.size).toInt()]
+                    pose.play(move, drift / 1000f, .87f)
+                    rise = 0.5f * (1f - kotlin.math.cos(2 * PI * drift / 2220).toFloat())
                     rotate = -2.8f * rise
-                    frame = 42L
-                } else frame = 6600L - drift
+                    frame = 32L
+                } else frame = 8500L - drift
             }
             PipMood.LISTENING -> {
                 val strength = level * (1f - (now - sampled) / 360f).coerceIn(0f, 1f)
                 volume += (strength - volume) * if (strength > volume) 0.48f else 0.22f
+                pose.listen(if (animate) volume else 0f, 1f)
                 scale *= 0.82f + 0.065f * volume
                 repeat(2) { i ->
                     val cycle = ((elapsed + i * 590L) % 1180L) / 1180f
@@ -125,6 +126,9 @@ internal class PipButton(context: Context) : ImageButton(context) {
                 val thinking = mood == PipMood.THINKING
                 val period = if (thinking) 2_600L else 1_360L
                 val cycle = (elapsed % period).toFloat() / period
+                pose.gazeX = 8f * sin(cycle * 2 * PI).toFloat()
+                pose.gazeY = if (thinking) -6f else 5f
+                if (thinking) pose.think(elapsed / 1000f, 1f)
                 val r = half * 0.93f
                 brush.strokeWidth = 1.7f * density
                 brush.alpha = 210
@@ -136,13 +140,18 @@ internal class PipButton(context: Context) : ImageButton(context) {
                 frame = 32L
             }
             PipMood.PAUSED -> {
+                pose.openLeft = 0f
+                pose.openRight = 0f
                 brush.alpha = 210
                 canvas.drawCircle(x, y, half * 0.93f, brush)
                 scale *= 0.9f
             }
             PipMood.ERROR, PipMood.DONE -> {
                 if (mood == PipMood.ERROR) shake = 2.5f * bounce * sin(moodTime * 6 * PI).toFloat()
-                else rise = 2.8f * bounce
+                else {
+                    rise = 2.8f * bounce
+                    pose.play(BluPose.Move.CHEER, moodTime * BluPose.Move.CHEER.seconds, .7f)
+                }
                 brush.alpha = (230 * (1f - moodTime)).roundToInt()
                 brush.strokeWidth = density * 1.6f
                 scale *= 0.92f + 0.08f * moodTime
@@ -154,6 +163,13 @@ internal class PipButton(context: Context) : ImageButton(context) {
             else 0.07f * sin(moodTime * 2 * PI).toFloat() * (1f - moodTime)
         if (moodTime < 1f) frame = 16L
         val saved = canvas.save()
+        if (mood == PipMood.IDLE && animate && elapsed < 475) {
+            val enter = elapsed / 475f
+            val settle = (1f-enter)*(1f-enter)
+            val grow = 1f - .65f*settle*kotlin.math.cos(enter*PI*2).toFloat()
+            canvas.translate(0f, half*.84f*settle)
+            canvas.scale(grow,grow,x,y)
+        }
         canvas.translate(shake * density, -rise * density)
         canvas.scale(scale, scale, x, y)
         canvas.scale(1f + squash, 1f - squash, x, height * 0.86f)
@@ -163,11 +179,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
         brush.shader = shade
         canvas.drawCircle(x, height * 0.54f, half * 1.02f, brush)
         brush.shader = null
-        if (blinking != eyesClosed) {
-            eyesClosed = blinking
-            setImageLevel(if (blinking) 1 else 0)
-        }
-        super.onDraw(canvas)
+        blu.draw(canvas, x, y, half * 1.75f)
         canvas.restoreToCount(saved)
         if (stopping) stopBadge(canvas)
         removeCallbacks(redraw)

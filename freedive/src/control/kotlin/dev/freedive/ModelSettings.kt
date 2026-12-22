@@ -59,6 +59,8 @@ internal class ModelSession(
     val rates: TokenRates?,
     private val transport: ModelTransport = ModelTransport()
 ) {
+    // Freefall Home explains automatic request routing on its Connect page.
+    @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
     @Volatile var access = ScreenAccess.GOAL
         set(value) {

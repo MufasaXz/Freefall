@@ -10,6 +10,7 @@ import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import dev.freedive.BluControl
+import dev.freedive.CloudVoice
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
@@ -65,6 +66,7 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        screen?.closePrices()
         pendingDrawing = null
         task?.phase = TaskState.Phase.STOPPED
         task = null
@@ -121,6 +123,7 @@ class Engine(private val sky: Sky) {
     fun run(input: String, source: String? = null, voiceFirst: String? = null) {
         val fromPeer = source != null
         if (!sky.unlocked || input.isBlank()) return
+        val prices = if (fromPeer) null else screen?.visiblePrices()
         cancel()
         val text = Commands.request(input.take(1500))
         val s = Commands.clean(text)
@@ -176,7 +179,7 @@ class Engine(private val sky: Sky) {
                 return status("Hi! What can I do for you?")
             if (s in setOf("what can you do", "what can i ask you", "what can i say"))
                 return status(
-                    "I can draw, open apps and help with your phones. Try “Draw a rainbow on my screen” or say “Help” for examples."
+                    "I can draw, open chats, compare prices and help with your phones. Try “Circle to search the shirt” or say “Help” for examples."
                 )
             if (
                 s in
@@ -199,6 +202,54 @@ class Engine(private val sky: Sky) {
                 if (visible == BluControl.floating)
                     status(if (visible) "Blu is floating." else "Blu is hidden.")
                 return
+            }
+            Shopping.rupeeChoice(text)?.let { amount ->
+                if (prices == null) return status("Compare prices before choosing an amount.")
+                val rank =
+                    prices.rupeePosition(amount)
+                        ?: return status(
+                            "I couldn’t match that amount to one item on the price card."
+                        )
+                return selectPrice(prices, rank, true)
+            }
+            RowRequest.parse(text)?.let { request ->
+                if (prices != null)
+                    return selectPrice(prices, request.position, false, request.highlight)
+                val pkg = root?.packageName?.toString()
+                if (pkg == null || pkg == sky.packageName)
+                    return status("Use Blu over the app with the results list.")
+                return navigate(pkg, "the list") { status(orderedResult(request)) }
+            }
+            Shopping.parse(text)?.let { shopping ->
+                if (!shopping.visual) {
+                    if (shopping.query.isEmpty() && shopping.cart && prices != null)
+                        return selectPrice(prices, 1, true)
+                    if (
+                        Commands.clean(shopping.query) in
+                            setOf(
+                                "this",
+                                "it",
+                                "this item",
+                                "this product",
+                                "that",
+                                "the same",
+                                "this one",
+                            )
+                    ) {
+                        if (prices == null || prices.query.isBlank())
+                            return status("Circle an item first or say its name.")
+                        return shop(shopping.copy(query = prices.query, compare = true))
+                    }
+                    if (
+                        shopping.query.isNotBlank() &&
+                            Dictation.requiresReview(shopping.query, sky.reviews, null)
+                    ) {
+                        return guard("Search ${shopping.shop.title}?", shopping.query) {
+                            shop(shopping)
+                        }
+                    }
+                }
+                return shop(shopping)
             }
             if (sky.ui?.sketchAction(s) == true) return
             DrawingRequest.parse(text)?.let {
@@ -685,6 +736,8 @@ class Engine(private val sky: Sky) {
                 }
             if (s.startsWith("search")) {
                 val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, value)
+                if (!fromPeer && !Dictation.requiresReview(value, sky.reviews, null))
+                    return launch(i)
                 return guard("Search the web?", value) { launch(i) }
             }
             return open(value)
@@ -775,10 +828,7 @@ class Engine(private val sky: Sky) {
                 return status("I need a recent verified draft in this conversation.")
             val chat = saved.chat.copy(send = true)
             return navigate(chat.pkg, saved.app) {
-                val review =
-                    Dictation.requiresReview(chat.body, sky.reviews, null) ||
-                        voiceFirst?.let { Commands.clean(it) != s } == true
-                status(finishMessage(chat, saved.window, review, saved.app))
+                status(finishMessage(chat, saved.window, saved.app))
             }
         }
         if (s in listOf("volume up", "volume down", "turn up the volume", "turn down the volume")) {
@@ -936,7 +986,36 @@ class Engine(private val sky: Sky) {
         )
     }
 
+    private var catalogue: List<Launcher>? = null
+    private var catalogueEpoch = 0L
+    private var catalogueJob: Job? = null
+
+    /** Resolve package labels off the main thread and re-read after an install or update. */
+    internal fun refreshApps() {
+        catalogue = null
+        catalogueJob?.cancel()
+        catalogueJob =
+            scope.launch {
+                val labels =
+                    withContext(Dispatchers.IO) { runCatching { readLaunchers() }.getOrNull() }
+                if (!labels.isNullOrEmpty()) {
+                    catalogue = labels
+                    catalogueEpoch = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+    }
+
     private fun launchers(): List<Launcher> {
+        val labels = catalogue
+        if (labels != null && android.os.SystemClock.elapsedRealtime() - catalogueEpoch < 60000)
+            return labels
+        return readLaunchers().also {
+            catalogue = it
+            catalogueEpoch = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun readLaunchers(): List<Launcher> {
         val pm = sky.packageManager
         return pm.queryIntentActivities(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
@@ -996,6 +1075,98 @@ class Engine(private val sky: Sky) {
                 } catch (e: Exception) {
                     ensureActive()
                     status("The app screen changed. I stopped.")
+                }
+            }
+    }
+
+    internal fun selectPrice(
+        list: PriceList,
+        position: Int,
+        cart: Boolean,
+        highlight: Boolean = false,
+    ) {
+        cancel()
+        if (!sky.unlocked || sky.guide) return
+        val current = root
+        if (list.pkg != current?.packageName?.toString() || list.window != current.windowId)
+            return status("The store changed. Compare prices again.")
+        if (cart && list.store == null) return status("Choose a store app to add an item.")
+        if (position !in 1..list.items.size) return status("That item isn’t on the price card.")
+        navigate(list.pkg, "the store") {
+            status(
+                prices(
+                    Shopping(list.query, list.store ?: Shop.GOOGLE, compare = true, cart = cart),
+                    list,
+                    position,
+                    highlight,
+                )
+            )
+        }
+    }
+
+    internal fun shop(request: Shopping) {
+        if (!sky.unlocked || sky.guide) return
+        if (request.visual) {
+            val service = screen
+            if (sky.ui != null || service == null) {
+                if (sky.ui != null) VisualSearch.open(sky, request, null)
+                else status("Enable Freefall screen assistance or choose a photo from Home.")
+                return
+            }
+            val step = generation
+            sky.show("Selecting the image…")
+            service.imageForSearch { bitmap ->
+                if (step != generation || !sky.unlocked) return@imageForSearch
+                if (bitmap == null) status("I can’t read this screen. Choose a photo from Home.")
+                else VisualSearch.open(sky, request, bitmap)
+            }
+            return
+        }
+        if (request.query.isBlank()) {
+            val pkg =
+                root?.packageName?.toString()
+                    ?: return status("Open the product in a store with screen assistance on.")
+            if (request.cart && Shop.entries.none { it.pkg == pkg })
+                return status("Open this product in Amazon India, Flipkart, Myntra or Meesho.")
+            return navigate(pkg, "the store") { status(prices(request)) }
+        }
+        val service = screen
+        val store = request.shop
+        val view = store.search(request.query)
+        if (store.pkg.isNotEmpty()) {
+            val installed = sky.packageManager.getLaunchIntentForPackage(store.pkg) != null
+            if (
+                installed &&
+                    Intent(view).setPackage(store.pkg).resolveActivity(sky.packageManager) != null
+            )
+                view.setPackage(store.pkg)
+            else if (installed && service != null)
+                return navigate(store.pkg, store.title) {
+                    search(request.query)
+                    if (request.compare || request.cart) status(prices(request))
+                    else status("Searched ${store.title} for ${request.query}.")
+                }
+        }
+        val pkg = view.resolveActivity(sky.packageManager)?.packageName
+        launch(view, "Searching ${store.title} for ${request.query}…")
+        if (
+            service == null ||
+                pkg == null ||
+                pkg == "android" ||
+                (!request.cart && !request.compare)
+        )
+            return
+        sequence =
+            scope.launch {
+                try {
+                    delay(720)
+                    status(Navigation(service, pkg).prices(request))
+                } catch (e: Exception) {
+                    ensureActive()
+                    status(
+                        (e as? Navigation.Changed)?.message
+                            ?: "Check the visible prices in the store."
+                    )
                 }
             }
     }
@@ -1166,9 +1337,7 @@ class Engine(private val sky: Sky) {
                     else status("The post changed.")
                 }
             } else if (request.send) {
-                val check =
-                    Dictation.requiresReview(request.body, sky.reviews, first, request.recipient)
-                status(finishMessage(request, window, check, app))
+                status(finishMessage(request, window, app))
             } else
                 status(
                     if (request.body.isEmpty()) "Opened ${request.recipient}."
@@ -1258,8 +1427,12 @@ class Engine(private val sky: Sky) {
             a.clear()
             a.ocr { lines ->
                 if (step == generation) {
-                    val found = lines.firstOrNull { it.first.contains(name, true) }
-                    if (found == null) status("I can’t see $name here.")
+                    val candidates = lines.filter { it.first.contains(name, true) }
+                    val matches =
+                        candidates.filter { it.first.equals(name, true) }.ifEmpty { candidates }
+                    val found = matches.singleOrNull()
+                    if (matches.size > 1) status("Several labels match. Say more of the name.")
+                    else if (found == null) status("I can’t see $name here.")
                     else {
                         a.glow(found.second, "Tap here", tool = tool)
                         status("Highlighted $name.")
@@ -1305,9 +1478,13 @@ class Engine(private val sky: Sky) {
         val note =
             if (access) "Screen access follows your sharing choices."
             else "Only this request will be shared."
-        guard("Ask $name?", "$question\n\nYour chosen model will receive this request. $note") {
-            if (name != BluControl.modelName || sketch == null && access != BluControl.connected)
-                return@guard status("Model or access changed. Try again.")
+        fun submit() {
+            if (
+                !sky.unlocked ||
+                    name != BluControl.modelName ||
+                    sketch == null && access != BluControl.connected
+            )
+                return status("Model or access changed. Try again.")
             sky.session?.pause()
             if (!access) {
                 sky.ui?.askModel(question, sketch) ?: status("Open Freefall to ask your model.")
@@ -1316,6 +1493,18 @@ class Engine(private val sky: Sky) {
                 sky.ui?.moveTaskToBack(true)
             } else status("Finish the current task, then try again.")
         }
+        if (
+            CloudVoice.connected &&
+                !sky.reviews &&
+                !Goal.blocked(question) &&
+                !Dictation.requiresReview(question, false, null)
+        )
+            return submit()
+        guard(
+            "Ask $name?",
+            "$question\n\nYour chosen model will receive this request. $note",
+            ::submit,
+        )
     }
 
     private fun unanswered(question: String, online: Boolean, allowModel: Boolean) {
@@ -1338,6 +1527,12 @@ class Engine(private val sky: Sky) {
 
     fun prepareModel(automatic: Boolean = false) {
         val now = android.os.SystemClock.elapsedRealtime()
+        if (
+            automatic &&
+                (catalogue == null || now - catalogueEpoch >= 60000) &&
+                catalogueJob?.isActive != true
+        )
+            refreshApps()
         if (nanoJob?.isActive == true || automatic && now < nextNanoCheck) return
         fun update(message: String, retryIn: Long = 60000L) {
             nanoState = message
@@ -1351,7 +1546,7 @@ class Engine(private val sky: Sky) {
                     try {
                         var state = ai.checkStatus()
                         if (state == FeatureStatus.DOWNLOADABLE) {
-                            update("Downloading from Google")
+                            update("Downloading dependencies…")
                             val result =
                                 ai.download().first {
                                     it is DownloadStatus.DownloadCompleted ||
@@ -1369,15 +1564,15 @@ class Engine(private val sky: Sky) {
                         while (
                             state == FeatureStatus.DOWNLOADING && sky.ui != null && checks++ < 30
                         ) {
-                            update("Downloading from Google", 5000)
+                            update("Downloading dependencies…", 5000)
                             delay(10000)
                             state = ai.checkStatus()
                         }
                         when (state) {
                             FeatureStatus.AVAILABLE -> update("Ready on device", 3600000)
-                            FeatureStatus.DOWNLOADING -> update("Downloading from Google", 5000)
+                            FeatureStatus.DOWNLOADING -> update("Downloading dependencies…", 5000)
                             FeatureStatus.DOWNLOADABLE ->
-                                update("Waiting for Google · tap to retry")
+                                update("Waiting for download · tap to retry")
                             else -> update("Not supported by Google on this phone", 300000)
                         }
                     } finally {
@@ -1469,6 +1664,8 @@ class Engine(private val sky: Sky) {
 
     private fun illustrate(request: DrawingRequest) {
         val idea = request.idea
+        if (android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected && sky.ui != null)
+            return offerModel("Draw $idea") { path -> displayDrawing(request, path) }
         sky.show("Drawing on this phone…")
         job =
             scope.launch {
@@ -1531,6 +1728,13 @@ class Engine(private val sky: Sky) {
         offlineFallback: Boolean = false,
         allowModel: Boolean = false,
     ) {
+        if (
+            allowModel &&
+                android.os.Build.VERSION.SDK_INT >= 31 &&
+                CloudVoice.connected &&
+                !Goal.blocked(question)
+        )
+            return offerModel(question)
         val context =
             items.map { it.label().take(120) }.filter { it.isNotEmpty() }.distinct().take(25)
         sky.show("Thinking on this phone…")

@@ -73,6 +73,7 @@ class DrawingTest {
         click("Continue")
         click("Continue")
         click("Continue without")
+        click("Finish setup")
         val editor = buttons().filterIsInstance<EditText>().single()
         editor.requestFocus()
         editor.setText("Draw a cat on my screen")

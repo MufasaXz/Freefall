@@ -7,16 +7,74 @@ object Commands {
         return (live + offline).joinToString("   /   ").ifEmpty { "No phones connected" }
     }
 
+    /** Remove a spoken greeting only at the start of an explicitly activated microphone. */
+    internal fun tapRequest(raw: String, wake: String): String {
+        val aliases =
+            when {
+                isDefaultWake(wake) -> "blu|blue|free ?fall"
+                acceptsBlu(wake) -> "blu|blue"
+                else -> Regex.escape(wake)
+            }
+        return raw.trim()
+            .replaceFirst(Regex("""(?i)^(?:hey|hi|okay|ok)[, ]+(?:$aliases)(?:[,.!? ]+|$)"""), "")
+    }
+
+    // Skip the expensive second recognizer only for exact, reversible first-pass commands.
+    private val quick =
+        Regex(
+            """(?:open (?:camera|photos|gallery|maps|files|clock|settings|telegram|whatsapp|whats app|you ?tube|gmail|calculator)|battery level|volume (?:up|down)|(?:go )?home|scroll (?:up|down)|draw (?:a )?(?:cat|dog|heart|whale|tree|rainbow|star|flower|smiley)(?: on (?:my |the )?(?:home )?screen)?)"""
+        )
+
+    internal fun immediate(heard: String) = quick.matches(clean(heard))
+
     fun request(raw: String): String {
         val source =
             raw.trim()
                 .trimEnd('!', '?', '.')
                 .replace(Regex("""(?i)^(?:zara |jara |please )+"""), "")
+        // Keep position requests intact before the broad "app name + kholo" rule.
+        if (RowRequest.parse(source) != null) return source
         // Whole-command patterns only. Never translate embedded dictation.
         if (
             !Regex("""(?i)\b(?:mat|nahi|nahin|nhi|no|not|don.t|cancel|stop|never)\b""")
                 .containsMatchIn(source)
         ) {
+            val hindiApp =
+                Regex(
+                        """(?i)^(कैमरा|टेलीग्राम|व्हाट्सएप|व्हाट्सऐप|यूट्यूब|गूगल|camera|telegram|whats ?app|youtube|google) (?:ऐप )?(?:खोलो|खोल दो|ओपन करो|खोलना)[।]?$"""
+                    )
+                    .matchEntire(source)
+            if (hindiApp != null) {
+                val name =
+                    when (val app = hindiApp.groupValues[1]) {
+                        "कैमरा" -> "camera"
+                        "टेलीग्राम" -> "Telegram"
+                        "व्हाट्सएप",
+                        "व्हाट्सऐप" -> "WhatsApp"
+                        "यूट्यूब" -> "YouTube"
+                        "गूगल" -> "Google"
+                        else -> app
+                    }
+                return "open $name"
+            }
+            val hindiDrawing =
+                Regex(
+                        """(?i)^((?:होम |home )?(?:स्क्रीन|screen)) (?:पर|पे) (?:एक )?(बिल्ली|दिल|तारा|फूल|पेड़|cat|heart|star|flower|tree) (?:बनाओ|बना दो|ड्रॉ करो)[।]?$"""
+                    )
+                    .matchEntire(source)
+            if (hindiDrawing != null) {
+                val subject =
+                    when (val item = hindiDrawing.groupValues[2]) {
+                        "बिल्ली" -> "cat"
+                        "दिल" -> "heart"
+                        "तारा" -> "star"
+                        "फूल" -> "flower"
+                        "पेड़" -> "tree"
+                        else -> item
+                    }
+                return "draw $subject on my " +
+                    if (hindiDrawing.groupValues[1].contains(" ")) "home screen" else "screen"
+            }
             val read =
                 Regex(
                         """(?i)^(telegram|tg|whats ?app) (?:pe|par|mein|me) (.{1,55}?) (?:kholo|open karo) aur (?:uska |uski )?(?:latest|last|aakhri) (?:post|message) (?:padho|padh do|sunao)$"""
@@ -44,9 +102,16 @@ object Commands {
                 return if (photo.groupValues[2].isBlank()) take
                 else "$take and send it to ${photo.groupValues[3]} on ${photo.groupValues[2]}"
             }
+            Regex(
+                    """(?i)^(?:open|kholo) (?:karo |kar do )?(telegram|tg|whats ?app|youtube|camera|gallery|photos|settings|gmail|maps) (?:karo|kar do|kijiye|karna)$"""
+                )
+                .matchEntire(source)
+                ?.let {
+                    return "open " + it.groupValues[1]
+                }
             val open =
                 Regex(
-                        """(?i)^([a-z0-9 ._-]{2,35}?) (?:app )?(?:khol(?:o|na| do| de)|open kar(?:o|na| do| de))$"""
+                        """(?i)^([a-z0-9 ._-]{2,35}?) (?:app )?(?:khol(?:o|na| do| de| dijiye|iye)|open (?:kar(?:o|na| do| de)|kijiye))$"""
                     )
                     .matchEntire(source)
             if (open != null && !Regex("""(?i) (?:pe|par|mein|me) """).containsMatchIn(source))
@@ -60,7 +125,7 @@ object Commands {
                 return "open ${group.groupValues[1]} then open ${group.groupValues[2]}"
             val draw =
                 Regex(
-                        """(?i)^((?:home )?screen) (?:pe|par) (?:ek )?([a-z ]{1,40}) (?:bana(?:o| do)|draw karo)$"""
+                        """(?i)^((?:home )?screen) (?:pe|par) (?:ek )?([a-z ]{1,40}) (?:bana(?:o| do| de)|draw kar(?:o| do))$"""
                     )
                     .matchEntire(source)
             if (draw != null) return "draw ${draw.groupValues[2]} on my ${draw.groupValues[1]}"
@@ -273,7 +338,12 @@ object Commands {
             }
         return when {
             isDefaultWake(name) && keyword.startsWith("hey free fall") ->
-                once?.replaceFirst(Regex("""(?i)^(?:a|they|day|yeah) (free ?fall)\b"""), "Hey $1")
+                once
+                    ?.replaceFirst(Regex("""(?i)^(?:a|they|day|yeah) (free ?fall)\b"""), "Hey $1")
+                    ?.replaceFirst(
+                        Regex("""(?i)^victoryfall(?=[, .]+(?:show|what|tell) )"""),
+                        "Hey Freefall",
+                    )
             acceptsBlu(name) && (keyword == "hey blue" || keyword.startsWith("hey blue ")) ->
                 once?.replaceFirst(Regex("""(?i)^a (blu|blue)\b"""), "Hey $1")
             isDefaultWake(name) &&
@@ -305,6 +375,8 @@ object Commands {
         if (
             acceptsBlu(name) &&
                 (words == "hey blew" ||
+                    Regex("""^hey bill (?:please )?(?:open|show|draw|search|find) .+""")
+                        .matches(words) ||
                     Regex(
                             """^(?:hey|a|they) (?:blu|blue|blew) (?:open|up|launch|take|click|draw|type|read|send|search|show|play|set|turn|find|what) .+"""
                         )

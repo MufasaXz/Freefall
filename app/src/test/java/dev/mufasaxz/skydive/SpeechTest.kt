@@ -5,6 +5,75 @@ import org.junit.Test
 
 class SpeechTest {
     @Test
+    fun greetingsIndianPhrasingAndQuickCommands() {
+        assertEquals("Open WhatsApp.", Commands.tapRequest("Hey Blue, Open WhatsApp.", "Freefall"))
+        assertEquals("Draw a cat", Commands.tapRequest("Hi, Nova! Draw a cat", "Nova"))
+        assertEquals(
+            "type Hey Blu, come here",
+            Commands.tapRequest("type Hey Blu, come here", "Freefall"),
+        )
+        assertEquals("open Telegram", Commands.request("टेलीग्राम खोलो।"))
+        assertEquals("draw heart on my screen", Commands.request("स्क्रीन पर एक दिल बना दो"))
+        assertEquals("open WhatsApp", Commands.request("WhatsApp open kijiye"))
+        assertEquals("open Telegram", Commands.request("Telegram khol dijiye"))
+        assertEquals("draw cat on my screen", Commands.request("screen pe cat draw kar do"))
+        assertEquals("कैमरा मत खोलो", Commands.request("कैमरा मत खोलो"))
+        for (s in
+            listOf(
+                "open camera",
+                "draw a cat on my screen",
+                "open whats app",
+                "scroll up",
+            )) assertTrue(s, Commands.immediate(s))
+        for (s in
+            listOf(
+                "don't open camera",
+                "open camera and click a pic",
+                "take a selfie",
+                "open Telegram and send hello",
+                "draw a cat then send it",
+                "open",
+            )) assertFalse(s, Commands.immediate(s))
+    }
+
+    @Test
+    fun speechBoundaryIgnoresNoiseAndPauses() {
+        for (base in listOf(8.0, 210.0)) {
+            val gate = SpeechBoundary()
+            repeat(10) { assertFalse(gate.end(base, 640)) }
+            repeat(18) { assertFalse(gate.end(base * 3 + 115, 640)) }
+            repeat(16) { assertFalse(gate.end(base, 640)) }
+            repeat(6) { assertFalse(gate.end(base * 3 + 120, 640)) }
+            repeat(21) { assertFalse(gate.end(base, 640)) }
+            assertTrue(gate.end(base, 640))
+            assertTrue(gate.speech)
+        }
+        for (base in listOf(0.0, 135.0, 800.0)) {
+            val noise = SpeechBoundary()
+            repeat(149) { assertFalse(noise.end(base, 640)) }
+            assertTrue(noise.end(base, 640))
+            assertFalse(noise.speech)
+        }
+    }
+
+    @Test
+    fun digitalSilenceBeforeFanNoiseAndQuietSpeech() {
+        val gate = SpeechBoundary()
+        repeat(6) { assertFalse(gate.end(0.0, 640)) }
+        repeat(15) { assertFalse(gate.end(220.0, 640)) }
+        assertFalse(gate.speech)
+        repeat(18) { assertFalse(gate.end(680.0, 640)) }
+        repeat(21) { assertFalse(gate.end(220.0, 640)) }
+        assertTrue(gate.end(220.0, 640))
+        val direct = SpeechBoundary()
+        repeat(7) { assertFalse(direct.end(0.0, 640)) }
+        repeat(10) { assertFalse(direct.end(140.0, 640)) }
+        repeat(21) { assertFalse(direct.end(0.0, 640)) }
+        assertTrue(direct.end(0.0, 640))
+        assertTrue(direct.speech)
+    }
+
+    @Test
     fun commonPhrasingAndAppNames() {
         for ((heard, command) in
             mapOf(

@@ -315,8 +315,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     class Changed(msg: String) : Exception(msg)
 
     private suspend fun waitFor(reason: String, find: (Page) -> Int): Pair<Page, Int> {
-        repeat(28) {
-            delay(260)
+        repeat(30) { attempt ->
+            delay(
+                when (attempt) {
+                    0 -> 85L
+                    1,
+                    2 -> 160L
+                    else -> 260L
+                }
+            )
             val page = snapshot() ?: return@repeat
             val i = find(page)
             if (i >= 0) return page to i
@@ -335,9 +342,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val task = sky.engine.task
         task?.phase = TaskState.Phase.ACT
         val node = nodes[index]
+        val before = node.rect()
         if (
-            screen.root()?.windowId != page.window ||
+            sky.screen !== screen ||
+                screen.root()?.windowId != page.window ||
+                before.isEmpty ||
                 !node.refresh() ||
+                node.rect() != before ||
                 !node.isVisibleToUser ||
                 !node.isEnabled ||
                 node.packageName?.toString() != pkg ||
@@ -416,6 +427,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (
             text == null &&
                 recover &&
+                !ok &&
                 !changed &&
                 !bounds.isEmpty &&
                 node.refresh() &&
@@ -645,7 +657,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $name…")
             val searchWindow = search(name, true)
-            delay(620)
+            sky.show("Checking the search results…")
             val (list, i) = findRow(name, searchWindow, false)
             delay(200)
             val fresh = snapshot() ?: throw Changed("Search closed.")
@@ -656,6 +668,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     fresh.controls[row].label != list.controls[i].label
             )
                 throw Changed("Search results changed. Choose the chat manually.")
+            sky.show("Opening the matching conversation…")
             act(fresh, row, recover = true)
         }
         if (pkg == Apps.INSTAGRAM && chat.body.isNotBlank() && snapshot()?.field(name) == null)
@@ -667,6 +680,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (chat.body.isNotBlank()) {
             if (page.controls[i].value.isNotEmpty())
                 throw Changed("There’s already a draft. I left it untouched.")
+            sky.show("Checking the draft…")
             act(page, i, chat.body)
             waitFor("I couldn’t verify the draft. Check the conversation.") { p ->
                 p.field(name)?.takeIf {
@@ -686,18 +700,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return Request.Chat(pkg, title, dictation.body, dictation.send)
     }
 
-    suspend fun finishMessage(
-        chat: Request.Chat,
-        window: Int,
-        confirm: Boolean,
-        app: String,
-    ): String {
-        if (confirm) {
-            waitFor("Check the current conversation and draft.") {
-                it.sendButton(chat, window) ?: -1
-            }
-            review("Send in $app to ${chat.recipient}?", chat.body)
-        }
+    suspend fun finishMessage(chat: Request.Chat, window: Int, app: String): String {
+        waitFor("Check the current conversation and draft.") { it.sendButton(chat, window) ?: -1 }
+        review("Send in $app to ${chat.recipient}?", chat.body)
         // The send button may appear a few frames after ACTION_SET_TEXT.
         val (p, i) =
             waitFor(
@@ -752,6 +757,209 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         waitFor("The app didn’t open in time.") {
             if (it.controls.any { c -> c.name.isNotBlank() }) 0 else -1
         }
+    }
+
+    /**
+     * Only use Android's declared collection rows. A header, grid or duplicate label is ambiguous.
+     */
+    private fun rowFor(page: Page, request: RowRequest): RowRequest.Row? {
+        val rows =
+            nodes.mapIndexedNotNull { index, node ->
+                val info = node.collectionItemInfo ?: return@mapIndexedNotNull null
+                if (
+                    info.columnIndex != 0 ||
+                        info.columnSpan != 1 ||
+                        info.rowSpan != 1 ||
+                        info.isHeading
+                )
+                    return null
+                val list = nodes.indexOf(node.parent)
+                if (list < 0 || nodes[list].collectionInfo?.columnCount != 1) return null
+                val control = page.controls[index]
+                if (
+                    !control.clickable ||
+                        control.checked != null ||
+                        control.editable ||
+                        control.row != index ||
+                        Goal.blocked(control.id.replace('_', ' '))
+                )
+                    return null
+                val caption =
+                    page.controls
+                        .filter { it.row == index && it.label.isNotBlank() }
+                        .map { it.label }
+                        .distinct()
+                        .joinToString(" · ")
+                if (caption.length !in 1..240) return null
+                val bounds = node.rect()
+                RowRequest.Row(index, list, info.rowIndex, bounds.top, bounds.bottom, caption)
+            }
+        return request.target(rows)
+    }
+
+    internal suspend fun orderedResult(request: RowRequest): String {
+        val (page, i) =
+            waitFor("I need one list with the first rows visible. Try saying the item name.") {
+                rowFor(it, request)?.node ?: -1
+            }
+        val selected = rowFor(page, request) ?: throw Changed("The list changed.")
+        val bounds = nodes[i].rect()
+        screen.glow(bounds, "${request.position} · ${selected.label.take(42)}")
+        if (request.highlight) return "Highlighted item ${request.position}."
+        review("Open item ${request.position}?", selected.label)
+        val fresh = snapshot() ?: throw Changed("The list closed.")
+        val check = rowFor(fresh, request)
+        if (page.window != fresh.window || check != selected || nodes[i].rect() != bounds)
+            throw Changed("The result moved or changed. I stopped.")
+        act(fresh, i)
+        waitFor("The app accepted the tap. Check whether the item opened.") {
+            if (
+                it.window != fresh.window ||
+                    rowFor(it, request) == null && it.controls != fresh.controls
+            )
+                0
+            else -1
+        }
+        return "Tapped item ${request.position}. Check the result."
+    }
+
+    internal suspend fun prices(
+        request: Shopping,
+        previous: PriceList? = null,
+        position: Int = 1,
+        highlight: Boolean = false,
+    ): String {
+        sky.show(if (previous != null) "Checking the item…" else "Comparing visible prices…")
+        // Let a loading page settle before ranking. Never rank two currencies together.
+        var last: List<Offers.Offer> = emptyList()
+        var window: Int? = null
+        val (listing, idx) =
+            waitFor(
+                "I couldn’t verify matching prices here. Try shorter search terms or open the item."
+            ) { page ->
+                val options = Offers.ranked(page, request.query)
+                val picked =
+                    when {
+                        previous != null ->
+                            previous.resolve(page, position)
+                                ?: throw Changed("The item or price changed. Compare again.")
+                        request.compare -> options.firstOrNull()
+                        else -> options.singleOrNull()
+                    }
+                val stable = window == page.window && options == last
+                last = options
+                window = page.window
+                if (stable && picked != null) picked.index else -1
+            }
+        val offer = last.single { it.index == idx }
+        val title = offer.title.take(90)
+        val canCart = Shop.entries.any { it.pkg == pkg && pkg.isNotEmpty() }
+        if (previous != null && highlight) {
+            screen.glow(nodes[idx].rect(), offer.display)
+            return "Item $position · ${offer.display} · $title"
+        }
+        if (previous == null && (!request.cart || !canCart)) {
+            screen.showPrices(PriceList(pkg, listing.window, request.query, last.take(3)))
+            val message = "Lowest visible match · ${offer.display} · $title"
+            return if (request.cart) "$message. Open the product in a supported store to add it."
+            else message
+        }
+        var detail = listing
+        if (Offers.addButton(listing) == null || last.size > 1 || !canCart) {
+            val item = listing.controls[idx]
+            val row =
+                listing.controls.filterIndexed { i, control ->
+                    (control.row ?: i) == (item.row ?: idx)
+                }
+            if (
+                !item.clickable ||
+                    row.any {
+                        it.editable ||
+                            it.checked != null ||
+                            Goal.blocked(it.name) ||
+                            Goal.blocked(it.id.replace('_', ' ')) ||
+                            it.name.contains("add to")
+                    }
+            )
+                throw Changed("Open the matching product first.")
+            screen.glow(nodes[idx].rect(), "$title · ${offer.display}")
+            if (!canCart || reviews) {
+                val bounds = nodes[idx].rect()
+                review("Open this product?", "$title\n${offer.display}")
+                val check = snapshot() ?: throw Changed("The product is unavailable.")
+                if (
+                    check.window != listing.window ||
+                        check.controls != listing.controls ||
+                        nodes[idx].rect() != bounds
+                )
+                    throw Changed("The results changed.")
+            }
+            act(listing, idx)
+            if (!request.cart) {
+                waitFor("I tapped the product. Check the store.") { p ->
+                    if (
+                        p.controls != listing.controls &&
+                            p.controls.any { it.label.equals(offer.title, true) }
+                    )
+                        0
+                    else -1
+                }
+                return "Opened $title."
+            }
+            detail =
+                waitFor("Select a size or open the product, then say “Add this to my bag”.") { p ->
+                        if (
+                            p.controls != listing.controls &&
+                                Offers.ranked(p, request.query).size == 1
+                        )
+                            Offers.addButton(p) ?: -1
+                        else -1
+                    }
+                    .first
+        } else if (!request.cart) {
+            screen.glow(nodes[idx].rect(), offer.display)
+            return "$title · ${offer.display}"
+        }
+        val button = Offers.addButton(detail) ?: throw Changed("Choose the product and size first.")
+        val product = Offers.ranked(detail, request.query).singleOrNull()
+        if (
+            product == null ||
+                product.currency != offer.currency ||
+                product.pennies != offer.pennies ||
+                !product.title.equals(offer.title, true)
+        )
+            throw Changed("Check the price and product on this page. I stopped before adding it.")
+        val bounds = nodes[button].rect()
+        screen.glow(bounds, "Add to bag")
+        review("Add to bag?", "$title\n${offer.display}")
+        val fresh = snapshot() ?: throw Changed("The product changed.")
+        val target = Offers.addButton(fresh) ?: throw Changed("The cart button changed.")
+        if (
+            fresh.window != detail.window ||
+                nodes[target].rect() != bounds ||
+                Offers.ranked(fresh, request.query).singleOrNull() != product
+        )
+            throw Changed("The item or price changed. I stopped.")
+        act(fresh, target)
+        waitFor("I tapped Add once. Check the bag for the item or choose a size.") { p ->
+            if (
+                Offers.addButton(p) == null &&
+                    p.controls.any {
+                        it.name in
+                            setOf(
+                                "added to cart",
+                                "added to bag",
+                                "go to bag",
+                                "go to cart",
+                                "view cart",
+                                "view bag",
+                            )
+                    }
+            )
+                0
+            else -1
+        }
+        return "Added $title to the bag. Check the total in the store."
     }
 
     internal suspend fun openResult(route: GoogleRoute) {
@@ -844,9 +1052,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     private suspend fun scroll(page: Page, index: Int, down: Boolean) {
         val node = nodes[index]
+        val before = node.rect()
         if (
-            screen.root()?.windowId != page.window ||
+            sky.screen !== screen ||
+                screen.root()?.windowId != page.window ||
+                before.isEmpty ||
                 !node.refresh() ||
+                node.rect() != before ||
                 !node.isVisibleToUser ||
                 node.packageName?.toString() != pkg ||
                 !node.isScrollable ||
@@ -870,7 +1082,16 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     suspend fun perform(plan: Workflow): String {
         for ((index, action) in plan.actions.withIndex()) {
             currentCoroutineContext().ensureActive()
-            if (index != 0) delay(360)
+            val progress =
+                when (action) {
+                    is Workflow.Search -> "Finding Search"
+                    is Workflow.Tap -> "Looking for a control"
+                    is Workflow.Point -> "Highlighting the target"
+                    is Workflow.Scroll -> "Scrolling"
+                    is Workflow.Type -> "Checking the field"
+                }
+            sky.show("${index + 1}/${plan.actions.size} · $progress")
+            if (index != 0) delay(120)
             when (action) {
                 is Workflow.Search -> {
                     if (Dictation.requiresReview(action.query, reviews, null))
@@ -918,6 +1139,16 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     val label =
                         if (action is Workflow.Tap) action.label
                         else (action as Workflow.Point).label
+                    val ordered =
+                        RowRequest.parse(
+                            (if (action is Workflow.Point) "highlight " else "open ") + label
+                        )
+                    if (ordered != null) {
+                        val outcome = orderedResult(ordered)
+                        if (action is Workflow.Point || index == plan.actions.lastIndex)
+                            return outcome
+                        continue
+                    }
                     fun find(p: Page) =
                         p.unique {
                             !it.editable &&

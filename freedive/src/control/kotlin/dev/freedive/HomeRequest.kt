@@ -9,6 +9,8 @@ class HomeRequest(
     private val activity: Activity,
     private val report: (String) -> Unit,
     private val sketch: ((android.graphics.Path) -> Unit)?,
+    private val answer: (String) -> Unit,
+    private val reviewRoutine: Boolean,
     private val review: (String, () -> Unit) -> Unit,
 ) {
     private var pending: (() -> Unit)? = null
@@ -99,8 +101,8 @@ class HomeRequest(
             else -> null
         }
         if (destination == null) {
+            if (action is AgentAction.Answer && isValidAnswer(action, null)) return answer(action.text)
             report(when {
-                action is AgentAction.Answer && isValidAnswer(action, null) -> action.text
                 action == AgentAction.Inspect -> getString(R.string.agent_needs_screen)
                 action == AgentAction.Blocked -> getString(R.string.agent_declined)
                 else -> getString(R.string.model_with_cost, getString(R.string.model_format), cost)
@@ -112,7 +114,7 @@ class HomeRequest(
             else getString(R.string.handoff_question, name)
         val shown = SystemClock.elapsedRealtime()
         val token = version
-        review(getString(R.string.model_with_cost, preview, cost)) {
+        fun launch() {
             if (token == version && promptUnlocked() && !isFinishing && !isDestroyed &&
                 ModelSession.current === session && SystemClock.elapsedRealtime() - shown in 0 until Session.LIFETIME_MS) {
                 try {
@@ -125,5 +127,7 @@ class HomeRequest(
                 }
             } else report(getString(R.string.preview_expired))
         }
+        if (session.homeRequests && !reviewRoutine && permission == Decision.DIRECT) launch()
+        else review(getString(R.string.model_with_cost, preview, cost), ::launch)
     }
 }

@@ -10,6 +10,14 @@ object BluControl {
     // Both recognizers and live calls run on the main thread. The host yields
     // its hotword microphone while another input owns an active request.
     private val captures = mutableSetOf<Any>()
+    // Installed by the host. Called only on a user-initiated, foreground mic tap.
+    interface TapListener {
+        fun ready()
+        fun level(strength: Float)
+        fun processing()
+        fun finish(text: String?, error: String)
+    }
+    var startTap: ((TapListener) -> (() -> Unit))? = null
     var microphoneChanged: ((Boolean) -> Unit)? = null
     val usingMicrophone get() = captures.isNotEmpty()
 

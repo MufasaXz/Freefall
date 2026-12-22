@@ -4,27 +4,19 @@ import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.*
 import java.net.InetAddress
-import java.util.Base64
 import javax.net.ssl.*
 import kotlin.concurrent.thread
-import okhttp3.tls.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class PairingTest {
-    private fun certificate() =
-        HeldCertificate.Builder().ecdsa256().commonName("Local phone").build()
-
     private fun roundTrip(pinMatches: Boolean) {
-        val host = certificate()
-        val pin = if (pinMatches) host else certificate()
-        val key = Base64.getEncoder().encodeToString(pin.certificate.encoded)
-        val matrix = QRCodeWriter().encode(key, BarcodeFormat.QR_CODE, 720, 720)
-        val px = IntArray(720 * 720) { if (matrix[it % 720, it / 720]) -16777216 else -1 }
+        val (tls, pin) = hostContext()
+        val key = if (pinMatches) pin else hostContext().second.also { assertNotEquals(pin, it) }
+        val px = PairCode.pixels(key, 720)
         val result =
             QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(720, 720, px))))
         assertEquals(key, result.text)
-        val tls = HandshakeCertificates.Builder().heldCertificate(host).build().sslContext()
         val address = InetAddress.getLoopbackAddress()
         tls.serverSocketFactory.createServerSocket(0, 1, address).use { listener ->
             val server =
