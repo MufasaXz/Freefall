@@ -608,7 +608,7 @@ class Engine(private val sky: Sky) {
                 sky.ui?.endSpeech()
                 return launch(intent, "Opening $name.", quiet = true)
             }
-            if (KeyboardRequest.only(s)) return enterKey(null, fromPeer)
+            if (KeyboardRequest.only(s)) return enterKey(null, fromPeer, searchOnly = s == "submit search")
             KeyboardRequest.text(text)?.let {
                 return enterKey(it, fromPeer)
             }
@@ -1429,7 +1429,7 @@ class Engine(private val sky: Sky) {
         }
     }
 
-    private fun enterKey(text: String?, remote: Boolean) {
+    private fun enterKey(text: String?, remote: Boolean, searchOnly: Boolean = false) {
         val service = screen ?: return status("Enable screen assistance first.")
         val field =
             items.singleOrNull {
@@ -1440,7 +1440,7 @@ class Engine(private val sky: Sky) {
         val action: () -> Unit = {
             if (text != null)
                 sequence = scope.launch { status(editor.apply(service, text, submit = true)) }
-            else if (service.submitEditor(field, value)) status("Enter pressed.")
+            else if (service.submitEditor(field, value, searchOnly)) status("Enter pressed.")
             else status("I couldn’t press Enter in that field.")
         }
         val risky =

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import android.view.inputmethod.EditorInfo
 import dev.mufasaxz.freefall.control.editorEnter
 import dev.mufasaxz.freefall.control.tryEmptyEditor
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,15 @@ internal object KeyboardRequest {
             }
 
     fun only(input: String) = standalone.matches(input)
+
+    fun useEditorAction(options: Int): Boolean {
+        if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return false
+        return when (options and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_NONE,
+            EditorInfo.IME_ACTION_UNSPECIFIED -> false
+            else -> true
+        }
+    }
 }
 
 internal fun Screen.submitEditor(
@@ -64,13 +74,24 @@ internal fun Screen.submitEditor(
     )
         return false
     acted()
-    if (
-        Build.VERSION.SDK_INT >= 30 &&
-            node.actionList.any { it.id == Node.AccessibilityAction.ACTION_IME_ENTER.id }
-    )
-        return node.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
-    return Build.VERSION.SDK_INT >= 33 &&
-        runCatching { editorEnter(node, expected, searchOnly) }.getOrDefault(false)
+    // ACTION_IME_ENTER can report IME_NULL to Android's editor listener. Prefer the
+    // advertised keyboard action and never replay it if the app changes focus.
+    if (Build.VERSION.SDK_INT >= 33) {
+        val ime = inputMethod
+        val info = ime?.currentInputEditorInfo
+        if (ime?.currentInputStarted == true && info != null) {
+            if (
+                searchOnly &&
+                    info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
+            )
+                return false
+            if (KeyboardRequest.useEditorAction(info.imeOptions))
+                return runCatching { editorEnter(node, expected, searchOnly) }.getOrDefault(false)
+        }
+    }
+    return Build.VERSION.SDK_INT >= 30 &&
+        node.actionList.any { it.id == Node.AccessibilityAction.ACTION_IME_ENTER.id } &&
+        node.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
 }
 
 /** A reviewed edit belongs only to the original focused field and draft. */
