@@ -191,6 +191,12 @@ class Engine(private val sky: Sky) {
             )
         }
         if (!fromPeer && !sky.guide) {
+            BackgroundMusic.destination(text)?.let { name ->
+                val intent = appIntent(name, false) ?: return status("I couldn’t identify $name.")
+                sky.session?.pause()
+                sky.ui?.endSpeech()
+                return launch(intent, "Opening $name.", quiet = true)
+            }
             BrowserTask.parse(text)?.let {
                 return browser(it)
             }
@@ -768,8 +774,8 @@ class Engine(private val sky: Sky) {
                 launch(intent, "Opening $app.")
                 sequence =
                     scope.launch {
-                        repeat(16) {
-                            delay(300)
+                        repeat(20) {
+                            screen?.awaitUpdate(240) ?: delay(240)
                             if (step != generation || !sky.unlocked) return@launch
                             if (
                                 root?.packageName?.toString() == expected &&
@@ -1295,7 +1301,7 @@ class Engine(private val sky: Sky) {
             }
     }
 
-    private fun launch(i: Intent, progress: String = "Opening it now.") {
+    private fun launch(i: Intent, progress: String = "Opening it now.", quiet: Boolean = false) {
         val since = android.os.SystemClock.elapsedRealtime()
         val step = generation
         runCatching {
@@ -1334,7 +1340,7 @@ class Engine(private val sky: Sky) {
                         ActionLog.Outcome.REQUESTED,
                         since,
                     )
-                status(progress)
+                if (quiet) sky.show(progress) else status(progress)
             }
             .onFailure {
                 sky.activityLog.record(ActionLog.Kind.LAUNCH, ActionLog.Outcome.FAILED, since)
@@ -1615,9 +1621,15 @@ class Engine(private val sky: Sky) {
                     for ((plan, intent, pkg) in tasks) {
                         ensureActive()
                         if (!sky.unlocked) return@launch
+                        val since = android.os.SystemClock.elapsedRealtime()
                         service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         val nav = Navigation(service, pkg)
                         nav.awaitApp()
+                        sky.activityLog.record(
+                            ActionLog.Kind.LAUNCH,
+                            ActionLog.Outcome.VERIFIED,
+                            since,
+                        )
                         if (plan.actions.isNotEmpty()) nav.perform(plan)
                         service.awaitUpdate(120)
                         if (root?.packageName?.toString() != pkg)
