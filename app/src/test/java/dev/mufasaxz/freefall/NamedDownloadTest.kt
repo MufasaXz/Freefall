@@ -5,6 +5,109 @@ import org.junit.Test
 
 class NamedDownloadTest {
     @Test
+    fun namesPeopleAndAppsRemainIndependent() {
+        fun check(words: String, file: String, recipient: String, pkg: String) {
+            val action = requireNotNull(NamedDownload.parse(words)) { words }
+            assertEquals(words, file, action.name)
+            assertEquals(words, file, action.share.filename)
+            assertEquals(words, recipient, action.share.destination.to)
+            assertEquals(words, pkg, action.share.destination.app)
+        }
+        check(
+            "open files and go to download section and share bitchord file to bhaiya on WhatsApp",
+            "bitchord",
+            "bhaiya",
+            Apps.WA,
+        )
+        check(
+            "Open My Files, then go to the Downloads folder and send Project Final.pdf to Kiran on Telegram.",
+            "Project Final.pdf",
+            "Kiran",
+            Apps.TG,
+        )
+        check(
+            "Open File Manager and go to downloads, select Budget 2026.xlsx and share it via Signal to Asha",
+            "Budget 2026.xlsx",
+            "Asha",
+            "org.thoughtcrime.securesms",
+        )
+        check(
+            "share the file named Field Notes.docx with Neha via Slack",
+            "Field Notes.docx",
+            "Neha",
+            "com.Slack",
+        )
+        check(
+            "send Demo.mp4 from my download section to Maya via WhatsApp Business",
+            "Demo.mp4",
+            "Maya",
+            Apps.BUSINESS,
+        )
+        check(
+            "go to downloads and share Report.pdf on telegram to Team group",
+            "Report.pdf",
+            "Team",
+            Apps.TG,
+        )
+        check(
+            "open files and share Summer Trip.jpg through Messenger to Hamid",
+            "Summer Trip.jpg",
+            "Hamid",
+            "com.facebook.orca",
+        )
+        check(
+            "Share Road to Delhi.pdf with Arun on Signal",
+            "Road to Delhi.pdf",
+            "Arun",
+            "org.thoughtcrime.securesms",
+        )
+    }
+
+    @Test
+    fun partialFileNamesDoNotGuessBetweenMultipleVersions() {
+        val versions =
+            listOf("BitChord-v1.11.1_arm64-v8a.apk" to 1, "BitChord-v1.11.2_arm64-v8a.apk" to 2)
+        assertEquals(1, NamedDownload.choose("bit chord", versions.take(1)))
+        assertEquals(1, NamedDownload.choose("bit cord", versions.take(1)))
+        assertNull(NamedDownload.choose("bit chord", versions))
+        assertEquals(
+            1,
+            NamedDownload.choose("Annual Summary", listOf("Annual Summary (3).pdf" to 1)),
+        )
+        assertNull(NamedDownload.choose("budget 2025", listOf("budget 2026.pdf" to 1)))
+        assertNull(NamedDownload.parse("send hello to Maya on Telegram"))
+        assertNull(
+            NamedDownload.parse("open files and do not send this invoice.pdf to Amit on WhatsApp")
+        )
+    }
+
+    @Test
+    fun installedSharingAppsNeedOneExactLabel() {
+        val command = requireNotNull(NamedDownload.parse("share Report.pdf to Sam on Work Chat"))
+        val choice = Launcher("example.work", "Work Chat")
+        assertEquals("Sam", command.share.destination.to)
+        assertEquals("example.work", command.resolve(listOf(choice))?.destination?.app)
+        assertNull(command.resolve(listOf(choice.copy(label = "Work Chat Pro"))))
+        assertNull(command.resolve(listOf(choice, choice.copy(pkg = "other.work"))))
+    }
+
+    @Test
+    fun documentPreviewsWithoutCaptionsNeedBothNameAndRecipient() {
+        val rows =
+            listOf(
+                Control("Mira", "recipient_name"),
+                Control("Budget.pdf", "document_name"),
+                Control("Send file", clickable = true),
+            )
+        val page = Page(42, rows)
+        assertEquals(2, page.mediaSend("Mira", "Budget.pdf"))
+        assertNull(page.mediaSend("Mira", "Other.pdf"))
+        assertNull(page.mediaSend("John", "Budget.pdf"))
+        assertNull(page.mediaSend("Mira"))
+        assertNull(Page(42, rows + Control("Two.pdf", "file_name")).mediaSend("Mira", "Budget.pdf"))
+    }
+
+    @Test
     fun recordedRequest() {
         val name = "BitChord-v1.11.1_arm64-v8a.apk"
         val request =

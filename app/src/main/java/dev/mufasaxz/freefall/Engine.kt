@@ -413,9 +413,16 @@ class Engine(private val sky: Sky) {
                     return sendToPhone(it, mesh)
                 }
             }
-            NamedDownload.parse(input)?.let {
+            NamedDownload.parse(input)?.let { download ->
                 cancel()
-                return media(it.share)
+                val share =
+                    if (download.appLabel == null) download.share
+                    else
+                        download.resolve(launchers())
+                            ?: return status(
+                                "I couldn’t find one app named ${download.appLabel} for sharing."
+                            )
+                return media(share)
             }
             MediaShare.parse(text)?.let { request ->
                 cancel()
@@ -2592,17 +2599,18 @@ class Engine(private val sky: Sky) {
             scope.launch {
                 val matched =
                     withContext(Dispatchers.IO) {
-                        NamedDownload.matches(sky.contentResolver, wanted, uri)
+                        NamedDownload.matchedName(sky.contentResolver, wanted, uri)
                     }
                 if (pendingFile !== file) return@launch
                 pendingFile = null
-                if (!matched) return@launch status("That file doesn’t match $wanted. Nothing sent.")
+                if (matched == null)
+                    return@launch status("That file doesn’t match $wanted. Nothing sent.")
                 if (sky.unlocked && !sky.guide && targets(file.destination) == file.links)
-                    deliver(file, uri)
+                    deliver(file, uri, matched)
             }
     }
 
-    private fun deliver(file: PendingFile, uri: android.net.Uri) {
+    private fun deliver(file: PendingFile, uri: android.net.Uri, documentName: String? = null) {
         if (!sky.unlocked || sky.guide || uri.scheme != "content") return
         val links = file.links
         val pkg = file.destination.app
@@ -2630,9 +2638,11 @@ class Engine(private val sky: Sky) {
                 )
         }
         i.setPackage(pkg)
+        if (documentName != null && i.resolveActivity(sky.packageManager) == null)
+            return status("The selected app can’t receive this file type.")
         launch(i, if (name.isBlank()) "Choose a recipient." else "Choose $name in the sharing app.")
         if (name.isNotBlank() && screen != null)
-            selectShareTarget(pkg, name, file.type == "image/*")
+            selectShareTarget(pkg, name, file.type == "image/*", documentName)
     }
 
     private fun handoff(request: FollowUp, prepared: Boolean = false) {
@@ -2760,13 +2770,13 @@ class Engine(private val sky: Sky) {
         message(Request.Chat(pkg, to, body, send = true), null, direct = true, recent = true)
     }
 
-    fun selectShareTarget(pkg: String, name: String, image: Boolean) {
+    fun selectShareTarget(pkg: String, name: String, image: Boolean, documentName: String? = null) {
         val service = screen ?: return status("Choose $name and review the image before sending.")
         sequence?.cancel()
         sequence =
             scope.launch {
                 try {
-                    status(Navigation(service, pkg).selectRecipient(name, image))
+                    status(Navigation(service, pkg).selectRecipient(name, image, documentName))
                 } catch (e: Exception) {
                     ensureActive()
                     status(
