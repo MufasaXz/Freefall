@@ -52,8 +52,7 @@ internal class VoiceTap(
                     focus.close()
                     check(sky.unlocked && client.validRecording())
                     transcribing = true
-                    listener?.processing()
-                        ?: sky.show("Transcribing with ${CloudVoice.provider?.label}…")
+                    listener?.processing() ?: sky.show("Understanding…")
                     words =
                         try {
                             withContext(Dispatchers.IO) {
