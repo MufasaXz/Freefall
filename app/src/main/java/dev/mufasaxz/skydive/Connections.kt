@@ -39,9 +39,33 @@ internal class ConnectionRequest(
 
         fun sensitive(text: String) =
             credential.containsMatchIn(text) ||
+                (field.containsMatchIn(text) &&
+                    Regex("""(?i)\b(?:connect|join|pair)\b""").containsMatchIn(text)) ||
                 (network.containsMatchIn(text) && Regex("""(?i)\bkey\b""").containsMatchIn(text))
 
         fun display(text: String) = if (sensitive(text)) "Private request" else text
+
+        fun phoneTarget(name: String): String {
+            val target =
+                Commands.clean(name)
+                    .removePrefix("the ")
+                    .removePrefix("my ")
+                    .replaceFirst(Regex("""^(?:this (?:phone|device)|me) from (?:my |the )?"""), "")
+                    .replaceFirst(
+                        Regex(""" from (?:my |the )?(?:main|this) (?:phone|device)$"""),
+                        "",
+                    )
+            return when (target) {
+                "main",
+                "main one" -> "main phone"
+                "other connected phone",
+                "other connected device",
+                "connected one",
+                "other one",
+                "paired one" -> "other phone"
+                else -> target
+            }
+        }
 
         fun parse(raw: String): ConnectionRequest? {
             val source =

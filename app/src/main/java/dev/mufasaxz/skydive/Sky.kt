@@ -67,6 +67,7 @@ class Sky : Application() {
                 }
             }
             dev.freedive.BluControl.setEnglish(indianEnglish)
+            dev.freedive.BluControl.privatePrompt = ConnectionRequest::sensitive
             dev.freedive.BluControl.localRequest = { raw, spoken ->
                 val text = Commands.request(raw)
                 val drawing = DrawingRequest.parse(text)

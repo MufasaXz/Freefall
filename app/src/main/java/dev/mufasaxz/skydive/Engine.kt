@@ -1272,10 +1272,7 @@ class Engine(private val sky: Sky) {
         val name = request.name
         if (request.radio == "phone") {
             val mesh = sky.session?.mesh ?: return status("No phones connected.")
-            val target =
-                name
-                    .removePrefix("the ")
-                    .replace(Regex("""(?i) from (?:my |the )?main (?:phone|device)$"""), "")
+            val target = ConnectionRequest.phoneTarget(name)
             val all =
                 Commands.clean(target) in
                     setOf("both phones", "both devices", "all phones", "all devices")

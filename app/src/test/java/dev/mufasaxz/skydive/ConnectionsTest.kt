@@ -30,6 +30,14 @@ class ConnectionsTest {
     }
 
     @Test
+    fun dropsOnlyAnIdentifiedLink() {
+        assertEquals("other phone", ConnectionRequest.phoneTarget("the other connected device"))
+        assertEquals("main phone", ConnectionRequest.phoneTarget("this phone from the main phone"))
+        assertEquals("phone 3", ConnectionRequest.phoneTarget("Phone 3 from this phone"))
+        assertTrue(ConnectionRequest.sensitive("join Home with key abcdefghi"))
+    }
+
+    @Test
     fun specificDeviceOrPanel() {
         assertEquals(
             "Car Audio",
