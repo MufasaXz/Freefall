@@ -67,6 +67,7 @@ private constructor(
             item.checked != null ||
             item.label.isBlank() ||
             Goal.blocked(item.label) ||
+            Dictation.requiresReview(item.label, false, null) ||
             Goal.blocked(item.id.orEmpty().substringAfterLast('/').replace('_', ' ')) ||
             entries.count { it.label.equals(item.label, true) } != 1 ||
             Regex(
@@ -116,7 +117,7 @@ private constructor(
             val root = screen.root() ?: return null
             val pkg = root.packageName?.toString() ?: return null
             val all = screen.nodes(root, true)
-            if (all.any { it.isPassword }) return null
+            if (all.any { it.isPassword || secretInput(it.inputType) }) return null
             val metrics = screen.resources.displayMetrics
             val frame = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
             val radius = screen.dp(13)

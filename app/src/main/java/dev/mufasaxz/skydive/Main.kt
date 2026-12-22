@@ -3465,6 +3465,7 @@ class Main : ComponentActivity() {
         text(
             "Tap Drive on Home to switch to Guide. Say “Highlight Search” to see a target. In Drive, say “stop” or tap Stop to take over."
         )
+        text("Say “Show numbers”, then “Tap three”. Use “Hide numbers” to clear them.")
         text("Open Telegram, search for Study, open it, and read the latest post.")
         text("Take a photo from the back camera and send it to Rahul on WhatsApp.")
         text("Open Google and search for Lonavala then open the first result.")
@@ -3515,6 +3516,8 @@ class Main : ComponentActivity() {
                 "ONLINE" to
                     "Ask online what is a red dwarf • Ask Google why is the sky blue. The question goes to Wikipedia or Google. Only use these for public topics.",
                 "ASSISTANCE" to "What can I do here? • Scan screen • What time is it?",
+                "CHROME" to
+                    "Open YouTube in one tab and GitHub in another • With Freefall Laptop, add “on my laptop”",
                 "DEVICES" to
                     "Who is connected? • Open Telegram on my other phone • Open camera on Second Phone • Copy meeting time to Second Phone • Send a photo to Second Phone • Share a file",
             )) {

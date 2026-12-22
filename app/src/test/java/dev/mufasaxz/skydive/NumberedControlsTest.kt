@@ -147,6 +147,22 @@ class NumberedControlsTest {
     }
 
     @Test
+    fun reviewSwitchesAndDuplicateNamesButAllowClearOrdinaryTargets() {
+        page(
+            button("Albums", 100),
+            button("Wi-Fi", 200, true),
+            button("Inbox", 300),
+            button("Inbox", 400),
+        )
+        val map = requireNotNull(NumberedControls.scan(screen))
+        assertFalse(map.review(map.entries[0], false))
+        assertTrue(map.review(map.entries[0], true))
+        assertTrue(map.review(map.entries[1], false))
+        assertTrue(map.review(map.entries[2], false))
+        assertTrue(map.review(map.entries[3], false))
+    }
+
+    @Test
     fun privatePasswordAndProtectedAppsHaveNoNumbers() {
         page(button("Home", 200), button("Private", 300).apply { isPassword = true })
         assertEquals(0, screen.numberControls())
