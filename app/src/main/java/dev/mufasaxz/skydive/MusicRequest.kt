@@ -37,8 +37,10 @@ internal data class MusicRequest(val player: Player, val query: String) {
             Intent(Intent.ACTION_SEARCH).setPackage(player.pkg).putExtra(SearchManager.QUERY, query)
     }
 
+    private val text = Commands.clean(query)
+    private val target = Apps.key(text.substringBefore(" by ")).ifEmpty { Apps.key(text) }
+
     fun playing(page: Page): Boolean {
-        val target = Apps.key(query.substringBefore(" by ", query))
         return page.controls.any { c ->
             val label = c.name
             label.startsWith("pause ") && target in Apps.key(label) ||
@@ -48,18 +50,18 @@ internal data class MusicRequest(val player: Player, val query: String) {
         }
     }
 
+    fun hasQuery(page: Page) =
+        page.controls.any {
+            (it.editable && !it.composer && Commands.clean(it.value) == text) ||
+                (it.top &&
+                    !it.editable &&
+                    it.name.trim('"', '“', '”') in
+                        setOf(text, "results for $text", "search results for $text"))
+        }
+
     /** Never tap a stale mini player, an ad, a subscription or a category row. */
     fun firstSong(page: Page): Int? {
-        val text = Commands.clean(query)
-        if (
-            page.controls.none {
-                (it.editable && Commands.clean(it.value) == text) ||
-                    (it.top &&
-                        it.name.trim('"', '“', '”') in
-                            setOf(text, "results for $text", "search results for $text"))
-            }
-        )
-            return null
+        if (!hasQuery(page)) return null
         var songs = false
         for ((index, item) in page.controls.withIndex()) {
             val label = item.name
@@ -84,14 +86,8 @@ internal data class MusicRequest(val player: Player, val query: String) {
             val track = title.containsMatchIn(item.id) || song.containsMatchIn(label)
             if (!track && !songs) continue
             // A previously visible result list can survive the first few search frames.
-            val visible = Apps.key(label)
-            val words =
-                Regex("""[\p{L}\p{N}]+""")
-                    .findAll(text)
-                    .map { it.value }
-                    .filter { it.length >= 2 && it !in setOf("by", "the", "of", "and", "ft") }
-                    .toList()
-            if (Apps.key(query) !in visible && words.none { Apps.key(it) in visible }) continue
+            // Matching just an artist or a word such as "love" can start the wrong track.
+            if (target !in Apps.key(label)) continue
             return index
         }
         return null
@@ -99,7 +95,7 @@ internal data class MusicRequest(val player: Player, val query: String) {
 
     companion object {
         private const val app =
-            """(spotify|spot(?:i| )?fy|apple ?music|aple music|you ?tube music|yt music|amazon music|jio ?saavn|saavn|sound ?cloud)"""
+            """(spotify|spot(?:i| )?fy|apple ?music|aple music|aplle music|you ?tube music|yt music|amazon music|jio ?saavn|saavn|sound ?cloud)"""
         private const val join = """(?:[, ]+(?:and then |then |and )?(?:please |just )?)"""
         private const val songQuery = """(?:the song |song |track |the track )?(.{1,144}?)"""
         private val direct = Regex("""(?i)^play $songQuery (?:on|in|using|via) $app(?: app)?$""")
@@ -151,7 +147,8 @@ internal data class MusicRequest(val player: Player, val query: String) {
                     "spotify",
                     "spotfy" -> Player.SPOTIFY
                     "applemusic",
-                    "aplemusic" -> Player.APPLE
+                    "aplemusic",
+                    "apllemusic" -> Player.APPLE
                     "youtubemusic",
                     "ytmusic" -> Player.YOUTUBE
                     "amazonmusic" -> Player.AMAZON
