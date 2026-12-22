@@ -21,6 +21,28 @@ class Sky : Application() {
             prefs.edit().putString("theme", "Gemini").apply()
         if (Build.VERSION.SDK_INT >= 31) {
             dev.freedive.BluControl.setEnglish(indianEnglish)
+            dev.freedive.BluControl.localRequest = { raw, spoken ->
+                val text = Commands.request(raw)
+                val drawing = DrawingRequest.parse(text)
+                // Use the same offline paths as Home for known subjects. Keep custom
+                // illustrations with the chosen model when its own panel is open.
+                val localArt =
+                    drawing != null &&
+                        (drawing.writing ||
+                            drawing.idea.isNotBlank() &&
+                                (Markings.illustration(drawing.idea) != null ||
+                                    dev.freedive.BluControl.modelName == null))
+                val workflow =
+                    (screen != null || ui != null) &&
+                        (Capture.parse(text) != null ||
+                            Requests.parse(text) is Request.Youtube ||
+                            screen != null && Requests.parse(text) is Request.Chat ||
+                            Commands.otherRequest(text) != null)
+                if (unlocked && (localArt || Commands.clean(text) == "clear" || workflow)) {
+                    engine.run(text, voiceFirst = raw.takeIf { spoken })
+                    true
+                } else false
+            }
             dev.freedive.BluControl.microphoneChanged = { session?.bluMicrophone(it) }
         }
     }
@@ -29,7 +51,12 @@ class Sky : Application() {
         get() = prefs.getBoolean("review", true)
 
     val indianEnglish
-        get() = prefs.getBoolean("enIN", java.util.Locale.getDefault().country == "IN")
+        get() =
+            prefs.getBoolean(
+                "enIN",
+                java.util.Locale.getDefault().country == "IN" ||
+                    java.util.TimeZone.getDefault().id in setOf("Asia/Kolkata", "Asia/Calcutta"),
+            )
 
     val name
         get() = prefs.getString("name", "Main Phone")!!
@@ -70,6 +97,7 @@ class Sky : Application() {
     var active = false
     @Volatile var level = 0f
     val border by lazy { WakeBorder(this) }
+    internal val drawing by lazy { ScreenDrawing(this) }
 
     fun stopListening() {
         prefs.edit().putBoolean("voiceStopped", true).apply()
@@ -93,6 +121,7 @@ class Sky : Application() {
 
     fun finishSession() {
         if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
+        drawing.clear()
         picker = null
         session?.stopSelf()
         session?.pause()
@@ -121,6 +150,7 @@ class Session : Service() {
     private val captureName = MutableStateFlow<String?>(null)
     private var blocked = false
     private var preview = false
+    @Volatile private var inputVersion = 0
     private val bluListening
         get() = Build.VERSION.SDK_INT >= 31 && dev.freedive.BluControl.usingMicrophone
 
@@ -267,94 +297,99 @@ class Session : Service() {
         val indian = sky.indianEnglish
         val previous = voiceJob
         previous?.cancel()
-        voiceJob = scope.launch(Dispatchers.IO) {
-            previous?.join()
-            try {
-                val packs = VoicePacks(filesDir)
-                val dir = packs.wakeDirectory(indian)
+        voiceJob =
+            scope.launch(Dispatchers.IO) {
+                previous?.join()
                 try {
-                    packs.ensure(indian) { label ->
-                        withContext(Dispatchers.Main) { sky.show(label) }
+                    val packs = VoicePacks(filesDir)
+                    val dir = packs.wakeDirectory(indian)
+                    try {
+                        packs.ensure(indian) { label ->
+                            withContext(Dispatchers.Main) { sky.show(label) }
+                        }
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        withContext(Dispatchers.Main) {
+                            sky.show(
+                                if (e.message == "storage")
+                                    "Voice unavailable. Free up at least 300 MB, then tap the mic."
+                                else
+                                    "Voice unavailable. Check internet access and tap the mic to retry setup."
+                            )
+                            listening = false
+                            captureName.value = null
+                            if (mesh.peers.isEmpty()) stopSelf() else notification()
+                        }
+                        return@launch
+                    }
+                    withContext(Dispatchers.Main) {
+                        replies.warmUp()
+                        sky.show("Starting offline voice…")
+                    }
+                    Model(dir.absolutePath).use { model ->
+                        captureName.collectLatest { name ->
+                            if (name == null) return@collectLatest
+                            var retry = 0
+                            while (isActive) {
+                                try {
+                                    VoiceInput.capture(
+                                        sky,
+                                        model,
+                                        name,
+                                        indian,
+                                        { sky.level = it },
+                                        { available ->
+                                            if (captureName.value == name && sky.unlocked) {
+                                                ready = available
+                                                blocked = !available
+                                                if (!available) pause()
+                                                notification()
+                                                sky.show(
+                                                    if (available) ""
+                                                    else
+                                                        "Microphone busy or muted. Check Android mic access."
+                                                )
+                                                if (available && invokeWhenReady) invokeVoice()
+                                            }
+                                        },
+                                        { replies.speaking },
+                                        { inputVersion },
+                                        { frame, audio ->
+                                            if (captureName.value == name) hear(frame, audio)
+                                        },
+                                    )
+                                    break
+                                } catch (e: Exception) {
+                                    currentCoroutineContext().ensureActive()
+                                    if (++retry > 3 || e is SecurityException) throw e
+                                    withContext(Dispatchers.Main) {
+                                        ready = false
+                                        blocked = true
+                                        pause()
+                                        notification()
+                                        sky.show("Reconnecting microphone…")
+                                    }
+                                    delay(1000L * retry)
+                                }
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     withContext(Dispatchers.Main) {
-                        sky.show(
-                            if (e.message == "storage")
-                                "Voice unavailable. Free up at least 300 MB, then tap the mic."
-                            else
-                                "Voice unavailable. Check internet access and tap the mic to retry setup."
-                        )
-                        listening = false
-                        captureName.value = null
-                        if (mesh.peers.isEmpty()) stopSelf() else notification()
+                        sky.show("Voice unavailable. Check microphone access and try again.")
+                        stopSelf()
                     }
-                    return@launch
-                }
-                withContext(Dispatchers.Main) {
-                    replies.warmUp()
-                    sky.show("Starting offline voice…")
-                }
-                Model(dir.absolutePath).use { model ->
-                    captureName.collectLatest { name ->
-                        if (name == null) return@collectLatest
-                        var retry = 0
-                        while (isActive) {
-                            try {
-                                VoiceInput.capture(
-                                    sky,
-                                    model,
-                                    name,
-                                    indian,
-                                    { sky.level = it },
-                                    { available ->
-                                        if (captureName.value == name && sky.unlocked) {
-                                            ready = available
-                                            blocked = !available
-                                            if (!available) pause()
-                                            notification()
-                                            sky.show(
-                                                if (available) ""
-                                                else
-                                                    "Microphone busy or muted. Check Android mic access."
-                                            )
-                                            if (available && invokeWhenReady) invokeVoice()
-                                        }
-                                    },
-                                    { replies.speaking },
-                                    { frame, audio ->
-                                        if (captureName.value == name) hear(frame, audio)
-                                    },
-                                )
-                                break
-                            } catch (e: Exception) {
-                                currentCoroutineContext().ensureActive()
-                                if (++retry > 3 || e is SecurityException) throw e
-                                withContext(Dispatchers.Main) {
-                                    ready = false
-                                    blocked = true
-                                    pause()
-                                    notification()
-                                    sky.show("Reconnecting microphone…")
-                                }
-                                delay(1000L * retry)
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                withContext(Dispatchers.Main) {
-                    sky.show("Voice unavailable. Check microphone access and try again.")
-                    stopSelf()
                 }
             }
-        }
     }
 
     fun invokeVoice() {
         if (!ready || !sky.unlocked) return
         invokeWhenReady = false
+        inputVersion++
+        decodeJob?.cancel()
+        lastPartial = ""
         replies.stop()
         arm()
         sky.show("Listening…")
@@ -371,27 +406,28 @@ class Session : Service() {
         notification()
         sky.update()
         expire?.cancel()
-        expire = scope.launch {
-            while (isActive) {
-                delay(250)
-                val now = SystemClock.elapsedRealtime()
-                if (
-                    replies.speaking ||
-                        decodeJob?.isActive == true ||
-                        sky.engine.working ||
-                        sky.screen?.reviewing == true
-                ) {
-                    if (awakeUntil > 0L) awakeUntil = now + followUpMs
-                } else if (now >= awakeUntil) break
+        expire =
+            scope.launch {
+                while (isActive) {
+                    delay(250)
+                    val now = SystemClock.elapsedRealtime()
+                    if (
+                        replies.speaking ||
+                            decodeJob?.isActive == true ||
+                            sky.engine.working ||
+                            sky.screen?.reviewing == true
+                    ) {
+                        if (awakeUntil > 0L) awakeUntil = now + followUpMs
+                    } else if (now >= awakeUntil) break
+                }
+                sky.active = false
+                preview = false
+                sky.border.sync()
+                notification()
+                sky.screen?.finishGlow()
+                if (sky.status == "Listening…") sky.show("")
+                sky.update()
             }
-            sky.active = false
-            preview = false
-            sky.border.sync()
-            notification()
-            sky.screen?.finishGlow()
-            if (sky.status == "Listening…") sky.show("")
-            sky.update()
-        }
     }
 
     fun talk(text: String) {
@@ -409,6 +445,7 @@ class Session : Service() {
     }
 
     fun pause() {
+        inputVersion++
         decodeJob?.cancel()
         awakeUntil = 0
         expire?.cancel()
@@ -429,8 +466,16 @@ class Session : Service() {
         val (phrase, key, partial) = frame
         val now = SystemClock.elapsedRealtime()
         val verify = !partial && now >= awakeUntil && Commands.verifyWake(phrase, sky.wake, key)
+        val recover =
+            !partial &&
+                now < awakeUntil &&
+                phrase.isBlank() &&
+                !replies.speaking &&
+                decodeJob?.isActive != true &&
+                audio.hasSpeech()
         val text =
-            Commands.heard(phrase, sky.wake, now < awakeUntil, key) ?: if (verify) "" else null
+            Commands.heard(phrase, sky.wake, now < awakeUntil, key)
+                ?: if (verify || recover) "" else null
         if (text in Commands.stop) {
             if (Build.VERSION.SDK_INT >= 31) dev.freedive.BluControl.stop()
             pause()
@@ -451,15 +496,16 @@ class Session : Service() {
             if (!sky.active) {
                 preview = true
                 expire?.cancel()
-                expire = scope.launch {
-                    delay(8000)
-                    if (preview) {
-                        preview = false
-                        sky.active = false
-                        sky.border.sync()
-                        sky.show("")
+                expire =
+                    scope.launch {
+                        delay(8000)
+                        if (preview) {
+                            preview = false
+                            sky.active = false
+                            sky.border.sync()
+                            sky.show("")
+                        }
                     }
-                }
                 sky.active = true
                 sky.border.sync()
             }
@@ -487,19 +533,20 @@ class Session : Service() {
         }
         decodeJob?.cancel()
         val uncertain =
-            verify ||
+            recover ||
+                verify ||
                 text.isBlank() && (key.endsWith("[unk]") || phrase.trim().split(" ").size >= 4)
         if (text.isEmpty() && !uncertain) {
             sky.show("Listening…")
             return
         }
-        val named = verify || Commands.heard(phrase, sky.wake, false, key) != null
+        val named = !recover && (verify || Commands.heard(phrase, sky.wake, false, key) != null)
         val clip = audio.copy()
         sky.show("Understanding…")
         decodeJob =
             scope.launch {
                 val raw = commandModel.transcribe(clip)
-                val second = if (verify) Commands.verifiedPrefix(raw, sky.wake, key) else raw
+                val second = if (named) Commands.verifiedPrefix(raw, sky.wake, key) else raw
                 ensureActive()
                 if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
                 val action = sky.engine.refine(text, second, named)
@@ -507,7 +554,10 @@ class Session : Service() {
                     verify &&
                         action.isBlank() &&
                         text.isBlank() &&
-                        !Commands.verifiedBluGreeting(phrase, second, sky.wake, key)
+                        !Commands.verifiedBluGreeting(phrase, second, sky.wake, key) &&
+                        !(Commands.isDefaultWake(sky.wake) &&
+                            Commands.clean(second.orEmpty()).trimEnd('.', ',', '!', '?') in
+                                setOf("hey skydive", "hey sky dive"))
                 ) {
                     pause()
                     sky.show("")
@@ -515,7 +565,10 @@ class Session : Service() {
                 }
                 arm()
                 if (action.isBlank()) sky.show("Listening…")
-                else {
+                else if (action in Commands.stop) sky.engine.run(action)
+                else if (recover && DrawingRequest.parse(action) == null) {
+                    sky.engine.confirmHeard(action)
+                } else {
                     val proposal =
                         if (action == text) Commands.cameraSuggestion(text, second, sky.wake, named)
                         else null

@@ -36,7 +36,7 @@ class FlowTest {
         find("Continue without").performClick()
         assertEquals("Nova", sky.wake)
         assertEquals("Studio", sky.name)
-        assertTrue(views(ui.window.decorView).any { it is Particles })
+        assertTrue(views(ui.window.decorView).any { it is BluIntro })
         val labels =
             views(ui.window.decorView)
                 .filterIsInstance<TextView>()
@@ -47,14 +47,14 @@ class FlowTest {
         )
         assertFalse(sky.resources.getBoolean(dev.freedive.R.bool.blu_controls))
         assertFalse("Blu Control" in labels)
-        assertTrue("Draw with dots" in labels)
+        assertTrue("Draw" in labels)
         sky.engine.run("open blu control")
         assertEquals("Blu Control needs Android 12 or later.", sky.status)
         sky.engine.run("18 × 4")
         assertTrue(sky.status.contains("72"))
         val ask =
             views(ui.window.decorView).filterIsInstance<EditText>().first {
-                it.hint == "Ask Skydive"
+                it.hint == "Ask Blu anything"
             }
         ask.setText("Who is connected?")
         ask.dispatchKeyEvent(
@@ -73,8 +73,8 @@ class FlowTest {
         sky.engine.run("Who is connected?")
         views(ui.window.decorView)
             .filterIsInstance<TextView>()
-            .last { it.text.startsWith("No phones") }
-            .let { (it.parent as View).performClick() }
+            .last { it.text == "Phones" }
+            .performClick()
         assertNotNull(find("Scan a code"))
         assertNull(sky.session)
         controller.pause().stop().destroy()

@@ -610,6 +610,12 @@ internal class ControlPanel(
             service.showHandle()
             return
         }
+        if (!withModel && !fromVoiceFollowUp && service.promptUnlocked() &&
+            BluControl.localRequest?.invoke(text, spoken != null) == true) {
+            endFeed()
+            service.showHandle()
+            return
+        }
         if (!withModel && model != null && useAgent.isChecked && parseCommand(text) != Command.Stop) {
             val window = runner.windowId
             val stream = endFeed(text)

@@ -13,7 +13,7 @@
         <item name="android:colorAccent">#A0EDB1</item>
     </style>
     <style name="SkyBlue" parent="SkyDark">
-        <item name="android:windowBackground">#050608</item>
+        <item name="android:windowBackground">#080E23</item>
         <item name="colorPrimary">#A4D4FF</item>
         <item name="android:colorAccent">#A4D4FF</item>
     </style>

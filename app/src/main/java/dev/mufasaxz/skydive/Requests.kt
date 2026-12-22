@@ -24,6 +24,14 @@ object Apps {
             "tellagram" to "telegram",
             "telegrahm" to "telegram",
             "tellygram" to "telegram",
+            "telagram" to "telegram",
+            "telegrame" to "telegram",
+            "whatsappe" to "whatsapp",
+            "whatsaap" to "whatsapp",
+            "googlemaps" to "maps",
+            "googlegallery" to "photos",
+            "googlephotos" to "photos",
+            "youtoob" to "youtube",
             "insta" to "instagram",
             "ig" to "instagram",
             "phonepay" to "phonepe",
@@ -74,26 +82,28 @@ object Apps {
             else key(spoken.replace(Regex("(?i) (?:app|application)$"), ""))
         if (raw.isEmpty()) return emptyList()
         val q = canonical(raw)
-        val scored = choices.mapNotNull {
-            val label = key(it.label)
-            val score =
-                when {
-                    packages[q] == it.pkg -> 110
-                    raw == label -> 105
-                    q == label -> 100
-                    !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
-                    label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } -> 90
-                    q.length >= 5 &&
-                        kotlin.math.abs(q.length - label.length) <= 2 &&
-                        q.first() == label.first() -> {
-                        val d = distance(q, label)
-                        if (d > if (q.length >= 8) 2 else 1) return@mapNotNull null
-                        80 - d
+        val scored =
+            choices.mapNotNull {
+                val label = key(it.label)
+                val score =
+                    when {
+                        packages[q] == it.pkg -> 110
+                        raw == label -> 105
+                        q == label -> 100
+                        !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
+                        label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } ->
+                            90
+                        q.length >= 5 &&
+                            kotlin.math.abs(q.length - label.length) <= 2 &&
+                            q.first() == label.first() -> {
+                            val d = distance(q, label)
+                            if (d > if (q.length >= 8) 2 else 1) return@mapNotNull null
+                            80 - d
+                        }
+                        else -> return@mapNotNull null
                     }
-                    else -> return@mapNotNull null
-                }
-            it to score
-        }
+                it to score
+            }
         val best = scored.maxOfOrNull { it.second } ?: return emptyList()
         return scored.filter { it.second == best }.map { it.first }.distinctBy { it.pkg }
     }
@@ -132,7 +142,7 @@ sealed interface Request {
 
 object Requests {
     private const val chatApp =
-        """(?:what['’]?s ?(?:app|up)(?: business)?|wa|tele ?gram|tell a gram|telly ?gram|tg)"""
+        """(?:what['’]?s ?(?:app|aap|up)(?: business)?|wa|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
     private const val join = """(?:and then|and|then)"""
     private const val yt = """(?:you ?tube|y ?t)"""
     private const val quick = """(?:via|using|through|with|by|on) quick ?share"""
@@ -181,7 +191,7 @@ object Requests {
             return Request.QuickFile
         val video =
             match(
-                    """(?:open )?$yt(?: $join)? (?:search(?: for)?|find|look up|open) (.{1,200})""",
+                    """(?:open )?$yt(?: app)?(?: $join)? (?:search(?: for)?|find|look up|open) (.{1,200})""",
                     s,
                 )
                 ?.get(1)
@@ -245,7 +255,9 @@ object Requests {
             (parts?.get(1) ?: request[1])
                 .trim()
                 .replace(
-                    Regex("""(?i)^(?:the )?(?:group|grp|chat|channel)(?: named| called)? """),
+                    Regex(
+                        """(?i)^(?:(?:the|my|a) )?(?:group|grp|chat|channel)(?: named| called| by (?:the )?name(?: of)?)? """
+                    ),
                     "",
                 )
                 .replace(Regex("(?i)^the "), "")

@@ -1,27 +1,31 @@
 # Skydive for Android
 
-Skydive 1.0 (build 7) is a voice assistant for one to three Android phones. The main phone can coordinate two others over a local network. The interaction design draws on [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/).
+Skydive 1.0 (build 8) is a voice assistant for one to three Android phones. The main phone can coordinate two others over a local network. The interaction design draws on [Freefall](https://github.com/walidboulanouar/freefall), [BitChord](https://github.com/bagumamartin/BitChord) and [Clover](https://thecloverproject.com/).
 
-<p align="center"><img src="docs/meet-blu.png" width="245" alt="Meet Blu on a dark blue background with orbiting dots"> <img src="docs/home.png" width="245" alt="Skydive Home with the dotted robot, microphone and tools"> <img src="docs/canvas.png" width="245" alt="Drawing a whale with dots"></p>
+<p align="center"><img src="docs/meet-blu.png" width="245" alt="Blu gliding into a starry sky"> <img src="docs/home.png" width="245" alt="Skydive Home with Blu, drawing, phones and the microphone"> <img src="docs/canvas.png" width="245" alt="Drawing a whale with dots"></p>
 
 ## Meet Blu
 
-Tap Blu during the introduction to make the robot hop and change its thought bubble. Use **Settings → Meet Blu** to replay it. The adaptive icon uses the same artwork with a separate monochrome silhouette.
+Blu is a small sky bunny with a star pin and an orange scarf. Tap for a hop and wink. Blu looks towards your touch and moves with the microphone while listening. The introduction plays once on first use or after upgrading to build 8. The launcher icon and floating handle use the same artwork.
 
 <img src="docs/blu-icons.png" width="315" alt="Round, rounded square and monochrome Skydive launcher icons">
 
-New installs start in the dark blue **Gemini** theme. Existing installs keep their theme. Choose **System**, **Light**, **Dark** or **Gemini** under **Settings → Appearance**. System follows Android. Light uses white and sage, Dark uses charcoal and mint, and Gemini uses black and sky blue. The Gemini theme only changes the appearance.
+New installs start in **Sky**. Choose **System**, **Light**, **Dark** or **Sky** under **Settings → Appearance**. Existing installs keep their selection. Sky is the midnight blue theme previously called Gemini. The theme is independent of the model you use.
 
-On Home, tap **Draw with dots**, choose a shape or a blank canvas, then drag to add a line. Use **Replay** to watch the dots fill in, **Undo** to remove a stroke and **Save PNG** to export a 1536 × 1536 image to Pictures/Skydive. “Draw a whale”, “Sketch Blu” and “Draw a paper dart” also work on Home.
+Tap **Draw** for the dot canvas. Choose a shape or a blank canvas, then drag to add a line. **Replay** retraces the dots, **Undo** removes a stroke and **Save PNG** exports a 1536 × 1536 image to Pictures/Skydive. “Draw a whale”, “Sketch Blu” and “Draw a sun and a tree” work offline. On the canvas you can also say “Undo last stroke”, “Replay drawing” or “Save drawing” during a voice session.
+
+“Draw something on my screen” shows a temporary landscape. “Draw on screen” draws Blu. “Write hello on my screen” displays text. Tap **Clear**, say “Clear” or wait 14 seconds. Home requires no extra display permission. Over other apps, enable **Drawings and wave over apps** in Settings, **Skydive screen assistance** or **Blu Control**. The drawing does not intercept taps or change the underlying app. “Circle inbox” and “Draw an arrow to search” require screen assistance to locate the target.
 
 ## Set up voice
 
 1. Choose a familiar English wake name and a unique name for this phone. Keep “Skydive” for both “Hey Skydive” and “Hey Blu”, or choose a custom name.
 2. For controls over other apps, review the disclosure and enable **Skydive screen assistance** in Android Accessibility settings. Some Android builds restrict accessibility services in sideloaded apps.
-3. Pick **English (India)** or **English (US)**. Skydive defaults to the India pack when the device region is India. Change the pack later under **Settings → Speech recognition**. Choose **Enable hands-free voice** and allow microphone access and notifications. The first hands-free setup automatically downloads up to 168 MB of speech data. Allow roughly 300 MB of free space for installation. Wait for the wake prompt. You can now leave the app and say “Hey Skydive, open camera”. You can also type requests on Home.
+3. Pick **English (India)** or **English (US)**. Skydive defaults to India for the Indian region or time zone. An explicit selection wins. Change the pack later under **Settings → Speech recognition**. Choose **Enable hands-free voice** and allow microphone access and notifications. The first hands-free setup automatically downloads up to 168 MB of speech data. Allow roughly 300 MB of free space for installation. Wait for the wake prompt. You can now leave the app and say “Hey Skydive, open camera”. You can also type requests on Home.
 4. Optionally choose **Settings → Default assistant** to register Skydive for the Android assistant gesture. On Android 12 and up the gesture can also open Blu Control. Add the Skydive tile from Quick Settings to invoke voice after a session ends. On Android 13 and up you can request the tile from Skydive Settings.
 
-The microphone runs in a visible foreground service. When the screen locks, Skydive releases the microphone and blocks commands. Unlocking resumes an existing voice session. Android may stop a service for battery or resource reasons. After reboot, force stop or **End session**, invoke Skydive again. The app does not start a listener on boot.
+Tap the Home microphone to speak once. On Android 12 or newer, Blu can use the on-device recognizer even without a hands-free session. On Android 13 and up it can request a missing English speech pack when the system offers it. The **+** menu also opens hands-free setup. Tap the recognized words on Home to edit and resubmit. The editable transcript clears when you leave the app.
+
+The hands-free microphone runs in a visible foreground service. When the screen locks, Skydive releases the microphone and blocks commands. Unlocking resumes an existing voice session. Android may stop a service for battery or resource reasons. After reboot, force stop or **End session**, invoke Skydive again. The app does not start a listener on boot.
 
 ## Hands-free listening
 
@@ -29,32 +33,31 @@ After upgrading, open Skydive once and wait for the wake prompt. With hands-free
 
 Say “Skydive” or “Hey Skydive”. For the default name, a second offline recognizer listens for pronunciations such as “Sky dive”, “Skidive” and “Sky devie”. A wake-only match opens listening for a follow-up. A command comes from the general speech recognizer. With the default name, you can also say “Hey Blu”. A custom name replaces both defaults. For the name “Blu”, “Blue” is also recognized. When a wake phrase is missed, try saying just the name, wait for the wave and then give the command.
 
-A thin edge glow appears while Skydive listens. The dotted wave follows your volume. For a wave over the launcher and other apps, enable **Screen assistance** or grant **Settings → Listening wave over apps** if you only want the visual indicator. Without either permission, Skydive shows the wave inside the app and gives brief wake feedback outside it. The app cycles through Blu, a rotating globe, a banking paper dart with three trails, a square, a circle, a wave, a solar system and a running dog when idle. Tap to change the shape or drag across the dots to send a ripple through them. Android’s disabled animation setting stops the motion.
+A dotted wave responds to your volume while listening. To see it over other apps, enable **Skydive screen assistance** or **Settings → Drawings and wave over apps**. Without either, the wave appears inside Skydive. The idle dot sequence has been retired. Android’s disabled animation setting stops the movement.
 
-<img src="docs/dart.png" width="290" alt="Dotted paper dart banking to the right with three trails">
-
-![Particle animation frames showing a rotating globe, square, circle, wave, solar system and running dog](docs/particles.png)
+<img src="docs/listening.png" width="245" alt="Blu listening on Home with a light wave around the edges">
 
 ## Speech and answers
 
-The APK contains the native recognition and synthesis runtimes. When hands-free voice is enabled, Skydive installs Vosk, Whisper Base English and the Piper voice into private storage. Existing completed build 4 packs are reused. Downloads use HTTPS and are checked against pinned SHA-256 digests. An interrupted transfer retries and can resume if the server supports byte ranges. Tap the mic to retry setup if it stops. Whisper rechecks activated requests locally. A short rolling audio buffer stays in memory during recognition. The hands-free recognizer processes the audio on this phone. The optional live session in Blu Control has separate microphone and screen sharing permissions.
+The APK contains the native recognition and synthesis runtimes. When hands-free voice is enabled, Skydive installs Vosk, Whisper Base English and the Piper voice into private storage. Existing completed build 4 packs are reused. Downloads use HTTPS and are checked against pinned SHA-256 digests. An interrupted transfer retries and can resume if the server supports byte ranges. Tap the mic to retry setup if it stops. Whisper rechecks activated requests locally. A microphone tap resets the utterance. Quiet clips get bounded gain and long silences are trimmed. If the first pass heard no words during a listening window, Blu asks for review before acting on recovered speech, except for drawings and stop commands. A short rolling audio buffer stays in memory during recognition. The hands-free recognizer processes the audio on this phone. The optional live session in Blu Control has separate microphone and screen sharing permissions.
 
 Skydive requests an installed English Google voice and ranks local voices by locale, quality and latency. It can fall back to the downloaded Piper voice or device speech engine. Use **Settings → Test spoken replies** during a voice session. The first session needs extra time and storage to prepare the models.
 
 Direct controls work without Gemini Nano. For public questions, “Ask online” sends the spoken question as text to the English Wikipedia API and reads a short attributed extract. If the lookup fails, Skydive tries local AI when available. “Ask Google” opens Google AI Mode in a browser, subject to Google’s regional and account availability. These routes do not include screen labels or images. Avoid putting private information into an online question.
 
-## Blu Control on Android 12 and later
+## Home and floating Blu on Android 12 and later
 
-<img src="docs/control.png" width="240" alt="Blu Control with a request field, Choose a model and Set up Blu">
+<img src="docs/control.png" width="240" alt="Model and screen sharing controls in the dark blue theme">
 
-**Blu Control** integrates the Control version of [Freedive](freedive/README.md). Tap it on Home or say “Open Blu Control”. **Settings → Phone tools** opens the command catalog, timers, places, conversions and personal phrases. The Skydive shortcuts widget provides quick access to these tools. Simple calculations, conversions and world clocks are also available from Home on Android 10 and 11.
+Home incorporates the controller from [Freedive](freedive/README.md). Tap **+ → Phone tools** for the command catalog, timers, places, conversions and personal phrases. Simple calculations, conversions and world clocks work on Home on Android 10 and 11 as well.
 
-1. For model assistance, use **Choose a model** to configure a supported provider, compatible server or Gemini Nano on an eligible device. A remote model receives the requests you submit to it. Provider access and charges depend on your account.
-2. For the floating assistant, tap **Set up Blu** and enable **Blu Control** in Android Accessibility. This is separate from **Skydive screen assistance**, which handles the built-in voice and chat commands. Use **Show Blu**, the **Ask Blu** tile or the launcher shortcut to open the floating controls.
-3. Blu Control can show a movable answer card, draw and export a picture, or propose an action in another app. In Blu Control settings, **Agent mode** can share visible text and controls with your selected model. Screenshots require Android 14 or later. Both options start off. Check what is visible before enabling either.
-4. After setup, say “Use Blu to help me plan a day in Mumbai” to hand a task to the floating assistant. Review the request before continuing. Use the stop button to interrupt the current task.
+1. Tap **Float Blu** on Home and enable **Blu Control** in Android Accessibility for the movable assistant. Tap **Hide Blu** to put it away. **Skydive screen assistance** handles the local workflows that navigate inside other apps, such as messaging a named group. Each service has separate consent.
+2. In **+ → Models & access**, choose a supported provider, compatible server or Gemini Nano on an eligible device. A remote provider receives the requests you submit to it. Availability and charges depend on your account.
+3. **Agent mode** can share visible text and controls with your model. Screenshots require Android 14 or later. Both choices start off. Review what is visible before sharing.
+4. Say “Use Blu to help me plan a day in Mumbai” or choose your model from **+**. Confirm the handoff before continuing. Without screen access you can ask a question on Home. A named destination or supported web search requires review. Use the stop button to interrupt.
+5. For a sketch outside the built-in gallery, Blu first checks for Gemini Nano. With a model configured, Home can offer to share the drawing request for a custom sketch. This path accepts only bounded strokes, without sending screen content or executing app actions.
 
-Blu Control uses Android’s on-device recognizer for its own mic button. If the selected language pack is missing, use the language picker in Phone tools or type the request. Skydive pauses the wake microphone during a Blu voice capture or live call. Optional realtime features may share partial transcripts and screen updates. A live video session sends microphone audio and screen video to the configured service after you grant access. End it from its controls or notification. Keep private information off screen when sharing.
+Blu uses Android’s on-device recognizer in the floating panel. Skydive pauses its wake microphone while another Blu voice capture or live call is active. Optional realtime features may share partial transcripts and screen updates. A live video session sends microphone audio and screen video to the configured service after you grant access. End it from its controls or notification. Keep private information off screen when sharing.
 
 ## Try saying
 
@@ -64,7 +67,7 @@ Use your wake name before the first request. After the action or reply finishes,
 | --- | --- |
 | Navigate | “Open Maps then tap search”, “Go back”, “Scroll down”, “Show recent apps” |
 | Find | “Show me where to tap compose”, “Circle inbox”, “Spotlight share”, “Draw an arrow to search” |
-| Draw | “Draw a happy face”, “Draw a cat”, “Write on screen hello”, “Clear” |
+| Draw | “Draw a happy face”, “Draw a cat on my screen”, “Draw a rainbow”, “Clear” |
 | Search | “Search for coffee shops”, “Open YouTube and search for piano lessons”, “Open YT and search for PW lecture and open this channel videos” |
 | Read | “Read messages” with a conversation visible, or “Scan screen” for local OCR on Android 11 and up |
 | Chat | “Open Telegram then open the Study Club group then type Meet at six and send it”, “Open WhatsApp and send a message to Family saying I’ll be home at six” |
@@ -75,7 +78,7 @@ Use your wake name before the first request. After the action or reply finishes,
 | Share | “Share a photo”, “Share a file via Quick Share”, “Share meeting notes via Gmail” |
 | Coordinate | “Who is connected?”, “Ask Studio to open Telegram”, “Open camera on my other phone”, “Copy meeting time to Second Phone”, “Send a photo to Second Phone” |
 
-The assistant infers guidance or action from the request. With Skydive visible, drawings open in the dot canvas. Over other apps they appear as temporary, touch-through overlays. Say “clear” or wait for them to fade. Built-in shapes, commands and English speech recognition work offline. After setup, the app requests Gemini Nano automatically if Android reports that the model is downloadable. This can require additional storage and data. Check **Settings → Gemini Nano** for availability or tap to retry. Android decides device eligibility. Nano supports local questions, screen guidance, custom drawings and suggestions for the next step in an app.
+The assistant infers guidance or action from the request. With Skydive visible, drawings open in the dot canvas unless you ask to draw on screen. Over other apps they appear as temporary, touch-through overlays. Say “clear” or wait for them to fade. Built-in shapes, commands and English speech recognition work offline. After setup, the app requests Gemini Nano automatically if Android reports that the model is downloadable. This can require additional storage and data. Check **Settings → Gemini Nano** for availability or tap to retry. Android decides device eligibility. Nano supports local questions, screen guidance, custom drawings and suggestions for the next step in an app.
 
 ## Device and app controls
 
@@ -112,11 +115,11 @@ Skydive reads the active app after each step. It can navigate menus, scroll, sea
 
 ## Link phones
 
-Tap the connection status on Home. On the main phone choose **Show pairing code**. On each other phone select **Scan a code** on the same Wi-Fi or hotspot. Each invitation lasts two minutes and carries a certificate pin and a single-use token. Use the refreshed code for the third phone.
+Tap **Phones** on Home. On the main phone choose **Show pairing code**. On each other phone select **Scan a code** on the same Wi-Fi or hotspot. Each invitation lasts two minutes and carries a certificate pin and a single-use token. Use the refreshed code for the third phone.
 
 If Wi-Fi pairing fails, Skydive tries Nearby when permitted. Without Wi-Fi, select **Find nearby without Wi-Fi** while the main phone is advertising. Check the matching numbers on both phones before approving. This fallback requires Google Play services, Bluetooth, Wi-Fi and the applicable Android permissions.
 
-With exactly one peer connected, use “my other phone” in a request. When two peers are connected, say the paired name. Home and the notification show connected and offline names. **Local devices** shows the transport and disconnect controls. Wi-Fi links send a heartbeat every five seconds and time out after 16 seconds without data. The last two peer names are stored locally for status display. Pair again for a new session.
+With exactly one peer connected, use “my other phone” in a request. When two peers are connected, say the paired name. The Phones screen and session notification show connected and offline names. **Local devices** shows the transport and disconnect controls. Wi-Fi links send a heartbeat every five seconds and time out after 16 seconds without data. The last two peer names are stored locally for status display. Pair again for a new session.
 
 ## Privacy and limits
 
@@ -124,7 +127,7 @@ With exactly one peer connected, use “my other phone” in a request. When two
 - Confirm incoming text or files in Skydive or through screen assistance while unlocked. Direct transfers support up to 8 MB. Larger files can use Android’s share sheet. External apps and web searches may use the internet.
 - Screen assistance uses accessible labels on demand. OCR processes a screenshot in memory. Some apps, protected windows, password fields and custom controls are unavailable. Keep private information out of requests.
 - Review all sensitive actions. Financial and destructive actions should be completed manually. Android may require physical confirmation. Detection of sensitive controls and touch takeover depends on the app and device.
-- Screen actions depend on the controls and state exposed by each app. General questions and arbitrary sketches depend on the phone’s AI support. English wake recognition varies with pronunciation and the offline vocabulary.
+- Screen actions depend on the controls and state exposed by each app. General questions and custom sketches depend on the available model. English wake recognition varies with pronunciation and the offline vocabulary.
 
 ## Build and test
 
@@ -137,12 +140,12 @@ Use JDK 21, Android SDK 36, NDK 28.2.13676358, CMake 3.22 or newer, Ninja, Bash 
 
 For release builds set SKY_STORE to an external keystore and SKY_PASSWORD to its password. The key alias is skydive. Run `./gradlew :app:assembleRelease`. Keep signing files outside Git.
 
-### Build 7 checks
+### Build 8 checks
 
 The host suites cover onboarding, native rendering, launcher masks, access to Blu Control and Phone tools, voice handoff, wake verification, group message checks, drawing, paired requests, local addresses and TLS trust. Set `SKY_RENDER_DIR` to an existing directory to export the frames from `BluRenderTest`. Use `--rerun-tasks` if the tests are already up to date.
 
 The release check installed both English packs, Whisper and Piper from local fixtures. The regular test suite skips the large downloads. To test from live sources, run `SKY_PACK_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*VoicePacksTest' --rerun-tasks`.
 
-A desktop replay used two synthetic English voices with both Vosk models, the native Whisper bridge and Kotlin command parsing. Each voice read 12 commands and two unrelated statements. With the first voice, both profiles routed 11 commands and offered the selfie for confirmation. With the second voice, some wake phrases were missed and the search term “cricket” became “Cricut”. Neither profile acted on the unrelated statements. These samples were used for tuning. They cannot establish real-world accuracy for Indian English or other accents.
+Desktop replays used two synthetic English voices with both Vosk profiles, the native Whisper bridge and Kotlin command parsing. The samples include drawing, Telegram group messages, the camera, YouTube and unrelated speech. Across 36 command clips replayed on both profiles, seven of the 72 passes returned no usable command, and one transcribed “photos” as “thirties”. All seven unrelated clips were ignored by both profiles. These are tuning samples. They cannot establish accuracy for a particular speaker, accent or room.
 
 Check microphone quality, Android assistant gestures, paired phones, camera hardware, provider connections and messaging on the intended devices. A successful parser test cannot establish message delivery or whether a particular third-party app version exposes its controls.

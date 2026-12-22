@@ -25,135 +25,204 @@ internal object Arrival {
     }
 }
 
-class BluIntro(c: Context) : View(c) {
-    private val shell = requireNotNull(c.getDrawable(dev.freedive.R.drawable.blu_shell))
-    private val face = requireNotNull(c.getDrawable(dev.freedive.R.drawable.blu_eyes))
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val messages =
-        arrayOf("Hi, I’m Blu!", "Let’s draw together.", "Need a hand?", "Try “Click a photo”")
-    private val font =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-            color = Color.WHITE
+/** A little sky rabbit. The stage and the launcher use the same pieces of artwork. */
+class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boolean = true) :
+    View(c) {
+    private fun part(id: Int) =
+        requireNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(context, id))
+            .mutate()
+
+    private val shell = part(dev.freedive.R.drawable.blu_shell)
+    private val eyes = part(dev.freedive.R.drawable.blu_eyes)
+    private val smile = part(dev.freedive.R.drawable.blu_smile)
+    private val wink = part(dev.freedive.R.drawable.blu_wink)
+    private val left = part(dev.freedive.R.drawable.blu_ear)
+    private val right = part(dev.freedive.R.drawable.blu_other_ear)
+    private val body = part(dev.freedive.R.drawable.blu_body)
+    private val scarf = part(dev.freedive.R.drawable.blu_scarf)
+    private val pieces = listOf(scarf, body, left, right, shell, smile, eyes, wink)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sky = c.applicationContext as Sky
+    private val dark = greeting || c.palette().dark
+    private val ink = if (dark) 0xffcadfff.toInt() else 0xff316899.toInt()
+    private val gold = if (dark) 0xffffdc89.toInt() else 0xffbc6011.toInt()
+    private val star =
+        Path().apply {
+            moveTo(0f, -1f)
+            quadTo(.1f, -.12f, .79f, 0f)
+            quadTo(.1f, .1f, 0f, 1f)
+            quadTo(-.1f, .12f, -.79f, 0f)
+            quadTo(-.1f, -.12f, 0f, -1f)
         }
-    private var started = -1L
-    private var hop = -10f
-    private var offset = 0
-    private val density = resources.displayMetrics.density
-    private val halo = RadialGradient(0f, 0f, 1f, 0x78488eff, 0x004580ff, Shader.TileMode.CLAMP)
+    private val glints =
+        floatArrayOf(
+            -.64f,
+            -.49f,
+            .57f,
+            -.58f,
+            .76f,
+            .1f,
+            -.66f,
+            .23f,
+            -.14f,
+            -.67f,
+            .49f,
+            .59f,
+            -.53f,
+            .54f,
+        )
+    private val trail = Path()
+    private val leader = PathMeasure()
+    private val trace = Path()
+    private val dash = DashPathEffect(floatArrayOf(.025f, .029f), 0f)
+    private val halo = RadialGradient(0f, 0f, .86f, 0x714f9aff, 0x004f83ee, Shader.TileMode.CLAMP)
+    private var start = -1L
+    private var tapped = -20f
+    private var gaze = 0f
+    private var gazeY = 0f
+    private var target = 0f
+    private var targetY = 0f
+    private var last = 0f
+    private var amplitude = 0f
+    private var pressedAt = 0L
+    var live = false
+    var typing = false
 
     init {
-        contentDescription = "Blu, the Skydive robot. Tap to say hello."
+        contentDescription = "Make Blu hop"
         isFocusable = true
-        setOnClickListener {
-            hop = seconds()
-            offset++
-            invalidate()
-        }
+        isClickable = true
     }
 
-    private fun seconds() = (SystemClock.uptimeMillis() - started) / 1000f
+    override fun performClick(): Boolean {
+        super.performClick()
+        tapped = elapsed()
+        invalidate()
+        return true
+    }
+
+    private fun elapsed() = (SystemClock.uptimeMillis() - start) / 1000f
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (
+            event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                event.actionMasked == android.view.MotionEvent.ACTION_MOVE
+        ) {
+            target = (event.x / width.coerceAtLeast(1) * 2 - 1).coerceIn(-1f, 1f)
+            targetY = (event.y / height.coerceAtLeast(1) * 2 - 1).coerceIn(-1f, 1f)
+            pressedAt = SystemClock.uptimeMillis()
+        }
+        return super.onTouchEvent(event)
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        // Render at display resolution even when the body is momentarily stretched.
         val side = min(w, h).coerceAtLeast(2) / 2
-        shell.setBounds(-side, -side, side, side)
-        face.bounds = shell.bounds
-        font.textSize = min(resources.displayMetrics.scaledDensity * 14f, w * .069f)
+        for (p in pieces) p.setBounds(-side, -side, side, side)
+        trail.reset()
+        trail.moveTo(-1.22f, .43f)
+        trail.cubicTo(-.87f, .56f, -.53f, .49f, -.5f, .28f)
+        trail.cubicTo(-.47f, .09f, -.74f, .14f, -.64f, .34f)
+        trail.cubicTo(-.54f, .52f, -.20f, .32f, .02f, .03f)
+        leader.setPath(trail, false)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (started < 0) started = SystemClock.uptimeMillis()
+        if (start < 0) start = SystemClock.uptimeMillis()
         val animate = ValueAnimator.areAnimatorsEnabled()
-        val t = if (animate) seconds() else 1.96f
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w < 1 || h < 1) return
-        val r = min(w * .294f, h * .275f)
-        val cx = w / 2
-        val pop = Arrival.rise(t)
-        val lift = if (animate) sin(PI.toFloat() * ((t - hop) / .56f).coerceIn(0f, 1f)) else 0f
-        val cy = h * .56f + (1 - pop) * h * .42f + r * (.046f * sin(t * 2.35f) - lift * .20f)
+        val seconds = if (animate) elapsed() else 2.25f
+        val dt = (seconds - last).coerceIn(0f, .075f)
+        last = seconds
+        val t = if (greeting) seconds else seconds + 2f
+        val pop = if (animate) Arrival.rise(t) else 1f
+        val hop =
+            if (animate) sin(PI.toFloat() * ((seconds - tapped) / .74f).coerceIn(0f, 1f)) else 0f
+        val drift = sin(seconds * 2.14f)
+        val s = min(width * (if (greeting) .68f else .61f), height * .79f)
+        if (s <= 0) return
+        val looking = SystemClock.uptimeMillis() - pressedAt < 1400
+        val k = 1 - exp(-dt * 10)
+        gaze += ((if (looking) target else .28f * sin(seconds * 1.44f)) - gaze) * k
+        gazeY += ((if (looking) targetY else if (typing) .86f else 0f) - gazeY) * k
+        amplitude += ((if (live) sky.level else 0f) - amplitude) * k
+        val lift = .036f * drift - .105f * hop
+        val arrive = Arrival.ease((t - .15f) / .72f)
         canvas.save()
-        canvas.translate(cx, cy)
-        canvas.save()
-        canvas.scale(r * 1.86f, r * 1.65f)
-        brush.shader = halo
-        brush.alpha = (248 * Arrival.ease(t / .92f)).toInt()
-        canvas.drawCircle(0f, 0f, 1f, brush)
-        brush.shader = null
-        canvas.restore()
-
-        // Start with a single light. Its satellites rise, then fall into a tilted orbit.
-        val unfold = Arrival.ease((t - .50f) / .48f)
-        val seed = Arrival.ease(t / .46f) * (1 - unfold)
-        brush.color = 0xffc5faff.toInt()
-        canvas.drawCircle(0f, 0f, r * .25f * seed, brush)
-        val gather = Arrival.ease((t - .17f) / .95f)
-        val angle = t * .37f
-        for (i in 0 until 92) {
-            val a = i * 2.39996f + angle
-            val radius = r * gather * (1.16f + .24f * sin(i * 72.32f) + lift * .33f)
-            val x = radius * cos(a)
-            val depth = sin(a)
-            val y = radius * (.55f * depth - .32f * cos(a))
-            if (depth > 0) continue
-            satellite(canvas, i, x, y, r, gather)
+        canvas.translate(width * .5f, height * .52f)
+        canvas.scale(s, s)
+        if (dark) {
+            paint.shader = halo
+            paint.alpha = (arrive * (182 + 70 * amplitude)).toInt()
+            canvas.drawCircle(0f, 0f, .9f, paint)
+            paint.shader = null
         }
-
-        canvas.save()
-        val size = r * (.21f + pop * .81f) / shell.bounds.right
-        val squash = .1f * sin((t - .46f) * 14) * (1 - Arrival.ease((t - .46f) / 1.1f))
-        canvas.scale(size * (1 - squash), size * (1 + squash))
-        canvas.rotate((pop - 1) * 19 + 3.8f * sin(t * 1.7f) + lift * 8)
-        val opacity = (unfold * 255).roundToInt()
-        shell.alpha = opacity
-        shell.draw(canvas)
-        val side = shell.bounds.right.toFloat()
-        canvas.translate(side * .048f * sin(t * 1.8f), side * .025f * cos(t * 2.3f))
-        canvas.scale(1f, Arrival.blink(t), 0f, .09f * side)
-        face.alpha = opacity
-        face.draw(canvas)
-        canvas.restore()
-
-        for (i in 0 until 92) {
-            val a = i * 2.39996f + angle
-            val depth = sin(a)
-            if (depth <= 0f) continue
-            val radius = r * gather * (1.16f + .24f * sin(i * 72.32f) + lift * .33f)
-            val x = radius * cos(a)
-            val y = radius * (.55f * depth - .32f * cos(a))
-            if (abs(x) > .88f * r || y > .75f * r || unfold < .85f)
-                satellite(canvas, i, x, y, r, gather)
-        }
-        canvas.restore()
-        val elapsed = (t - 1.56f).coerceAtLeast(0f)
-        val cycle = elapsed % 2.65f
-        val f = Arrival.ease(cycle / .27f) * Arrival.ease((2.65f - cycle) / .22f)
-        if (f > 0) {
-            val msg = messages[((elapsed / 2.65f).toInt() + offset) % messages.size]
-            val pad = min(16 * density, .12f * r)
-            val half = min(w * .48f, font.measureText(msg) / 2 + pad)
-            val tall = font.textSize * 1.24f
-            val x = max(half + 2, cx - r * .59f)
-            val y = max(tall + 2, h * .56f - r * 1.28f - tall + (1 - f) * 8 * density)
+        for (i in glints.indices step 2) {
+            val shimmer =
+                (.78f + .22f * cos(t * 2.3f + i * 1.4f)) * Arrival.ease((t - i * .024f) / .8f)
+            val size = if (i % 6 == 0) .051f else .026f
             canvas.save()
-            canvas.scale(.85f + .15f * f, .85f + .15f * f, x, y + tall)
-            brush.color = Color.argb((53 * f).toInt(), 177, 211, 255)
-            canvas.drawRoundRect(x - half, y - tall, x + half, y + tall, tall, tall, brush)
-            canvas.drawCircle(x + half * .45f, y + tall * 1.34f, tall * .19f, brush)
-            canvas.drawCircle(x + half * .52f, y + tall * 1.72f, tall * .10f, brush)
-            font.alpha = (255 * f).toInt()
-            canvas.drawText(msg, x, y - (font.ascent() + font.descent()) * .5f, font)
+            canvas.translate(glints[i], glints[i + 1] * .83f + .016f * sin(t + i))
+            canvas.scale(size * shimmer, size * shimmer)
+            canvas.rotate(12 * sin(t + i))
+            paint.color = if (i % 6 == 0) gold else ink
+            paint.alpha = (shimmer * 245).toInt()
+            canvas.drawPath(star, paint)
             canvas.restore()
         }
-        if (animate && isShown) postInvalidateOnAnimation()
-    }
-
-    private fun satellite(c: Canvas, i: Int, x: Float, y: Float, r: Float, f: Float) {
-        brush.color = if (i % 3 == 0) 0xffaffaff.toInt() else 0xff91b6ff.toInt()
-        brush.alpha = ((.5f + .45f * cos(i * 4.7f)) * f * 230).toInt()
-        c.drawCircle(x, y, r * (.011f + (i % 6) * .0034f), brush)
+        if (greeting && t < 2.45f) {
+            paint.style = Paint.Style.STROKE
+            paint.color = ink
+            paint.alpha = (180 * (1 - Arrival.ease((t - 1.1f) / 1.3f))).toInt()
+            paint.strokeWidth = .008f
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.pathEffect = dash
+            trace.rewind()
+            leader.getSegment(0f, leader.length * Arrival.ease(t / .82f), trace, true)
+            canvas.drawPath(trace, paint)
+            paint.pathEffect = null
+            paint.style = Paint.Style.FILL
+        }
+        if (live) {
+            paint.color = ink
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = .023f
+            for (side in -1..1 step 2) for (i in 0..3) {
+                val x = side * (.52f + .049f * i)
+                val y = .018f + (.045f + amplitude * .13f) * (.5f + .5f * sin(t * 7 - i * 1.8f))
+                canvas.drawLine(x, -y, x, y, paint)
+            }
+        }
+        paint.color = if (dark) 0x39040825 else 0x25395370
+        val shadow = arrive * (.22f + lift * .45f)
+        canvas.drawOval(-shadow, .442f, shadow, .487f, paint)
+        canvas.translate(-.98f * (1 - arrive), lift + .36f * (1 - pop))
+        val scale = (.72f + .28f * pop) / shell.bounds.right * .5f
+        canvas.scale(scale, scale)
+        val u = shell.bounds.right / 80f
+        canvas.rotate(-26 * (1 - arrive) + 2.6f * sin(t * 1.8f) + 7f * hop + gaze * 4f)
+        canvas.save()
+        canvas.rotate(6 * sin(t * 3.3f) + hop * 16, -21 * u, 30 * u)
+        scarf.draw(canvas)
+        canvas.restore()
+        body.draw(canvas)
+        canvas.translate(0f, (1.15f * sin(t * 2.14f - .8f) - 3 * amplitude - 1.6f * hop) * u)
+        val wing = 6 * sin(t * 2.2f - .58f) + hop * 22 + 9 * amplitude
+        canvas.save()
+        canvas.rotate(wing, -34 * u, -26 * u)
+        left.draw(canvas)
+        canvas.restore()
+        canvas.save()
+        canvas.rotate(-wing, 34 * u, -26 * u)
+        right.draw(canvas)
+        canvas.restore()
+        shell.draw(canvas)
+        canvas.translate(3.1f * u * gaze, 2.3f * u * gazeY)
+        smile.draw(canvas)
+        if (hop > .35f) wink.draw(canvas)
+        else {
+            canvas.scale(1f, if (animate) Arrival.blink(t) else 1f, 0f, -5f * u)
+            eyes.draw(canvas)
+        }
+        canvas.restore()
+        if (animate && isShown && windowVisibility == VISIBLE) postInvalidateOnAnimation()
     }
 }

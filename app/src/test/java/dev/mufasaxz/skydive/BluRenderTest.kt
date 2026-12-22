@@ -37,7 +37,7 @@ class BluRenderTest {
     }
 
     @Test
-    fun adaptiveIconMasksKeepEyesAndCrestVisible() {
+    fun adaptiveIconMasksKeepFaceAndEarsVisible() {
         val icon = context.getDrawable(R.drawable.icon) as AdaptiveIconDrawable
         val masks =
             render("blu-icons", 768, 256) { canvas ->
@@ -68,9 +68,17 @@ class BluRenderTest {
         assertEquals(0, Color.alpha(masks.getPixel(0, 0)))
         for (i in 0..2) {
             val x = 256 * i
-            assertTrue(Color.blue(masks.getPixel(x + 96, 134)) > 190)
-            assertTrue(Color.blue(masks.getPixel(x + 160, 134)) > 190)
-            assertTrue(Color.blue(masks.getPixel(x + 128, 36)) > 190)
+            assertTrue(Color.blue(masks.getPixel(x + 45, 71)) > 190)
+            assertTrue(Color.blue(masks.getPixel(x + 210, 71)) > 190)
+            val eye = masks.getPixel(x + 97, 122)
+            val cheek = masks.getPixel(x + 121, 114)
+            if (i == 2) {
+                assertTrue(Color.red(eye) > 235)
+                assertTrue(Color.red(cheek) < 70)
+            } else {
+                assertTrue(Color.red(eye) < 80)
+                assertTrue(Color.red(cheek) > 230)
+            }
         }
     }
 
@@ -122,13 +130,12 @@ class BluRenderTest {
     }
 
     @Test
-    fun dashboardAndPhoneToolsOpenWithoutAModelOrMic() {
-        val dashboard = Robolectric.buildActivity(dev.freedive.ControlActivity::class.java).setup()
-        val ui = dashboard.get()
+    fun modelOptionsAndPhoneToolsOpenWithoutAModelOrMic() {
+        val options = Robolectric.buildActivity(dev.freedive.PipSettings::class.java).setup()
+        val ui = options.get()
         assertTrue(ui.resources.getBoolean(dev.freedive.R.bool.blu_controls))
-        assertNotNull(ui.findViewById<View>(dev.freedive.R.id.model_prompt))
-        val setup = ui.findViewById<TextView>(dev.freedive.R.id.control_toggle)
-        assertEquals("Set up Blu", setup.text.toString())
+        assertNotNull(ui.findViewById<View>(dev.freedive.R.id.control_model))
+        assertNotNull(ui.findViewById<View>(dev.freedive.R.id.control_access))
         val root = ui.findViewById<ViewGroup>(android.R.id.content)
         root.measure(
             View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
@@ -140,7 +147,7 @@ class BluRenderTest {
         render("control", 720, 1536, root::draw)
         assertFalse(dev.freedive.BluControl.usingMicrophone)
         assertFalse(dev.freedive.BluControl.submit("Open calendar"))
-        dashboard.pause().stop().destroy()
+        options.pause().stop().destroy()
 
         val tools = Robolectric.buildActivity(dev.freedive.MainActivity::class.java).setup()
         val field = tools.get().findViewById<android.widget.EditText>(dev.freedive.R.id.command)
@@ -161,7 +168,7 @@ class BluRenderTest {
             .edit()
             .putBoolean("setup", true)
             .putBoolean("handsFree", false)
-            .putBoolean("metBlu", true)
+            .putBoolean("metBlu8", false)
             .putString("theme", "Gemini")
             .commit()
         val controller = Robolectric.buildActivity(Main::class.java).setup()
@@ -181,13 +188,41 @@ class BluRenderTest {
             }
             render(file, 720, 1536, root::draw)
         }
+        frame("first")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1800))
+        frame("welcome")
+        find("Continue").performClick()
         frame("home")
-        find("Blu Control").performClick()
+        val app = ui.application as Sky
+        app.active = true
+        app.show("Listening…")
+        app.border.sync()
+        frame("listening")
+        app.active = false
+        app.border.sync()
+        app.show("")
+        all(root).first { it.contentDescription == "More options" }.performClick()
+        val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val choices = all(menu.window!!.decorView).filterIsInstance<TextView>()
+        assertTrue(choices.any { it.text == "Phone tools" })
+        val models = choices.first { it.text == "Models & access" }
+        ((models.parent as View).parent as View).performClick()
         assertEquals(
-            dev.freedive.ControlActivity::class.java.name,
+            dev.freedive.PipSettings::class.java.name,
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.component?.className,
         )
-        find("Draw with dots").performClick()
+        assertFalse(menu.isShowing)
+        assertNotNull(find("Float Blu"))
+        assertNotNull(find("Phones"))
+        all(root).first { it.contentDescription == "Settings" }.performClick()
+        frame("settings")
+        assertFalse(
+            all(root).filterIsInstance<TextView>().any {
+                it.text == "Meet Blu" || it.text == "Floating assistant"
+            }
+        )
+        ui.onBackPressedDispatcher.onBackPressed()
+        find("Draw").performClick()
         find("Whale").performClick()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         frame("canvas")

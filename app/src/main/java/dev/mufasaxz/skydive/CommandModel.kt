@@ -22,7 +22,12 @@ class CommandModel(private val file: File) : AutoCloseable {
             handle = load(file.absolutePath)
         }
         if (handle == 0L) return null
-        return decode(handle, pcm)?.decodeToString()?.trim()?.take(1500)
+        val clip = SpeechClip.prepare(pcm)
+        return try {
+            decode(handle, clip)?.decodeToString()?.trim()?.take(1500)
+        } finally {
+            if (clip !== pcm) clip.fill(0)
+        }
     }
 
     suspend fun transcribe(pcm: ShortArray): String? =
@@ -60,6 +65,22 @@ class UtteranceBuffer {
         cursor = (cursor + n) % data.size
     }
 
+    // Only recover an empty first pass during an already confirmed listening window.
+    fun hasSpeech(): Boolean {
+        if (used < 4800) return false
+        var loud = 0
+        var low = Long.MAX_VALUE
+        var high = 0L
+        for (start in 0..used - 320 step 320) {
+            var energy = 0L
+            for (i in start until start + 320) energy += data[i] * data[i]
+            if (energy > 320L * 115 * 115) loud++
+            low = minOf(low, energy)
+            high = maxOf(high, energy)
+        }
+        return loud >= 9 && high > low * 6
+    }
+
     fun copy(): ShortArray {
         val result = ShortArray(used)
         if (used == data.size) data.copyInto(result, 0, cursor)
@@ -71,5 +92,41 @@ class UtteranceBuffer {
         data.fill(0, 0, used)
         cursor = 0
         used = 0
+    }
+}
+
+/** 20 ms energy windows at 16 kHz. Keep a short margin for quiet consonants. */
+internal object SpeechClip {
+    private const val WINDOW = 320
+
+    fun prepare(pcm: ShortArray): ShortArray {
+        if (pcm.size < 4800) return pcm
+        var peak = 0
+        var first = pcm.size
+        var last = 0
+        for (start in pcm.indices step WINDOW) {
+            val end = minOf(start + WINDOW, pcm.size)
+            var energy = 0L
+            for (i in start until end) {
+                val v = pcm[i].toInt()
+                peak = maxOf(peak, kotlin.math.abs(v))
+                energy += v * v
+            }
+            if (energy > (end - start) * 75L * 75) {
+                first = minOf(first, start)
+                last = end
+            }
+        }
+        if (first >= last || peak < 240) return pcm
+        val from = (first - 4800).coerceAtLeast(0)
+        val end = (last + 7200).coerceAtMost(pcm.size)
+        val data =
+            if (end - from >= 4800 && end - from < pcm.size - 8000) pcm.copyOfRange(from, end)
+            else pcm
+        if (peak < 6200) {
+            val gain = minOf(4f, 9500f / peak)
+            for (i in data.indices) data[i] = (data[i] * gain).toInt().toShort()
+        }
+        return data
     }
 }

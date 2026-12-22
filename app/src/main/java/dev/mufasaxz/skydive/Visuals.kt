@@ -202,10 +202,10 @@ class Backdrop(c: Context) : View(c) {
                 h * .35f,
                 max(1f, h * .55f),
                 intArrayOf(
-                    0xff334788.toInt(),
-                    0xff202b5b.toInt(),
-                    0xff101731.toInt(),
-                    0xff060915.toInt(),
+                    0xff334f9a.toInt(),
+                    0xff1c3069.toInt(),
+                    0xff0e193a.toInt(),
+                    0xff080e23.toInt(),
                 ),
                 floatArrayOf(0f, .43f, .75f, 1f),
                 Shader.TileMode.CLAMP,
@@ -222,12 +222,12 @@ class Backdrop(c: Context) : View(c) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        p.shader = if (intro) night else sky
+        p.shader = if (intro || colors == Palette.GEMINI) night else sky
         p.alpha = 255
         if (intro) {
-            canvas.drawColor(0xff060915.toInt())
+            canvas.drawColor(0xff080e23.toInt())
             if (ValueAnimator.areAnimatorsEnabled()) {
-                val f = Arrival.ease((android.os.SystemClock.uptimeMillis() - started) / 980f)
+                val f = Arrival.ease((android.os.SystemClock.uptimeMillis() - started) / 680f)
                 p.alpha = (f * 255).toInt()
                 if (f < 1f) postInvalidateOnAnimation()
             }

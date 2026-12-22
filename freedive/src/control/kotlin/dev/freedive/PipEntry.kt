@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 
-private fun Context.setup() = Intent(this, ControlActivity::class.java)
+private fun Context.setup() = BluControl.home(this)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
 // Never replace a running task, an existing draft or a live call.
