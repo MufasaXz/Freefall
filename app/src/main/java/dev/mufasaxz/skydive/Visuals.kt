@@ -372,6 +372,41 @@ class Edge(c: Context) : Motion(c) {
     var ink: String? = null
     var illustration: Path? = null
     private var pen: InkPlayback? = null
+    internal var numbered: List<Point>? = null
+    private val labels =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f * resources.displayMetrics.density
+        }
+    private val colors = c.palette()
+
+    // After the short reveal, leave the overlay still until the next screen event.
+    override fun onDraw(canvas: Canvas) {
+        val marks = numbered ?: return super.onDraw(canvas)
+        val density = resources.displayMetrics.density
+        val elapsed =
+            if (ValueAnimator.areAnimatorsEnabled()) android.os.SystemClock.uptimeMillis() - started
+            else 1000L
+        val baseline = -(labels.ascent() + labels.descent()) / 2f
+        marks.forEachIndexed { i, p ->
+            val f = ((elapsed - i * 5) / 160f).coerceIn(0f, 1f)
+            val scale = f * (2 - f)
+            if (scale > 0f) {
+                canvas.save()
+                canvas.translate(p.x.toFloat(), p.y.toFloat())
+                canvas.scale(scale, scale)
+                labels.color = colors.onAccent
+                canvas.drawCircle(0f, 0f, 13f * density, labels)
+                labels.color = colors.accent
+                canvas.drawCircle(0f, 0f, 11.5f * density, labels)
+                labels.color = colors.onAccent
+                canvas.drawText((i + 1).toString(), 0f, baseline, labels)
+                canvas.restore()
+            }
+        }
+        if (elapsed < 160L + marks.size * 5 && isShown) postInvalidateOnAnimation()
+    }
 
     internal fun loadInk(strokes: List<BluInk.Stroke>) {
         pen = InkPlayback(context.palette()).apply { load(strokes) }

@@ -27,6 +27,9 @@ object Commands {
 
     internal fun immediate(heard: String) =
         quick.matches(clean(heard)) ||
+            NumberCommand.parse(heard).let {
+                it == NumberCommand.Show || it == NumberCommand.Hide
+            } ||
             BrowserTask.parse(heard)?.let { !it.laptop && it.mode != BrowserTask.Mode.HIDE } == true
 
     fun request(raw: String): String {
