@@ -1189,8 +1189,9 @@ class Engine(private val sky: Sky) {
         }
         val service = screen
         val store = request.shop
-        val view = store.search(request.query)
-        if (store.pkg.isNotEmpty()) {
+        val country = Regions.selected(sky)
+        val view = store.search(request.query, country)
+        if (store.pkg.isNotEmpty() && (store != Shop.AMAZON || country == "IN")) {
             val installed = sky.packageManager.getLaunchIntentForPackage(store.pkg) != null
             if (
                 installed &&
