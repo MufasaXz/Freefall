@@ -119,12 +119,14 @@ class PhoneTaskTest {
                 .performClick()
             clock.idle()
             assertEquals("started", sent.last().getString("value"))
-            for (site in listOf("www.youtube.com", "github.com")) {
+            // Robolectric returns the latest activity first. Drain both launches before inspecting
+            // it.
+            clock.idleFor(Duration.ofSeconds(1))
+            for (site in listOf("github.com", "www.youtube.com")) {
                 val intent = requireNotNull(shadowOf(sky).nextStartedActivity)
                 assertEquals(site, intent.data?.host)
                 assertEquals(BrowserTask.CHROME, intent.getPackage())
                 assertTrue(intent.getBooleanExtra(Browser.EXTRA_CREATE_NEW_TAB, false))
-                clock.idleFor(Duration.ofMillis(400))
             }
             mesh.receive("Phone 2", packet)
             assertEquals(2, sent.size)
@@ -355,9 +357,9 @@ class PhoneTaskTest {
             host.allowQuick(other, true)
             sender.engine.run("Open YouTube in one tab and GitHub in another on my other phone")
             await { sender.status == "Main Phone started the request." }
-            assertEquals("www.youtube.com", shadowOf(receiver).nextStartedActivity.data?.host)
-            clock.idleFor(Duration.ofMillis(410))
+            clock.idleFor(Duration.ofSeconds(1))
             assertEquals("github.com", shadowOf(receiver).nextStartedActivity.data?.host)
+            assertEquals("www.youtube.com", shadowOf(receiver).nextStartedActivity.data?.host)
             assertEquals("Requested 2 Chrome tabs.", receiver.status)
             sender.engine.run("On Main Phone, open Chrome and retrieve all three tabs")
             await { sender.status == "Main Phone started the request." }

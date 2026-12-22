@@ -139,7 +139,7 @@ class Screen : AccessibilityService() {
                             cornerRadius = dp(28).toFloat()
                             setStroke(dp(1), colors.accent)
                         }
-                    setPadding(dp(16), 0, dp(2), 0)
+                    setPadding(dp(7), 0, dp(2), 0)
                     elevation = dp(4).toFloat()
                 }
             val label =
@@ -149,6 +149,10 @@ class Screen : AccessibilityService() {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
+            row.addView(
+                TaskBlu(this),
+                android.widget.LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(9) },
+            )
             row.addView(label, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(
                 android.widget.TextView(this).apply {
@@ -186,6 +190,11 @@ class Screen : AccessibilityService() {
             if (runCatching { wm.addView(row, params) }.isFailure) return
             pill = row
             line = label
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                row.alpha = .2f
+                row.translationY = -dp(8).toFloat()
+                row.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            }
         }
         line?.text = sky.status.ifBlank { if (sky.active) "Listening…" else "Working…" }
     }
