@@ -1446,7 +1446,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     is Workflow.Type -> "Checking the field"
                 }
             sky.show("${index + 1}/${plan.actions.size} · $progress")
-            if (index != 0) delay(120)
+            if (index != 0) screen.awaitUpdate(120)
             when (action) {
                 is Workflow.Search -> {
                     if (Dictation.requiresReview(action.query, reviews, null))

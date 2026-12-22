@@ -69,6 +69,39 @@ class WorkflowTest {
     }
 
     @Test
+    fun musicAndExplicitAppSwitches() {
+        assertEquals(
+            "Calculator",
+            BackgroundMusic.destination("Keep the music playing and open Calculator."),
+        )
+        assertEquals(
+            "Calendar",
+            BackgroundMusic.destination("Open Calendar without pausing my song"),
+        )
+        assertNull(
+            BackgroundMusic.destination("Keep the music playing and open Notes then send it")
+        )
+        assertNull(BackgroundMusic.destination("Don't keep the music playing and open Calculator"))
+        val library = Goal.parse("Open Spotify and go to Your Library")!!
+        assertEquals(Goal("Spotify", listOf(Goal.Seek("Your Library"))), library)
+        assertEquals("library", Goal.match("Your Library", listOf("home", "library")))
+        val plan =
+            AppSequence.parse("Open Calculator and tap seven then launch Photos then tap Albums")!!
+        assertEquals(
+            listOf(
+                Workflow("Calculator", listOf(Workflow.Tap("7"))),
+                Workflow("Photos", listOf(Workflow.Tap("Albums"))),
+            ),
+            plan,
+        )
+        assertEquals(
+            Workflow.Tap("seven"),
+            Workflow.parse("Open Notes and tap seven")!!.actions.single(),
+        )
+        assertNull(AppSequence.parse("open Notes then type hello then launch Photos"))
+    }
+
+    @Test
     fun suggestOnlyDisplayedNavigation() {
         val goal = Destination.parse("open Maps and go to my saved places")
         assertEquals(Destination("Maps", "my saved places"), goal)

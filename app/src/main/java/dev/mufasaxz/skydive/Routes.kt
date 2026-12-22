@@ -56,6 +56,30 @@ internal data class GoogleRoute(val query: String, val title: String?, val posit
     }
 }
 
+/** Only a single named launcher is allowed when the user wants uninterrupted music. */
+internal object BackgroundMusic {
+    private val before =
+        Regex(
+            """(?i)^keep (?:the |my )?(?:music|song|track) playing(?: in (?:the )?background)?,? (?:and |while )(?:open|launch|switch to) (.{1,48})$"""
+        )
+    private val after =
+        Regex(
+            """(?i)^(?:open|launch|switch to) (.{1,48}?) (?:without (?:pausing|stopping)|and keep) (?:the |my )?(?:music|song|track)(?: playing)?$"""
+        )
+    private val extra =
+        Regex("""(?i)\b(?:never|no|not|don.t|then|and|stop|open|tap|type|send|switch|launch)\b""")
+
+    fun destination(raw: String): String? {
+        val text = raw.trim().trimEnd('.', '!', '?')
+        val app =
+            (before.matchEntire(text) ?: after.matchEntire(text))?.groupValues?.get(1)
+                ?: return null
+        return app.trim().takeIf {
+            it.isNotEmpty() && !extra.containsMatchIn(it) && !Goal.blocked(it)
+        }
+    }
+}
+
 /** App boundaries are explicit so dictated text cannot silently start another workflow. */
 internal object AppSequence {
     fun parse(text: String): List<Workflow>? {
@@ -70,7 +94,9 @@ internal object AppSequence {
             return null
         val pieces =
             text.split(
-                Regex("""(?i),? (?:and then|then|and) (?:switch to|move to|switch over to) """)
+                Regex(
+                    """(?i),? (?:and then|then|and) (?:switch to|move to|switch over to|launch|bring up the app) """
+                )
             )
         if (pieces.size !in 2..4) return null
         val plans =

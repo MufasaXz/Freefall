@@ -75,6 +75,9 @@ class Sky : Application() {
                             drawing.idea.isNotBlank() && ChatIntent.safe(drawing.idea))
                 val workflow =
                     NumberCommand.parse(text) != null ||
+                        BackgroundMusic.destination(text) != null ||
+                        Destination.parse(text) != null && screen != null ||
+                        screen != null && Workflow.parse(text)?.app != null ||
                         BrowserTask.parse(text) != null ||
                         MailSearch.parse(raw) != null ||
                         ImagePrompt.create(text) ||
@@ -253,7 +256,7 @@ class Session : Service() {
     fun bluMicrophone(inUse: Boolean) {
         if (!listening) return
         if (inUse) {
-            pause()
+            pause(keepNumbers = true)
             ready = false
             captureName.value = null
         } else if (!locked && sky.unlocked) captureName.value = WakeLease(sky.wake)
@@ -621,7 +624,7 @@ class Session : Service() {
         sky.show("Listening…")
     }
 
-    fun pause() {
+    fun pause(keepNumbers: Boolean = false) {
         speechFocus.close()
         inputVersion++
         cancelDecoding()
@@ -635,7 +638,7 @@ class Session : Service() {
         if (wasActive && scope.isActive) notification()
         if (sky.status == "Listening…") sky.status = ""
         sky.engine.cancel()
-        sky.screen?.clear()
+        if (!keepNumbers || sky.screen?.numbers == null) sky.screen?.clear()
         sky.update()
     }
 

@@ -40,7 +40,29 @@ data class Workflow(val app: String?, val actions: List<Step>) {
                     when {
                         command == "scroll down" || command == "scroll up" ->
                             Scroll(command.endsWith("down"))
-                        command.startsWith("tap ") || command.startsWith("open ") -> Tap(arg)
+                        command.startsWith("tap ") || command.startsWith("open ") -> {
+                            val digit =
+                                if (
+                                    app != null &&
+                                        Apps.key(app) in setOf("calculator", "googlecalculator") &&
+                                        command.startsWith("tap ")
+                                )
+                                    listOf(
+                                            "zero",
+                                            "one",
+                                            "two",
+                                            "three",
+                                            "four",
+                                            "five",
+                                            "six",
+                                            "seven",
+                                            "eight",
+                                            "nine",
+                                        )
+                                        .indexOf(Commands.clean(arg))
+                                else -1
+                            Tap(if (digit >= 0) digit.toString() else arg)
+                        }
                         command.startsWith("search ") ->
                             Search(arg.replaceFirst(Regex("(?i)^for "), ""))
                         (command.startsWith("type ") || command.startsWith("enter ")) &&
