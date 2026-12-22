@@ -234,6 +234,50 @@ class ConversationFlowTest {
     }
 
     @Test
+    fun keyboardEntersOnlyVerifiedTextOnce() {
+        val host = Robolectric.buildService(Screen::class.java).create()
+        val screen = host.get()
+        val sky = screen.application as Sky
+        sky.screen = screen
+        sky.prefs.edit().putBoolean("review", false).apply()
+        try {
+            val box =
+                Node.obtain().apply {
+                    packageName = "example.notes"
+                    isVisibleToUser = true
+                    isEnabled = true
+                    isEditable = true
+                    isFocused = true
+                    setBoundsInScreen(Rect(8, 30, 510, 121))
+                    addAction(Node.AccessibilityAction.ACTION_IME_ENTER)
+                }
+            shadowOf(box).setRefreshReturnValue(true)
+            var submitted = 0
+            val seal = Node::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType)
+            shadowOf(box).setOnPerformActionListener { action, args ->
+                if (action == Node.ACTION_SET_TEXT) {
+                    seal.invoke(box, false)
+                    box.text = args.getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                    seal.invoke(box, true)
+                }
+                if (action == Node.AccessibilityAction.ACTION_IME_ENTER.id) submitted++
+                true
+            }
+            seal.invoke(box, true)
+            shadowOf(screen).setRootInActiveWindow(box)
+            sky.engine.run("type hello Blu and press enter")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+            assertEquals(sky.status, "hello Blu", box.text.toString())
+            assertEquals(sky.status, 1, submitted)
+            sky.engine.run("press enter")
+            assertEquals(2, submitted)
+            assertNull(KeyboardRequest.text("type hello and do not press enter"))
+        } finally {
+            host.destroy()
+        }
+    }
+
+    @Test
     fun movedRowIsReacquiredByName() =
         conversation(
             Apps.WA,

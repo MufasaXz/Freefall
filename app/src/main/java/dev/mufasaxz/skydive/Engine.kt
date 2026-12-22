@@ -607,6 +607,10 @@ class Engine(private val sky: Sky) {
                 sky.ui?.endSpeech()
                 return launch(intent, "Opening $name.", quiet = true)
             }
+            if (KeyboardRequest.only(s)) return enterKey(null, fromPeer)
+            KeyboardRequest.text(input)?.let {
+                return enterKey(it, fromPeer)
+            }
             WebQuery.parse(input)?.let {
                 if (!fromPeer) sky.recent.rememberAction(input)
                 return webSearch(it, fromPeer)
@@ -995,8 +999,7 @@ class Engine(private val sky: Sky) {
             Touch.parse(s)?.let {
                 return gesture(it)
             }
-            if (s in setOf("keyboard enter", "press enter", "tap enter", "submit search"))
-                return enterKey()
+
             if (
                 s in setOf("take screenshot", "take a screenshot", "screenshot", "capture screen")
             ) {
@@ -1419,27 +1422,38 @@ class Engine(private val sky: Sky) {
         }
     }
 
-    private fun enterKey() {
-        if (android.os.Build.VERSION.SDK_INT < 30)
-            return status("Keyboard actions need Android 11.")
+    private fun enterKey(text: String?, remote: Boolean) {
+        val service = screen ?: return status("Enable screen assistance first.")
         val field =
-            items.singleOrNull { it.isFocused && it.isEditable && !it.isPassword }
-                ?: return status("Focus a text field first.")
-        val window = field.windowId
-        val value = field.text?.toString()
-        guard("Press Enter?", "This could submit a form or send a message.") {
-            if (
-                root?.windowId != window ||
-                    !field.refresh() ||
-                    !field.isFocused ||
-                    field.isPassword ||
-                    !field.isVisibleToUser ||
-                    field.text?.toString() != value ||
-                    !field.performAction(Node.AccessibilityAction.ACTION_IME_ENTER.id)
-            )
-                status("I couldn’t press Enter in that field.")
-            else status("Enter pressed. Check the result.")
+            items.singleOrNull {
+                it.isFocused && it.isEditable && !it.isPassword && !secretInput(it.inputType)
+            } ?: return status("Focus a text field first.")
+        val editor = VerifiedField(field)
+        val value = field.text?.toString().orEmpty()
+        val action: () -> Unit = {
+            if (text != null)
+                sequence = scope.launch { status(editor.apply(service, text, submit = true)) }
+            else if (service.submitEditor(field, value)) status("Enter pressed.")
+            else status("I couldn’t press Enter in that field.")
         }
+        val risky =
+            Goal.blocked(
+                field.hintText.toString() +
+                    " " +
+                    field.viewIdResourceName.orEmpty().replace('_', ' ')
+            )
+        if (
+            !risky &&
+                (!remote || sky.prefs.contains("review")) &&
+                (text == null || editor.empty) &&
+                !Dictation.requiresReview(text ?: value, sky.reviews, null)
+        )
+            return action()
+        guard(
+            if (text == null) "Press Enter?" else "Type and press Enter?",
+            text ?: "This could submit a form or send a message.",
+            action,
+        )
     }
 
     private fun gesture(touch: Touch) {
