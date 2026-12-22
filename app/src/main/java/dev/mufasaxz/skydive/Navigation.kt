@@ -270,6 +270,56 @@ class Page(val window: Int, val controls: List<Control>) {
         return uniqueRow { it.clickable && !it.editable && it.name == "next" }
     }
 
+    internal fun smsSend(number: String, body: String): Int? {
+        val headers =
+            controls.filter {
+                !it.editable &&
+                    it.id in
+                        setOf(
+                            "action_bar_title",
+                            "conversation_title",
+                            "toolbar_title",
+                            "recipient_name",
+                            "recipient_chip",
+                            "contact_name",
+                            "conversation_name",
+                        )
+            }
+        val user = headers.singleOrNull() ?: return null
+        if (
+            !user.top ||
+                MessageAddress.number(user.label) != number ||
+                controls.any { it.search || it.selected || it.checked == true }
+        )
+            return null
+        val field = controls.singleOrNull { it.editable } ?: return null
+        if (
+            field.value != body ||
+                field.id !in
+                    setOf(
+                        "compose_message_text",
+                        "message_text",
+                        "embedded_text_editor",
+                        "text_editor",
+                        "sms_text",
+                    )
+        )
+            return null
+        return uniqueRow {
+            it.clickable &&
+                !it.editable &&
+                it.id in setOf("send_message_button", "send_button", "send_sms") &&
+                it.name in
+                    setOf(
+                        "send",
+                        "send message",
+                        "send sms",
+                        "send text message",
+                        "send sms message",
+                    )
+        }
+    }
+
     fun mediaSend(name: String): Int? {
         val recipientIds =
             setOf(
@@ -305,7 +355,17 @@ class Page(val window: Int, val controls: List<Control>) {
         )
             return null
         return uniqueRow {
-            it.clickable && !it.editable && it.name in setOf("send", "send photo", "send image")
+            it.clickable &&
+                !it.editable &&
+                it.name in
+                    setOf(
+                        "send",
+                        "send photo",
+                        "send image",
+                        "send video",
+                        "send document",
+                        "send file",
+                    )
         }
     }
 
@@ -741,6 +801,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         throw Changed("I couldn’t verify one result for $query. Check the results.")
     }
 
+    internal suspend fun sendSms(number: String, body: String): String {
+        val manual = "Check the recipient and press Send in Messages."
+        val (page, i) = waitFor(manual) { it.smsSend(number, body) ?: -1 }
+        val before = nodes[i].rect()
+        review("Send a message to $number?", body)
+        val fresh = snapshot() ?: throw Changed(manual)
+        val button = fresh.smsSend(number, body) ?: throw Changed(manual)
+        if (
+            fresh.window != page.window ||
+                fresh.controls != page.controls ||
+                nodes[button].rect() != before
+        )
+            throw Changed(manual)
+        act(fresh, button)
+        return "Send pressed in Messages. Check the conversation for delivery."
+    }
+
     internal suspend fun section(route: AppSection, app: String): String {
         val help = "Open $app’s main screen and try again."
         val (initial, _) = waitFor(help) { if (it.controls.isEmpty()) -1 else 0 }
@@ -822,13 +899,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 else -1
             }
         val manual = "Check $name and the attachment before sending."
-        if (!image) return manual
         selected.mediaNext(name)?.let { act(selected, it) }
         val (preview, send) = waitFor(manual) { it.mediaSend(name) ?: -1 }
         val box = nodes[send].rect()
         review(
-            "Send photo to $name?",
-            "Check the image and recipient in the app. This will tap Send once.",
+            "Send ${if(image) "photo" else "file"} to $name?",
+            "Check the attachment and recipient. This will tap Send once.",
         )
         val fresh = snapshot() ?: throw Changed(manual)
         val j = fresh.mediaSend(name) ?: throw Changed(manual)

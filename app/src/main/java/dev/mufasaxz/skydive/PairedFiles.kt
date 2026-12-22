@@ -282,8 +282,12 @@ internal class PairedFiles(
             val spec =
                 ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, file)
-                    put(MediaStore.MediaColumns.MIME_TYPE, android.webkit.MimeTypeMap.getSingleton()
-                        .getMimeTypeFromExtension(file.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream")
+                    put(
+                        MediaStore.MediaColumns.MIME_TYPE,
+                        android.webkit.MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(file.substringAfterLast('.', "").lowercase())
+                            ?: "application/octet-stream",
+                    )
                     put(
                         MediaStore.MediaColumns.RELATIVE_PATH,
                         Environment.DIRECTORY_DOWNLOADS + "/Freefall",

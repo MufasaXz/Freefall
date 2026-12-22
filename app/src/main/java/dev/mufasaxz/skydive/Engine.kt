@@ -99,6 +99,8 @@ class Engine(private val sky: Sky) {
         sky.ui?.stopCapture()
         sky.picker = null
         pendingBluetooth = null
+        pendingRecipient = null
+        pendingFile = null
         sky.pendingView = null
         sky.pendingTorch = null
         job?.cancel()
@@ -284,6 +286,16 @@ class Engine(private val sky: Sky) {
                     return radio(request)
             }
             return status("Enter private details on this phone.")
+        }
+        if (!fromPeer && !sky.guide) {
+            MediaShare.parse(text)?.let { request ->
+                cancel()
+                return media(request)
+            }
+            MessageAddress.draft(input)?.let { (to, body) ->
+                cancel()
+                return recipient(to) { number -> sms(number, body) }
+            }
         }
         if (!fromPeer) {
             val peers = mesh?.peers?.keys.orEmpty()
@@ -1880,14 +1892,152 @@ class Engine(private val sky: Sky) {
             }
     }
 
+    private var pendingRecipient: ((Main) -> Unit)? = null
+    private var pendingFile: PendingFile? = null
+
+    private class PendingFile(
+        val type: String,
+        val destination: FollowUp,
+        val links: Map<String, Mesh.Link>,
+        val address: String?,
+    ) {
+        val id = java.util.UUID.randomUUID().toString()
+    }
+
+    internal fun resumeRecipient(ui: Main) {
+        val callback = pendingRecipient ?: return
+        pendingRecipient = null
+        callback(ui)
+    }
+
+    private fun recipient(to: String, action: (String) -> Unit) {
+        MessageAddress.number(to)?.let {
+            return action(it)
+        }
+        if (!FollowUp.validName(to) || to.none(Char::isLetter))
+            return status("Give me a phone number or one saved contact.")
+        val step = generation
+        pendingRecipient = { ui ->
+            ui.lookupMessageContact(to) { number ->
+                if (step == generation && sky.unlocked && !sky.guide) {
+                    if (number != null) action(number)
+                    else
+                        status(
+                            "I need one exact contact with one number. You can also say the number."
+                        )
+                }
+            }
+        }
+        sky.ui?.let(::resumeRecipient) ?: sky.bringUp()
+    }
+
+    private fun sms(number: String, body: String) {
+        val pkg =
+            android.provider.Telephony.Sms.getDefaultSmsPackage(sky)
+                ?: return status("Choose a default Messages app first.")
+        if (body.isBlank() || body.length > 4000) return status("Use a shorter message.")
+        launch(MessageAddress.text(pkg, number, body), "Check the number and message in Messages.")
+        val service = screen ?: return
+        sequence =
+            scope.launch {
+                try {
+                    status(Navigation(service, pkg).sendSms(number, body))
+                } catch (_: Exception) {
+                    ensureActive()
+                    status("Check the recipient and press Send in Messages.")
+                }
+            }
+    }
+
+    private fun targets(request: FollowUp): Map<String, Mesh.Link>? {
+        if (request.app != null) return emptyMap()
+        val mesh = sky.session?.mesh ?: return null
+        if (MediaShare.multiple(request.to)) return mesh.peers.toMap().takeIf { it.size == 2 }
+        val name = mesh.identify(request.to) ?: return null
+        return mapOf(name to (mesh.peers[name] ?: return null))
+    }
+
+    private fun media(request: MediaShare) {
+        val destination = request.destination
+        val links =
+            targets(destination)
+                ?: return status("Check the connected phones and say who to send it to.")
+        val pkg = destination.app
+        val name = destination.to
+        if (pkg == FollowUp.GMAIL && !FollowUp.address(name))
+            return status("Name one email address.")
+        if (pkg != null && pkg != FollowUp.GMAIL && name.isNotBlank() && !FollowUp.validName(name))
+            return status("Name one recipient.")
+        fun prepare(number: String?) {
+            if (!sky.unlocked) return
+            val file = PendingFile(request.type, destination, links, number)
+            if (request.visible && request.type == "image/*" && sky.ui != null) {
+                sky.ui?.keepSketch()
+                val selected = sky.ui?.selectedImage
+                val recent = sky.recent.get(FollowUp.Kind.IMAGE)
+                if (selected == null && recent is RecentOutput.Result.Paper)
+                    return handoff(destination)
+                val image = selected ?: (recent as? RecentOutput.Result.Image)?.uri ?: sky.lastPhoto
+                if (image != null) {
+                    deliver(file, image)
+                    if (selected != null) sky.ui?.clearAttachment()
+                    return
+                }
+            }
+            pendingFile = file
+            sky.picker = Sky.Picker(null, request.type, null, shareId = file.id)
+            sky.ui?.checkPicker() ?: sky.bringUp()
+        }
+        if (pkg == FollowUp.SMS && name.isNotBlank()) recipient(name, ::prepare) else prepare(null)
+    }
+
+    internal fun picked(id: String, uri: android.net.Uri?) {
+        val file = pendingFile?.takeIf { it.id == id } ?: return status("File request expired.")
+        pendingFile = null
+        if (uri != null && sky.unlocked) deliver(file, uri)
+    }
+
+    private fun deliver(file: PendingFile, uri: android.net.Uri) {
+        if (!sky.unlocked || sky.guide || uri.scheme != "content") return
+        val links = file.links
+        val pkg = file.destination.app
+        val name = file.destination.to
+        if (pkg == null) {
+            val mesh = sky.session?.mesh ?: return status("Phone disconnected.")
+            val send = { mesh.files.send(uri, links) }
+            if (sky.reviews) return guard("Send this file?", links.keys.joinToString(), send)
+            return send()
+        }
+        val i = attachment(sky, uri, file.type)
+        when (pkg) {
+            FollowUp.SMS -> {
+                val messages =
+                    android.provider.Telephony.Sms.getDefaultSmsPackage(sky)
+                        ?: return status("Choose a default Messages app first.")
+                i.setPackage(messages)
+                file.address?.let { i.putExtra("address", it) }
+                return launch(i, "Check the attachment and recipient in Messages.")
+            }
+            FollowUp.GMAIL ->
+                return launch(
+                    i.setPackage(pkg).putExtra(Intent.EXTRA_EMAIL, arrayOf(name)),
+                    "Review the attachment in Gmail.",
+                )
+        }
+        i.setPackage(pkg)
+        launch(i, if (name.isBlank()) "Choose a recipient." else "Choose $name in the sharing app.")
+        if (name.isNotBlank() && screen != null)
+            selectShareTarget(pkg, name, file.type == "image/*")
+    }
+
     private fun handoff(request: FollowUp, prepared: Boolean = false) {
         val mesh = sky.session?.mesh
         val pkg = request.app
         val peer = if (pkg == null) mesh?.identify(request.to) else null
         val to = request.to
-        val link = peer?.let { mesh?.peers?.get(it) }
-        if (pkg == null && link == null)
-            return status("Name a connected phone or say “Send this to Maya on WhatsApp”.")
+        val bound =
+            targets(request)
+                ?: return status("Name a connected phone or say “Send this to Maya on WhatsApp”.")
         if (request.kind == FollowUp.Kind.REPEAT) {
             val command =
                 sky.recent.action()
@@ -1918,7 +2068,8 @@ class Engine(private val sky: Sky) {
                         )
                             return@launch
                         sky.recent.image(sky.packageName, "image/png", png)
-                        handoff(request, prepared = true)
+                        if (targets(request) == bound) handoff(request, prepared = true)
+                        else status("The phone connection changed.")
                     } finally {
                         png.fill(0)
                     }
@@ -1933,32 +2084,51 @@ class Engine(private val sky: Sky) {
         if (pkg != null && pkg != FollowUp.GMAIL && to.isNotBlank() && !FollowUp.validName(to))
             return status("Name one contact, group or channel.")
         if (image != null) {
-            if (pkg == FollowUp.GMAIL) {
-                val i =
-                    attachment(sky, image, "image/*")
-                        .setPackage(pkg)
-                        .putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
-                return guard("Open a Gmail draft?", "Attach the current image for $to.") {
-                    launch(i, "Review the image in Gmail.")
-                }
-            }
-            val ui = sky.ui ?: return status("Open Freefall to review the image.")
-            ui.reviewCapture(
-                image,
-                Sky.Picker(peer, "image/*", pkg, source = link, recipient = to.ifBlank { null }),
-            )
-            if (picked != null) ui.clearAttachment()
+            fun send(number: String?) =
+                deliver(PendingFile("image/*", request, bound, number), image)
+            if (pkg == FollowUp.SMS && to.isNotBlank()) recipient(to, ::send) else send(null)
+            if (picked != null) sky.ui?.clearAttachment()
             return
         }
         val copy = result as RecentOutput.Result.Text
         val body = copy.words
-        if (pkg == null && peer != null && link != null && mesh != null) {
+        if (pkg == null && mesh != null) {
             if (!copy.prices && !shareable(body)) return status("Keep private codes on this phone.")
-            return guard("Share with $peer?", body) {
-                if (mesh.peers[peer] === link && sky.recent.get(request.kind) === result) {
-                    if (copy.prices || body.length > 3500) mesh.sendNote(peer, body)
-                    else mesh.sendText(peer, body)
+            return guard("Share with ${bound.keys.joinToString()}?", body) {
+                if (
+                    bound.all { (n, l) -> mesh.peers[n] === l } &&
+                        sky.recent.get(request.kind) === result
+                ) {
+                    bound.keys.forEach { dest ->
+                        if (copy.prices || body.length > 3500) mesh.sendNote(dest, body)
+                        else mesh.sendText(dest, body)
+                    }
                 }
+            }
+        }
+        if (pkg == FollowUp.SMS) return recipient(to) { number -> sms(number, body) }
+        if (pkg in setOf(Apps.WA, Apps.BUSINESS)) {
+            val number = MessageAddress.number(to)
+            if (number != null) {
+                val normalized =
+                    if (number.startsWith("+")) number
+                    else
+                        android.telephony.PhoneNumberUtils.formatNumberToE164(
+                            number,
+                            Regions.selected(sky),
+                        )
+                if (normalized == null) return status("Include the country code for WhatsApp.")
+                val link =
+                    android.net.Uri.Builder()
+                        .scheme("whatsapp")
+                        .authority("send")
+                        .appendQueryParameter("phone", normalized.removePrefix("+"))
+                        .appendQueryParameter("text", body)
+                        .build()
+                return launch(
+                    Intent(Intent.ACTION_VIEW, link).setPackage(pkg),
+                    "Check the number and press Send in WhatsApp.",
+                )
             }
         }
         if (pkg == FollowUp.GMAIL)

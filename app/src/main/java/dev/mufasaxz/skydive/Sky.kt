@@ -84,6 +84,8 @@ class Sky : Application() {
                             prefs.getStringSet("known", emptySet()).orEmpty(),
                         ) != null ||
                         AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
+                        MediaShare.parse(text) != null ||
+                        MessageAddress.draft(text) != null ||
                         FollowUp.parse(text) != null ||
                         NumberCommand.parse(text) != null ||
                         BackgroundMusic.destination(text) != null ||
@@ -166,6 +168,7 @@ class Sky : Application() {
         val openAfter: Boolean = false,
         val viewZoom: Int = 1,
         val previewOnly: Boolean = false,
+        val shareId: String? = null,
     )
 
     internal var lastPhoto: android.net.Uri? = null

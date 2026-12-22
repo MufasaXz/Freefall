@@ -22,6 +22,7 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
 
     companion object {
         const val GMAIL = "com.google.android.gm"
+        const val SMS = "sms"
         private val repeat =
             Regex(
                 """(?i)^(?:do|repeat|run) (?:it|that|this|the same|same|the same task|the same thing|that task|the last task)(?: again)? (?:on|using) (.{1,48})$"""
@@ -33,19 +34,28 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
                 """(?i)^(?:share|send|forward|post|mail|email) (it|(?:that|this|the|my|the last|your last)(?: $noun)?|price comparison) ((?:in|to|on|via|with|using|through) .+)$"""
             )
         private const val appName =
-            """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|wa|tele ?gram|tg|g ?mail|google mail)"""
+            """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|wa|tele ?gram|tg|g ?mail|google mail|(?:google )?(?:messages?|messaging|sms|text messages?))"""
         private val appFirst =
             Regex(
-                """(?i)^(?:on|using|through|via|in|to) (?:my )?($appName)(?: app)?(?: (?:on|in|to|with) (.+))?$"""
+                """(?i)^(?:on|using|through|via|in|to) (?:(?:my|the) )?($appName)(?: app)?(?: (?:on|in|to|with) (.+))?$"""
             )
         private val appLast =
             Regex(
-                """(?i)^(?:to|with|in|on) (.+?) (?:on|via|through|in|using|with) (?:my )?($appName)(?: app)?$"""
+                """(?i)^(?:to|with|in|on) (.+?) (?:on|via|through|in|using|with) (?:(?:my|the) )?($appName)(?: app)?$"""
             )
         private val email = Regex("""[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24}""")
 
         fun parse(words: String): FollowUp? {
-            val text = words.trim().trimEnd('!', '?', '.')
+            val text =
+                words
+                    .trim()
+                    .trimEnd('!', '?', '.')
+                    .replaceFirst(
+                        Regex(
+                            """(?i)^(share|send|forward) (?=(?:through|via|on|using|to|with) )"""
+                        ),
+                        "$1 this ",
+                    )
             if (text.length > 240) return null
             repeat.matchEntire(text)?.let {
                 return FollowUp(Kind.REPEAT, null, it.groupValues[1])
@@ -78,11 +88,16 @@ internal data class FollowUp(val kind: Kind, val app: String?, val to: String) {
                 return FollowUp(kind, GMAIL, raw)
             if (app == null) return FollowUp(kind, null, raw)
             val pkg =
-                if (Apps.canonical(app) == "gmail") GMAIL else Apps.messenger(app) ?: return null
+                when {
+                    Apps.canonical(app) == "gmail" -> GMAIL
+                    Regex("""(?i)(?:google )?(?:messages?|messaging|sms|text messages?)""")
+                        .matches(app) -> SMS
+                    else -> Apps.messenger(app) ?: return null
+                }
             val target =
                 raw.replaceFirst(
                         Regex(
-                            """(?i)^(?:(?:this|the|my) )?(?:group|grp|channel|chat|person|user|username|contact)(?: named| called)? """
+                            """(?i)^(?:(?:this|the|my) )?(?:group|grp|channel|chat|person|user|username|contact|phone number|number)(?: named| called)? """
                         ),
                         "",
                     )
