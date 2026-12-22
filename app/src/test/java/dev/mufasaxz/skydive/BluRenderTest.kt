@@ -457,10 +457,9 @@ class BluRenderTest {
             ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
         )
         all(root).filterIsInstance<TextView>().first { it.text == "Compare prices" }.performClick()
-        assertEquals(
-            "Blu",
-            org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.data?.getQueryParameter("q"),
-        )
+        val next = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity
+        assertEquals(ResearchPage::class.java.name, next.component!!.className)
+        assertEquals("Blu", next.getStringExtra("q"))
         host.pause().stop().destroy()
     }
 

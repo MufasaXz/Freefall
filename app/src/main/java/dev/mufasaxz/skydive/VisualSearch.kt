@@ -249,13 +249,18 @@ class VisualSearch : ComponentActivity() {
             }
         add(query)
         val row = LinearLayout(this)
-        val site = button(store.title) {}
+        fun displayName() = if (store == Shop.GOOGLE) "All stores" else store.title
+        val site = button(displayName()) {}
         site.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Search in")
-                .setItems(Shop.entries.map { it.title }.toTypedArray()) { _, i ->
+                .setItems(
+                    Shop.entries
+                        .map { if (it == Shop.GOOGLE) "All stores" else it.title }
+                        .toTypedArray()
+                ) { _, i ->
                     store = Shop.entries[i]
-                    site.text = store.title
+                    site.text = displayName()
                     ready()
                 }
                 .show()
@@ -273,7 +278,8 @@ class VisualSearch : ComponentActivity() {
                     query.error = "Use a product name"
                     return@button
                 }
-                if (sky.screen == null) {
+                if (store == Shop.GOOGLE) ResearchPage.open(this, Research(words))
+                else if (sky.screen == null) {
                     runCatching { startActivity(store.search(words)) }
                         .onFailure {
                             note.text = "No shopping app or browser is available."
