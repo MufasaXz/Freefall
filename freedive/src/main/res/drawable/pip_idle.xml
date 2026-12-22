@@ -1,6 +1,5 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@drawable/blu_body"/>
-    <item android:drawable="@drawable/blu_badge"/>
     <item android:drawable="@drawable/blu_arm"/>
     <item android:drawable="@drawable/blu_arm_right"/>
     <item android:drawable="@drawable/blu_eyes"/>

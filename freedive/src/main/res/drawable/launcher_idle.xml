@@ -1,0 +1,8 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/launcher_body"/>
+    <item android:drawable="@drawable/launcher_badge"/>
+    <item android:drawable="@drawable/launcher_arm"/>
+    <item android:drawable="@drawable/launcher_arm_right"/>
+    <item android:drawable="@drawable/blu_eyes"/>
+    <item android:drawable="@drawable/blu_smile"/>
+</layer-list>

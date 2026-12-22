@@ -65,6 +65,11 @@ object Apps {
             "photos" to "com.google.android.apps.photos",
             "phonepe" to "com.phonepe.app",
             "instagram" to "com.instagram.android",
+            "amazon" to Shop.AMAZON.pkg,
+            "amazonindia" to Shop.AMAZON.pkg,
+            "flipkart" to Shop.FLIPKART.pkg,
+            "myntra" to Shop.MYNTRA.pkg,
+            "meesho" to Shop.MEESHO.pkg,
         )
 
     fun canonical(raw: String): String {
@@ -88,6 +93,7 @@ object Apps {
                 val label = key(it.label)
                 val score =
                     when {
+                        spoken.contains('.') && spoken.equals(it.pkg, true) -> 120
                         packages[q] == it.pkg -> 110
                         raw == label -> 105
                         q == label -> 100

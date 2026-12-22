@@ -13,27 +13,23 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 
 /** Only data files come from the network. Each download is pinned before extraction. */
 class VoicePacks(private val home: File) {
-    enum class Pack(val title: String, val url: String, val size: Long, val sha: String) {
+    enum class Pack(val url: String, val size: Long, val sha: String) {
         WAKE(
-            "Wake detection",
             "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
             41205931,
             "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
         ),
         COMMANDS(
-            "Speech recognition",
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
             59721011,
             "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
         ),
         SPEAKER(
-            "Spoken replies",
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
             67169893,
             "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
         ),
         INDIA(
-            "Indian English",
             "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip",
             37573330,
             "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7",
@@ -73,35 +69,67 @@ class VoicePacks(private val home: File) {
                     File(narrator, "tokens.txt").isFile
         }
 
-    suspend fun ensure(indian: Boolean = false, report: suspend (String) -> Unit) =
+    /** One percentage for the remaining set, including bytes from resumable transfers. */
+    internal class Progress(private val total: Long) {
+        private var previous = -1L
+
+        fun update(bytes: Long): String? {
+            // Verification and installation follow the final byte.
+            val percent = (bytes * 100 / total).coerceIn(0L, 99L)
+            if (percent <= previous) return null
+            previous = percent
+            return "Downloading dependencies · $percent%"
+        }
+
+        fun retry(): String {
+            previous = -1L
+            return "Connection interrupted · Retrying…"
+        }
+    }
+
+    suspend fun ensure(
+        indian: Boolean = false,
+        speaker: Boolean = true,
+        report: suspend (String) -> Unit,
+    ) =
         lock.withLock {
             val wake = if (indian) Pack.INDIA else Pack.WAKE
-            for (p in listOf(wake, Pack.COMMANDS, Pack.SPEAKER)) {
-                if (installed(p)) continue
+            val pending =
+                listOfNotNull(wake, Pack.COMMANDS, Pack.SPEAKER.takeIf { speaker })
+                    .filterNot(::installed)
+            if (pending.isEmpty()) return@withLock
+            val progress = Progress(pending.sumOf { it.size })
+            var completed = 0L
+            for (p in pending) {
                 val partial = File(home, p.name + ".partial")
                 if (home.usableSpace < 160_000_000L) throw IOException("storage")
                 for (attempt in 1..3) {
                     currentCoroutineContext().ensureActive()
                     try {
                         if (partial.length() > p.size) partial.delete()
-                        if (partial.length() < p.size) download(p, partial, report)
-                        report("Installing ${p.title.lowercase()}…")
+                        if (partial.length() < p.size) {
+                            download(p, partial) { bytes ->
+                                progress.update(completed + bytes)?.let { report(it) }
+                            }
+                        }
+                        if (p == pending.last()) report("Finishing setup…")
                         install(p, partial)
                         check(installed(p))
+                        completed += p.size
                         partial.delete()
                         break
                     } catch (e: IOException) {
                         if (partial.length() >= p.size) partial.delete()
                         if (attempt == 3) throw e
-                        report("Connection interrupted · Retrying ${p.title.lowercase()}…")
+                        report(progress.retry())
                         delay(2000L * attempt)
                     }
                 }
             }
         }
 
-    private suspend fun download(p: Pack, file: File, report: suspend (String) -> Unit) {
-        report("Downloading ${p.title.lowercase()}…")
+    private suspend fun download(p: Pack, file: File, report: suspend (Long) -> Unit) {
+        report(file.length())
         val connection = URL(p.url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 20000
@@ -118,7 +146,6 @@ class VoicePacks(private val home: File) {
                 throw IOException("Download $status")
             }
             var total = if (append) offset else 0L
-            var percent = -1L
             connection.inputStream.use { input ->
                 file.outputStreamFor(append).use { out ->
                     val data = ByteArray(131072)
@@ -129,12 +156,7 @@ class VoicePacks(private val home: File) {
                         total += n
                         if (total > p.size) throw IOException("Unexpected model size")
                         out.write(data, 0, n)
-                        if (total * 100 / p.size != percent) {
-                            percent = total * 100 / p.size
-                            report(
-                                "${p.title} · ${if (p == Pack.INDIA) 1 else p.ordinal+1}/3 · $percent%"
-                            )
-                        }
+                        report(total)
                     }
                 }
             }

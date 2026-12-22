@@ -6,6 +6,8 @@ import android.graphics.*
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import dev.freedive.BluFigure
+import dev.freedive.BluPose.Move
 import kotlin.math.*
 
 /** All keyframes use elapsed seconds. The display supplies the frame cadence. */
@@ -16,9 +18,10 @@ internal object Arrival {
     }
 
     fun rise(t: Float): Float {
-        val u = ((t - 1.16f) / .77f).coerceIn(0f, 1f)
-        return (1 - (1 - u) * (1 - u)) * 1.12f - .15f * ease((t - 2f) / .32f) +
-            .03f * ease((t - 2.32f) / .25f)
+        // The reference crests at frame 115, compresses on 140 and then drifts.
+        val u = ((t - 1.325f) / .592f).coerceIn(0f, 1f)
+        return (1 - (1 - u) * (1 - u)) * 1.125f - .145f * ease((t - 1.958f) / .367f) +
+            .02f * ease((t - 2.325f) / .233f)
     }
 
     fun blink(t: Float): Float {
@@ -27,18 +30,25 @@ internal object Arrival {
     }
 }
 
-class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boolean = true) :
+class BluIntro
+@JvmOverloads
+constructor(c: Context, private val greeting: Boolean = true, private val chat: Boolean = false) :
     View(c) {
-    private fun part(id: Int) = requireNotNull(context.getDrawable(id)).mutate()
+    private val figure = BluFigure(c)
+    private val previous = dev.freedive.BluPose()
+    private var moveIndex = -1
+    private var lastFrame = -1f
+    private var listening = 0f
+    private var attention = 0f
+    private var thought = 0f
+    private val accent = c.palette().accent
+    var thinking = false
+        set(value) {
+            field = value
+            invalidate()
+        }
 
-    private val shell = part(dev.freedive.R.drawable.blu_body)
-    private val wink = part(dev.freedive.R.drawable.blu_wink)
-    private val eyes = part(dev.freedive.R.drawable.blu_eyes)
-    private val smile = part(dev.freedive.R.drawable.blu_smile)
-    private val left = part(dev.freedive.R.drawable.blu_arm)
-    private val right = part(dev.freedive.R.drawable.blu_arm_right)
-    private val badge = part(dev.freedive.R.drawable.blu_badge)
-    private val parts = listOf(shell, eyes, wink, smile, left, right, badge)
+    private var level = 0f
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
@@ -83,7 +93,7 @@ class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boole
         )
 
     init {
-        contentDescription = "Make Blu hop"
+        contentDescription = "Tap Blu for another move"
         isFocusable = true
         isClickable = true
     }
@@ -92,15 +102,17 @@ class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boole
         size =
             min(w * (if (greeting) .555f else .51f), h * (if (greeting) .53f else .81f))
                 .coerceAtLeast(1f)
-        val r = (size / 2).roundToInt()
-        for (part in parts) part.setBounds(-r, -r, r, r)
+        figure.resize(size)
     }
 
     private fun elapsed() = timeline?.invoke() ?: ((SystemClock.uptimeMillis() - start) / 1000f)
 
     override fun performClick(): Boolean {
         super.performClick()
+        if (start < 0) start = SystemClock.uptimeMillis()
+        previous.blend(figure.pose, 1f)
         tapped = elapsed()
+        moveIndex = (moveIndex + 1) % Move.entries.size
         invalidate()
         return true
     }
@@ -116,82 +128,144 @@ class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boole
         return super.onTouchEvent(event)
     }
 
+    private fun gesture(age: Float, weight: Float) {
+        val pose = figure.pose
+        // Taps take priority and restart the quiet interval between spontaneous gestures.
+        if (moveIndex >= 0 && age - tapped < 5f) {
+            pose.play(Move.entries[moveIndex], age - tapped)
+            return
+        }
+        if (greeting && moveIndex < 0) {
+            if (age < 5.25f) pose.play(Move.WAVE, age - 2.72f)
+            else pose.play(Move.BOW, (age - 5.25f) % 7.15f, .7f)
+            return
+        }
+        val time = if (moveIndex < 0) age - .65f else age - tapped - 5f
+        if (time >= 0f) {
+            val slot = (time / 6.7f).toInt()
+            val index = (moveIndex + 1 + slot) % Move.entries.size
+            pose.play(Move.entries[index], time % 6.7f, weight)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (start < 0) start = SystemClock.uptimeMillis()
         val animate = ValueAnimator.areAnimatorsEnabled()
         val age = if (animate) elapsed() else 3.7f
-        val t = age + if (greeting) 0f else 3.66f
-        if (animate && isShown) postInvalidateOnAnimation()
-        if (t < 1.16f) return
-        val travel = Arrival.rise(t)
-        val flight = Arrival.ease((t - 1.31f) / .41f)
-        val pulse = if (live) sky.level.coerceIn(0f, 1f) else 0f
-        val dip = exp(-((t - 2.33f) * 10).pow(2))
-        val hop =
-            (age - tapped).let {
-                if (animate && it in 0f..0.62f) sin(it / .62f * PI.toFloat()) else 0f
+        val t =
+            when {
+                greeting -> age
+                chat -> 1.34f + age + .52f * minOf(age, 1f)
+                else -> age + 3.66f
             }
-        val head = if (age - pressed < 1.2f) look else sin(t * 1.65f) * .48f + cos(t * .73f) * .35f
-        val turn =
-            (1 - Arrival.ease((t - 1.75f) / .65f)) * .95f + head * Arrival.ease((t - 1.75f) / .65f)
-        val x = width * .5f + size * .022f * sin(t * 1.54f)
+        if (animate && isShown) postInvalidateOnAnimation()
+        if (t < 1.325f) return
+        val travel = Arrival.rise(t)
+        val flight = Arrival.ease((t - 1.56f) / .246f)
+        val emerge = Arrival.ease((t - 1.35f) / .088f)
+        val spring = exp(-((t - 1.675f) * 12).pow(2))
+        val dip = exp(-((t - 2.33f) * 10).pow(2))
+        val step = if (lastFrame < 0) 1f else (age - lastFrame).coerceIn(0f, .1f)
+        lastFrame = age
+        val ease = if (animate) 1 - exp(-step * 10f) else 1f
+        listening += ((if (live) 1f else 0f) - listening) * ease
+        thought += ((if (thinking) 1f else 0f) - thought) * ease
+        attention += ((if (typing) 1f else 0f) - attention) * ease
+        level += ((if (animate && live) sky.level.coerceIn(0f, 1f) else 0f) - level) * ease
+        val x = width * .5f + size * .018f * sin(t * 1.54f)
         val y =
-            height * (if (greeting) .682f else .504f) +
-                (1 - travel) * (height * .72f + size * 1.05f) +
-                size * (.022f * sin(t * 2.55f) - hop * .15f)
-        val scale = .43f + .57f * flight + pulse * .054f
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.scale(scale * (1 + .078f * dip), scale * (1 - .112f * dip))
-        canvas.rotate(-turn * 4.6f + 2f * sin(t * 2.7f) + hop * 6f)
+            height * (if (greeting) .715f else .504f) +
+                (1 - travel) * (if (greeting) height * .72f + size * .82f else height * .51f) +
+                size * .02f * sin(t * 2.55f)
+        val scale = .43f + .57f * flight + level * .035f
         if (flight < 1) {
             canvas.save()
-            canvas.scale(size, size)
+            canvas.translate(x, y)
+            val orbSize = size * (.395f + .48f * flight)
+            val squash = .15f * exp(-((t - 1.52f) * 15).pow(2)) - .15f * spring
+            canvas.scale(orbSize * (1 + squash * .6f), orbSize * (1 - squash))
             paint.shader = orb
-            paint.alpha = ((1 - flight) * 255).toInt()
+            paint.alpha = ((1 - flight) * emerge * 255).toInt()
             canvas.drawCircle(0f, 0f, .46f, paint)
             paint.shader = null
             canvas.restore()
         }
         if (flight > 0f) {
-            val alpha = (flight * 255).toInt()
-            for (p in parts) if (p.alpha != alpha) p.alpha = alpha
-            shell.draw(canvas)
-            canvas.save()
-            canvas.translate(
-                turn * size * .102f,
-                size * (if (typing) .043f else sin(t * 2.1f) * .012f),
-            )
-            canvas.scale(1 - abs(turn) * .07f, 1f)
-            canvas.save()
-            val openness = if (animate) Arrival.blink(t) else 1f
-            if (openness < .3f) wink.draw(canvas)
-            else {
-                canvas.scale(1f, openness, 0f, -size * .119f)
-                eyes.draw(canvas)
+            val pose = figure.pose
+            pose.reset()
+            if (animate) {
+                val touch = 1 - Arrival.ease((age - pressed - .74f) / .6f)
+                val idle = sin(t * 1.65f) * .48f + cos(t * .73f) * .35f
+                val head = idle * (1 - touch) + look * touch
+                val turn = .95f + (head - .95f) * Arrival.ease((t - 1.75f) / .65f)
+                pose.gazeX = turn * 14f
+                pose.gazeY = sin(t * 2.1f) * 1.8f
+                pose.roll = -turn * 4.6f + 2f * sin(t * 2.7f)
+                pose.stretch = .18f * spring - .102f * dip + .01f * sin(t * 2.4f)
+                pose.openLeft = Arrival.blink(t) * Arrival.ease((flight - .28f) / .63f)
+                pose.openRight = pose.openLeft
+                pose.leftY -= 2.1f * sin(t * 2.1f)
+                pose.rightY -= 2.1f * sin(t * 2.1f + .55f)
+                // Arms trail the upward motion, then float out as the body settles.
+                pose.leftX += 22 * spring - 17 * dip
+                pose.rightX += 17 * dip - 22 * spring
+                pose.leftY -= 22 * dip
+                pose.rightY -= 22 * dip
             }
-            canvas.restore()
-            smile.draw(canvas)
-            canvas.restore()
-            canvas.translate(turn * size * .043f, -size * (.008f * sin(t * 2.1f) + hop * .043f))
-            canvas.save()
-            val beat = 1 + (.025f * sin(t * 3.5f) + pulse * .07f)
-            canvas.scale(beat, beat, 0f, size * .21f)
-            badge.draw(canvas)
-            canvas.restore()
-            canvas.save()
-            canvas.rotate(hop * -9f, -size * .33f, size * .15f)
-            left.draw(canvas)
-            canvas.restore()
-            canvas.rotate(hop * 9f, size * .33f, size * .15f)
-            right.draw(canvas)
+            pose.gazeY += 7 * attention
+            pose.listen(level, listening)
+            pose.think(t, thought)
+            pose.roll += 2.8f * listening * sin(t * 4)
+            pose.rightY -= 3 * listening * sin(t * 4)
+            if (animate) {
+                gesture(age, 1 - maxOf(thought, listening, attention))
+                if (age - tapped < .22f)
+                    pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
+            }
+            figure.draw(canvas, x, y, size * scale, flight)
+            if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
+        }
+        if (greeting && t >= 2.98f) bubble(canvas, t, x, y - size * .57f)
+    }
+
+    private fun signals(canvas: Canvas, t: Float, x: Float, y: Float) {
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(size / 160f, size / 160f)
+        paint.color = accent
+        if (listening > .01f) {
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3.5f
+            repeat(3) { i ->
+                val wave = .5f + .5f * sin(t * 6 - i * 1.2f)
+                val radius = 22f + i * 9 + wave * 1.5f + level * 3
+                paint.alpha = ((95 + 130 * wave) * listening).toInt()
+                canvas.drawArc(
+                    67 - radius,
+                    1 - radius,
+                    67 + radius,
+                    1 + radius,
+                    -31f,
+                    56f,
+                    false,
+                    paint,
+                )
+            }
+            paint.style = Paint.Style.FILL
+        }
+        if (thought > .01f) {
+            repeat(3) { i ->
+                val up = .5f + .5f * sin(t * 5 - i * 1.35f)
+                paint.alpha = ((116 + 130 * up) * thought).toInt()
+                canvas.drawCircle(55 + i * 14f, -52f - 5 * up - 3 * i, 3.6f + 1.6f * up, paint)
+            }
         }
         canvas.restore()
-        if (greeting && t >= 2.88f) bubble(canvas, t, x, y - size * .57f)
     }
 
     private fun bubble(c: Canvas, t: Float, x: Float, y: Float) {
-        val beat = (t - 2.88f) % 7.15f
+        val beat = (t - 2.98f) % 7.15f
         val i =
             when {
                 beat < 2f -> 0
@@ -208,14 +282,23 @@ class BluIntro @JvmOverloads constructor(c: Context, private val greeting: Boole
                 3 -> 3.86f
                 else -> 4.59f
             }
-        val a = Arrival.ease((beat - begin) / .22f)
+        val end =
+            when (i) {
+                0 -> 2f
+                1 -> 3.08f
+                2 -> 3.86f
+                3 -> 4.59f
+                else -> 7.15f
+            }
+        val a = Arrival.ease((beat - begin) / .17f) * Arrival.ease((end - beat) / .10f)
         paint.textSize = 12.6f * density
         val w = paint.measureText(captions[i]) + density * 27
         val h = 33 * density
         val cx = (x - size * .33f).coerceAtLeast(w / 2 + 2 * density)
         c.save()
         c.translate(cx, y - h * .65f)
-        c.scale(.66f + .34f * a, .66f + .34f * a)
+        val pop = .74f + .26f * a + .047f * exp(-((beat - begin - .184f) * 20).pow(2))
+        c.scale(pop, pop)
         paint.color = 0xff808edb.toInt()
         paint.alpha = (a * 60).toInt()
         c.drawCircle(0f, h * .68f, density * 3.5f, paint)

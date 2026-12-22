@@ -156,12 +156,21 @@ class DotSketch(c: Context) : View(c) {
 
     override fun onDraw(canvas: Canvas) {
         prepare()
-        canvas.drawColor(paper)
+        val corner=context.dp(26).toFloat()
+        paint.shader=null
+        paint.style=Paint.Style.FILL
+        paint.color=paper
+        canvas.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),corner,corner,paint)
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=resources.displayMetrics.density
+        paint.color=0x6d9382d9
+        canvas.drawRoundRect(.8f,.8f,width-.8f,height-.8f,corner,corner,paint)
+        paint.style=Paint.Style.FILL
         canvas.save()
         canvas.translate(width / 2f - 50 * scale, height / 2f - 50 * scale)
         canvas.scale(scale, scale)
         paint.shader = null
-        paint.color = 0x253e95d8
+        paint.color = 0x429d8be7
         for (i in 0..100 step 5) for (j in 0..100 step 5) canvas.drawCircle(
             i.toFloat(),
             j.toFloat(),

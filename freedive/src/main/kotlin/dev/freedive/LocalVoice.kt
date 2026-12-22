@@ -19,12 +19,12 @@ internal fun speechIntent(languageTag: String?) = Intent(RecognizerIntent.ACTION
     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
     if (languageTag?.startsWith("en-", ignoreCase = true) == true) {
         // Leave time for a pause between the chat name and the message.
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1250L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1050L)
         if (Build.VERSION.SDK_INT >= 33) {
             val terms = arrayListOf("Freefall", "Blu", "Telegram", "WhatsApp", "YouTube", "selfie",
                 "click a pic", "group chat", "draw on my screen", "sketch", "smiley", "torch")
-            if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru"))
+            if (languageTag.equals("en-IN", true)) terms.addAll(listOf("PhonePe", "cricket", "Mumbai", "Delhi", "Bengaluru", "Hyderabad", "Chennai", "kholo", "karo", "banao", "ek photo", "screen pe"))
             putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, terms)
         }
     }
@@ -147,7 +147,7 @@ class LocalVoice internal constructor(
         false
     }
 
-    internal interface Feedback {
+    interface Feedback {
         fun ready()
         fun level(rmsDb: Float)
         fun processing()
@@ -156,7 +156,7 @@ class LocalVoice internal constructor(
     fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) =
         start(null, onPartial, onFinal, onError)
 
-    internal fun start(
+    fun start(
         feedback: Feedback?,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,

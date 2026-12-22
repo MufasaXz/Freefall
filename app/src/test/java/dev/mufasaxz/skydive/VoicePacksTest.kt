@@ -8,6 +8,18 @@ import org.junit.Test
 
 class VoicePacksTest {
     @Test
+    fun singleDependencyProgressAcrossFilesAndRetries() {
+        val progress = VoicePacks.Progress(1000L)
+        assertEquals("Downloading dependencies · 0%", progress.update(0))
+        assertEquals("Downloading dependencies · 25%", progress.update(255))
+        assertNull(progress.update(259))
+        assertEquals("Downloading dependencies · 64%", progress.update(640))
+        assertEquals("Connection interrupted · Retrying…", progress.retry())
+        assertEquals("Downloading dependencies · 64%", progress.update(640))
+        assertEquals("Downloading dependencies · 99%", progress.update(1000))
+    }
+
+    @Test
     fun rejectsBadDownload() = runBlocking {
         val dir = kotlin.io.path.createTempDirectory().toFile()
         try {
