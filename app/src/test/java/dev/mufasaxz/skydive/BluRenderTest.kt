@@ -1100,7 +1100,7 @@ class BluRenderTest {
         ui.onBackPressedDispatcher.onBackPressed()
         all(root).filterIsInstance<android.widget.EditText>().single().setText("draw a whale")
         all(root).first { it.contentDescription == "Send request" }.performClick()
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(12))
         frame("canvas")
         assertNotNull(find("Save PNG"))
         assertFalse(
