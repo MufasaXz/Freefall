@@ -72,6 +72,23 @@ class PhoneTaskTest {
             .toString()
 
     @Test
+    fun aliasesFollowLiveLinksAndDisconnectOnEitherSide() = connected { sky, mesh, first, _ ->
+        val packets = mutableListOf<JSONObject>()
+        val second = Mesh.Link("spare", "Nearby", { packets.add(JSONObject(it)) }, {})
+        mesh.peers["Spare"] = second
+        assertEquals("Phone 2", mesh.alias(first))
+        assertEquals("Phone 3", mesh.alias(second))
+        assertTrue(mesh.rename(second, "Work"))
+        assertFalse(mesh.rename(second, "Phone 2"))
+        sky.engine.run("disconnect Phone 2")
+        assertEquals(listOf("Work"), mesh.peers.keys.toList())
+        sky.engine.run("on phone three open Chrome")
+        assertEquals("open Chrome", packets.single().getString("value"))
+        sky.engine.run("disconnect Work from main phone")
+        assertTrue(mesh.peers.isEmpty())
+    }
+
+    @Test
     fun routesTheEntireInstructionBeforeAnyLocalHandler() = connected { sky, _, _, packets ->
         installChrome(sky)
         val cases =
@@ -372,7 +389,7 @@ class PhoneTaskTest {
                 .performClick()
             await { sender.status == "Main Phone declined the request." }
             assertNull(shadowOf(receiver).nextStartedActivity)
-            client.disconnect("Main Phone")
+            sender.engine.run("Disconnect from the main phone")
             await { host.peers.isEmpty() }
         } finally {
             second.destroy()

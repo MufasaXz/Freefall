@@ -60,7 +60,47 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val transport: String,
         val send: (String) -> Unit,
         val stop: () -> Unit,
-    )
+    ) {
+        internal var slot = 0
+        internal val lease = token()
+    }
+
+    /** Slots belong to authenticated links, never to a mutable display name. */
+    internal fun alias(link: Link): String {
+        if (link.slot == 0) {
+            val reserved = peers.values.map { it.slot }
+            link.slot = (2..3).firstOrNull { it !in reserved } ?: return ""
+        }
+        return if (link.slot == 1) "Main Phone" else "Phone ${link.slot}"
+    }
+
+    internal fun aliases() = peers.entries.associate { alias(it.value) to it.key }
+
+    internal fun identify(value: String): String? = PhoneTask.peerName(value, peers.keys, aliases())
+
+    internal fun rename(link: Link, input: String): Boolean {
+        val name = Commands.device(input)
+        val old = peers.entries.singleOrNull { it.value === link }?.key ?: return false
+        if (
+            !sky.unlocked ||
+                name.isBlank() ||
+                name != input.trim() ||
+                name.equals(sky.name, true) ||
+                peers.keys.any { it != old && it.equals(name, true) } ||
+                PhoneTask.reserved(name) && !name.equals(alias(link), true)
+        )
+            return false
+        val updated = peers.map { (key, value) -> (if (key == old) name else key) to value }
+        sky.engine.dropPhone(link)
+        sky.ui?.dismissPhone(link)
+        partial.remove(old)
+        peers.clear()
+        peers.putAll(updated)
+        val history = sky.prefs.getStringSet("known", emptySet()).orEmpty() - old
+        sky.prefs.edit().putStringSet("known", (peers.keys + history).take(2).toSet()).apply()
+        update("Renamed $old to $name")
+        return true
+    }
 
     val peers = linkedMapOf<String, Link>()
     private val scope = session.scope
@@ -390,7 +430,13 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private fun add(remote: String, link: Link, localName: String): Boolean {
         if (remote.isBlank() || !sky.unlocked || peers.size >= (if (hosting) 2 else 1)) return false
         if (!hosting) nickname = pairName(localName, listOf(remote))
-        val name = pairName(remote, listOf(sky.name) + peers.keys)
+        link.slot = if (!hosting) 1 else (2..3).first { n -> peers.values.none { it.slot == n } }
+        val auto = alias(link)
+        val name =
+            pairName(
+                if (PhoneTask.reserved(remote)) auto else remote,
+                listOf(sky.name) + peers.keys,
+            )
         peers[name] = link
         val history = sky.prefs.getStringSet("known", emptySet()).orEmpty()
         sky.prefs.edit().putStringSet("known", (peers.keys + history).take(2).toSet()).apply()

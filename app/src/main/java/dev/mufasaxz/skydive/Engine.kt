@@ -98,6 +98,7 @@ class Engine(private val sky: Sky) {
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
         sky.picker = null
+        pendingBluetooth = null
         sky.pendingView = null
         sky.pendingTorch = null
         job?.cancel()
@@ -121,7 +122,9 @@ class Engine(private val sky: Sky) {
         cancel()
         sky.ui?.heard(proposal)
         sky.show("Check what I heard.")
-        guard("Is this what you said?", proposal) { run(proposal, voiceFirst = "") }
+        guard("Is this what you said?", ConnectionRequest.display(proposal)) {
+            run(proposal, voiceFirst = "")
+        }
     }
 
     fun confirmCapture(proposal: String) {
@@ -269,10 +272,23 @@ class Engine(private val sky: Sky) {
         val fromPeer = source != null
         val text = Commands.request(input)
         val mesh = sky.session?.mesh
+        if (ConnectionRequest.sensitive(input)) {
+            cancel()
+            if (!fromPeer && !sky.guide) {
+                val request = ConnectionRequest.parse(input)
+                if (
+                    request?.radio == "wifi" &&
+                        request.key != null &&
+                        PhoneTask.resolve(input, mesh?.peers?.keys.orEmpty(), emptyList()) == null
+                )
+                    return radio(request)
+            }
+            return status("Enter private details on this phone.")
+        }
         if (!fromPeer) {
             val peers = mesh?.peers?.keys.orEmpty()
             val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
-            val remote = PhoneTask.resolve(text, peers, known)
+            val remote = PhoneTask.resolve(text, peers, known, mesh?.aliases().orEmpty())
             if (remote != null) {
                 if (sky.guide) return status("Switch to Drive to request actions on another phone.")
                 cancel()
@@ -305,6 +321,11 @@ class Engine(private val sky: Sky) {
         cancel()
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
+        if (!sky.guide)
+            ConnectionRequest.parse(text)?.let {
+                if (fromPeer && it.radio == "phone") return status("Disconnect on this phone.")
+                return radio(it)
+            }
         if (numbering != null) return numbered(numbering)
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()
@@ -1191,6 +1212,84 @@ class Engine(private val sky: Sky) {
         status("Copied.")
     }
 
+    private var pendingBluetooth: ConnectionRequest? = null
+
+    internal fun resumeBluetooth(ui: Main) {
+        val request = pendingBluetooth ?: return
+        pendingBluetooth = null
+        val step = generation
+        ui.bluetoothAccess {
+            if (step != generation || !sky.unlocked || sky.guide) return@bluetoothAccess
+            sky.show("Looking for ${request.name}…")
+            job =
+                scope.launch {
+                    try {
+                        status(request.bluetooth(ui))
+                    } catch (_: Exception) {
+                        ensureActive()
+                        launch(
+                            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+                            "Choose ${request.name} in Bluetooth settings.",
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun radio(request: ConnectionRequest) {
+        val name = request.name
+        if (request.radio == "phone") {
+            val mesh = sky.session?.mesh ?: return status("No phones connected.")
+            val target =
+                name
+                    .removePrefix("the ")
+                    .replace(Regex("""(?i) from (?:my |the )?main (?:phone|device)$"""), "")
+            val all =
+                Commands.clean(target) in
+                    setOf("both phones", "both devices", "all phones", "all devices")
+            val peers =
+                if (all) mesh.peers.toMap()
+                else {
+                    val peer =
+                        mesh.identify(target)
+                            ?: return status("Say the connected phone’s name or number.")
+                    mapOf(peer to (mesh.peers[peer] ?: return))
+                }
+            if (peers.isEmpty()) return status("No phones connected.")
+            val act = {
+                if (peers.all { (n, link) -> mesh.peers[n] === link })
+                    peers.keys.forEach(mesh::disconnect)
+            }
+            if (sky.reviews) return guard("Disconnect?", peers.keys.joinToString(), act)
+            return act()
+        }
+        if (request.radio == "wifi") {
+            val add = request.wifiIntent(sky)
+            if (add != null) {
+                val ui = sky.ui
+                if (ui != null) return ui.addNetwork(add)
+                return launch(add, "Check the network name and approve in Android.")
+            }
+            val instruction =
+                when {
+                    request.key != null -> "Complete the connection in Wi-Fi settings."
+                    request.drop -> "Select the network and tap Disconnect."
+                    name.isBlank() -> "Choose your network."
+                    else -> "Choose $name in Wi-Fi settings."
+                }
+            return launch(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), instruction)
+        }
+        if (name.isEmpty() || request.drop)
+            return launch(
+                Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+                if (request.drop)
+                    "Select ${name.ifEmpty { "the connected device" }} and tap Disconnect."
+                else "Choose a device.",
+            )
+        pendingBluetooth = request
+        sky.ui?.let(::resumeBluetooth) ?: sky.bringUp()
+    }
+
     private fun browser(request: BrowserTask) {
         val pkg = BrowserTask.CHROME
         val service = screen
@@ -1764,7 +1863,7 @@ class Engine(private val sky: Sky) {
     private fun handoff(request: FollowUp, prepared: Boolean = false) {
         val mesh = sky.session?.mesh
         val pkg = request.app
-        val peer = request.peer(mesh?.peers?.keys.orEmpty())
+        val peer = if (pkg == null) mesh?.identify(request.to) else null
         val to = request.to
         val link = peer?.let { mesh?.peers?.get(it) }
         if (pkg == null && link == null)

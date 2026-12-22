@@ -338,7 +338,42 @@ class Main : ComponentActivity() {
         }
     }
 
+    private val wifiResult =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (!sky.unlocked || Build.VERSION.SDK_INT < 30) return@registerForActivityResult
+            val code =
+                result.data
+                    ?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST)
+                    ?.singleOrNull()
+            sky.show(
+                when {
+                    result.resultCode != RESULT_OK -> "Wi-Fi setup cancelled."
+                    code == Settings.ADD_WIFI_RESULT_SUCCESS ->
+                        "Network saved. Android will connect when available."
+                    code == Settings.ADD_WIFI_RESULT_ALREADY_EXISTS -> "Network already saved."
+                    else -> "Check the network details in Wi-Fi settings."
+                }
+            )
+        }
+
+    internal fun addNetwork(intent: Intent) {
+        sky.show("Approve the network in Android.")
+        runCatching { wifiResult.launch(intent) }
+            .onFailure { sky.show("Use Android Wi-Fi settings to add this network.") }
+    }
+
+    internal fun bluetoothAccess(action: () -> Unit) {
+        val permissions =
+            if (Build.VERSION.SDK_INT >= 31) listOf(BLUETOOTH_CONNECT, BLUETOOTH_SCAN)
+            else listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+        request(permissions) {
+            if (permissions.all(::granted)) action()
+            else sky.show("Nearby access is off. Choose a device in Android settings.")
+        }
+    }
+
     fun checkPicker() {
+        sky.engine.resumeBluetooth(this)
         sky.pendingView?.let { zoom ->
             sky.pendingView = null
             if (!sky.unlocked) return
@@ -2357,7 +2392,7 @@ class Main : ComponentActivity() {
             animate().startDelay = 0L
             contentDescription = null
             maxLines = 1
-            text = request
+            text = ConnectionRequest.display(request)
             visibility = if (request.isBlank()) View.GONE else View.VISIBLE
             if (request.isNotBlank() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 alpha = 0f
@@ -3688,7 +3723,9 @@ class Main : ComponentActivity() {
             val current = mesh ?: continue
             val quick = current.quickAllowed(link)
             val policy = if (quick) "Quick commands on" else "Review each request"
-            choice(R.drawable.phones, name, "${link.transport}  ·  $policy") {
+            val alias = current.alias(link)
+            val badge = if (name.equals(alias, true)) "" else "$alias  ·  "
+            choice(R.drawable.phones, name, "$badge${link.transport}  ·  $policy") {
                 val version = current.grantVersion
                 val actions =
                     arrayOf(
@@ -3696,6 +3733,7 @@ class Main : ComponentActivity() {
                         if (sky.reviews) "Review routine actions is on"
                         else if (quick) "Turn off quick commands" else "Allow quick commands",
                         "Disconnect",
+                        "Rename on this phone",
                     )
                 AlertDialog.Builder(this)
                     .setTitle(name)
@@ -3747,6 +3785,28 @@ class Main : ComponentActivity() {
                                     )
                             }
                             2 -> current.disconnect(name)
+                            3 -> {
+                                val field =
+                                    EditText(this).apply {
+                                        setSingleLine()
+                                        filters = arrayOf(InputFilter.LengthFilter(24))
+                                        setText(name)
+                                        selectAll()
+                                    }
+                                AlertDialog.Builder(this)
+                                    .setTitle("Rename $alias")
+                                    .setView(field)
+                                    .setNegativeButton("Cancel", null)
+                                    .setPositiveButton("Save") { _, _ ->
+                                        if (
+                                            current.grantVersion == version &&
+                                                current.peers[name] === link &&
+                                                !current.rename(link, field.text.toString())
+                                        )
+                                            sky.show("Use a unique name with letters or numbers.")
+                                    }
+                                    .show()
+                            }
                         }
                     }
                     .setNegativeButton("Cancel", null)
