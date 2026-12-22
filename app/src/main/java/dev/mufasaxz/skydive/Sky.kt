@@ -453,11 +453,64 @@ class Session : Service() {
             }
     }
 
+    private var activeRecognition: dev.freedive.CloudVoice? = null
+    private var afterGreeting: dev.freedive.CloudVoice? = null
+    private var greetingUntil = 0L
+
+    private fun cancelDecoding() {
+        activeRecognition?.cancel()
+        activeRecognition = null
+        afterGreeting = null
+        greetingUntil = 0L
+        decodeJob?.cancel()
+    }
+
+    private suspend fun recognizeCommand(
+        client: dev.freedive.CloudVoice,
+        speech: WakeCommand.Speech,
+        clip: ShortArray,
+    ): String? = coroutineScope {
+        // Bound time spent waiting for a network before using the local decoder.
+        val timeout = launch {
+            delay(5000)
+            client.cancel()
+        }
+        try {
+            val indian = sky.indianEnglish
+            withContext(Dispatchers.IO) {
+                val network = getSystemService(android.net.ConnectivityManager::class.java)
+                if (
+                    network
+                        .getNetworkCapabilities(network.activeNetwork)
+                        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) !=
+                        true
+                )
+                    return@withContext null
+                val selected = clip.copyOfRange(speech.start, speech.end)
+                val prepared = SpeechClip.prepare(selected)
+                try {
+                    ensureActive()
+                    if (!sky.unlocked || !client.validRecording()) return@withContext null
+                    client.transcribe(prepared, indian)
+                } finally {
+                    selected.fill(0)
+                    if (prepared !== selected) prepared.fill(0)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            timeout.cancel()
+        }
+    }
+
     fun invokeVoice() {
         if (!ready || !sky.unlocked) return
         invokeWhenReady = false
         inputVersion++
-        decodeJob?.cancel()
+        cancelDecoding()
         lastPartial = ""
         replies.stop()
         arm()
@@ -483,6 +536,7 @@ class Session : Service() {
                 while (isActive) {
                     delay(250)
                     val now = SystemClock.elapsedRealtime()
+                    if (now >= greetingUntil) afterGreeting = null
                     if (
                         replies.speaking ||
                             decodeJob?.isActive == true ||
@@ -509,7 +563,7 @@ class Session : Service() {
 
     fun takeOver() {
         if (!sky.active || !sky.unlocked || awakeUntil == 0L) return pause()
-        decodeJob?.cancel()
+        cancelDecoding()
         sky.engine.cancel()
         replies.stop()
         sky.screen?.clear()
@@ -520,7 +574,7 @@ class Session : Service() {
     fun pause() {
         speechFocus.close()
         inputVersion++
-        decodeJob?.cancel()
+        cancelDecoding()
         awakeUntil = 0
         expire?.cancel()
         replies.stop()
@@ -590,10 +644,23 @@ class Session : Service() {
             return
         }
         lastPartial = ""
+        val pending =
+            afterGreeting?.takeIf { now < greetingUntil && now < awakeUntil && it.validRecording() }
+        cancelDecoding()
+        val request =
+            if (
+                Build.VERSION.SDK_INT >= 31 &&
+                    dev.freedive.CloudVoice.enabled &&
+                    !recover &&
+                    audio.hasSpeech()
+            )
+                WakeCommand.parse(frame, sky.wake, audio.size, pending != null)
+            else null
+        val client = if (request != null) pending ?: dev.freedive.CloudVoice() else null
         val newWake = now >= awakeUntil
         arm()
         // A tentative wake must not grant a follow-up window before Whisper confirms it.
-        if (verify && text.isBlank()) awakeUntil = 0L
+        if (verify && text.isBlank() && request != WakeCommand.Greeting) awakeUntil = 0L
         if (newWake) {
             getSystemService(Vibrator::class.java)
                 ?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
@@ -605,7 +672,12 @@ class Session : Service() {
                     )
                     .show()
         }
-        decodeJob?.cancel()
+        if (request == WakeCommand.Greeting && text.isEmpty()) {
+            afterGreeting = client
+            greetingUntil = now + WakeCommand.NEXT_COMMAND_MS
+            sky.show("Listening…")
+            return
+        }
         val uncertain =
             recover ||
                 verify ||
@@ -630,9 +702,28 @@ class Session : Service() {
         }
         val clip = audio.copy()
         sky.show("Understanding…")
+        activeRecognition = client
         decodeJob =
             scope.launch {
-                val raw = commandModel.transcribe(clip)
+                val raw =
+                    try {
+                        val cloud =
+                            if (client != null && request is WakeCommand.Speech) {
+                                recognizeCommand(client, request, clip)
+                            } else null
+                        ensureActive()
+                        if (!sky.unlocked || sky.session !== this@Session || !sky.active)
+                            return@launch
+                        if (cloud != null && client?.validRecording() == true) {
+                            // Restore only the locally verified name for the two-pass command
+                            // matcher.
+                            val prefix = if (named) phrase.removeSuffix(text) else ""
+                            prefix + Commands.tapRequest(cloud, sky.wake)
+                        } else commandModel.transcribe(clip)
+                    } finally {
+                        clip.fill(0)
+                        if (activeRecognition === client) activeRecognition = null
+                    }
                 val second = if (named) Commands.verifiedPrefix(raw, sky.wake, key) else raw
                 ensureActive()
                 if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
