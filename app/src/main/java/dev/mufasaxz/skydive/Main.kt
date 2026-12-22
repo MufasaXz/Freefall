@@ -203,6 +203,8 @@ class Main : ComponentActivity() {
             }
         }
     private var fileTarget: String? = null
+    private var fileLease: String? = null
+    private var shareId: String? = null
     private var fileApp: String? = null
     private var fileType = "*/*"
     private var fileRecipient: String? = null
@@ -306,6 +308,19 @@ class Main : ComponentActivity() {
         return clip.getItemAt(0).text?.toString()?.takeIf { it.length in 1..3500 && shareable(it) }
     }
 
+    internal fun lookupMessageContact(name: String, complete: (String?) -> Unit) {
+        request(listOf(READ_CONTACTS)) {
+            if (!granted(READ_CONTACTS)) return@request complete(null)
+            lifecycleScope.launch {
+                val number =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { contactNumber(contentResolver, name, sms = true) }.getOrNull()
+                    }
+                if (!isFinishing && !isDestroyed && sky.unlocked) complete(number)
+            }
+        }
+    }
+
     internal fun resolveContact(name: String) {
         val task = sky.engine.task
         request(listOf(READ_CONTACTS)) {
@@ -374,6 +389,7 @@ class Main : ComponentActivity() {
 
     fun checkPicker() {
         sky.engine.resumeBluetooth(this)
+        sky.engine.resumeRecipient(this)
         sky.pendingView?.let { zoom ->
             sky.pendingView = null
             if (!sky.unlocked) return
@@ -447,8 +463,14 @@ class Main : ComponentActivity() {
         fileType = type
         fileRecipient = pending.recipient
         fileTarget = target
+        fileLease = target?.let { sky.session?.mesh?.peers?.get(it)?.lease }
+        shareId = pending.shareId
         picking = true
-        files.launch(arrayOf(type))
+        runCatching { files.launch(arrayOf(type)) }
+            .onFailure {
+                picking = false
+                sky.show("No file picker available.")
+            }
     }
 
     private fun shareTo(uri: android.net.Uri, pkg: String, name: String?, type: String) {
@@ -586,6 +608,9 @@ class Main : ComponentActivity() {
     private val files =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             picking = false
+            val id = shareId
+            shareId = null
+            if (id != null) return@registerForActivityResult sky.engine.picked(id, uri)
             if (sky.unlocked && uri != null) {
                 if (quick) return@registerForActivityResult quickShare(uri)
                 val target = fileTarget
@@ -623,7 +648,10 @@ class Main : ComponentActivity() {
                         "Send file?",
                         "Transfer the selected file to $target over the local link.",
                     ) {
-                        sky.session?.mesh?.sendFile(target, uri)
+                        val mesh = sky.session?.mesh
+                        if (fileLease != null && mesh?.peers?.get(target)?.lease == fileLease)
+                            mesh?.sendFile(target, uri)
+                        else sky.show("Phone connection changed. Choose the file again.")
                     }
             }
         }
@@ -845,6 +873,8 @@ class Main : ComponentActivity() {
         fileRecipient = savedInstanceState?.getString("recipient")
         fileApp = savedInstanceState?.getString("app")
         fileTarget = savedInstanceState?.getString("target")
+        fileLease = savedInstanceState?.getString("fileLease")
+        shareId = savedInstanceState?.getString("shareId")
         picking = savedInstanceState?.getBoolean("picking") == true
         scroll =
             ScrollView(this).apply {
@@ -953,6 +983,8 @@ class Main : ComponentActivity() {
         outState.putString("mime", fileType)
         outState.putString("recipient", fileRecipient)
         outState.putString("target", fileTarget)
+        outState.putString("fileLease", fileLease)
+        outState.putString("shareId", shareId)
         outState.putBoolean("picking", picking)
         outState.putString("page", page)
     }

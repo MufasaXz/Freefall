@@ -9,7 +9,7 @@ internal fun shareable(value: String) =
         )
         .containsMatchIn(value)
 
-internal fun contactNumber(resolver: ContentResolver, name: String): String? {
+internal fun contactNumber(resolver: ContentResolver, name: String, sms: Boolean = false): String? {
     val numbers = mutableSetOf<String>()
     resolver
         .query(
@@ -23,6 +23,11 @@ internal fun contactNumber(resolver: ContentResolver, name: String): String? {
             while (cursor.moveToNext()) {
                 val value = cursor.getString(0) ?: cursor.getString(1) ?: return null
                 val number = value.replace(Regex("""[ \-()]"""), "")
+                if (sms) {
+                    numbers.add(MessageAddress.number(number) ?: return null)
+                    if (numbers.size > 1) return null
+                    continue
+                }
                 if (!number.matches(Regex("""\+[1-9]\d{6,14}"""))) return null
                 numbers.add(number.drop(1))
                 if (numbers.size > 1) return null
