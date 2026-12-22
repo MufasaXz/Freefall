@@ -72,6 +72,50 @@ class PhoneTaskTest {
             .toString()
 
     @Test
+    fun captureFollowUpWaitsForTheRightCameraAndExpiresOnLock() =
+        connected { sky, mesh, link, packets ->
+            sky.engine.run("click pic on phone 2")
+            val shot = packets.single().getString("id")
+            assertEquals("take pic", packets.single().getString("value"))
+            sky.engine.run("share that picture on my main phone")
+            val other = Mesh.Link("other", "Wi-Fi", {}, {})
+            mesh.peers["Phone 3"] = other
+            mesh.history.ready(other, shot)
+            mesh.history.ready(link, UUID.randomUUID().toString())
+            assertEquals(1, packets.size)
+            mesh.history.ready(link, shot)
+            assertEquals("returnPhoto", packets.last().getString("type"))
+            assertEquals(shot, packets.last().getString("id"))
+            assertTrue(mesh.history.expects(link, shot))
+            assertFalse(mesh.history.expects(other, shot))
+            sky.engine.run("send that licture to my phone")
+            assertEquals(2, packets.size)
+            mesh.clearApprovals()
+            assertFalse(mesh.history.expects(link, shot))
+            assertFalse(mesh.history.follow("send it back"))
+        }
+
+    @Test
+    fun samePhoneCanContinueAnEarlierActionByLinkAfterRename() =
+        connected { sky, mesh, link, packets ->
+            sky.engine.run("open Chrome on phone 2")
+            assertTrue(mesh.rename(link, "Desk"))
+            sky.engine.run("on that phone, open Maps")
+            assertEquals("open Maps", packets.last().getString("value"))
+            mesh.disconnect("Desk")
+            assertNull(mesh.history.continueTask("on that phone, open Maps"))
+        }
+
+    @Test
+    fun explicitLocalReviewOffAppliesToRoutineRemoteActions() = connected { sky, mesh, _, packets ->
+        installChrome(sky)
+        sky.prefs.edit().putBoolean("review", false).apply()
+        mesh.receive("Phone 2", request("open Chrome"))
+        assertEquals("started", packets.single().getString("value"))
+        assertEquals(Intent.ACTION_MAIN, shadowOf(sky).nextStartedActivity.action)
+    }
+
+    @Test
     fun aliasesFollowLiveLinksAndDisconnectOnEitherSide() = connected { sky, mesh, first, _ ->
         val packets = mutableListOf<JSONObject>()
         val second = Mesh.Link("spare", "Nearby", { packets.add(JSONObject(it)) }, {})
@@ -402,7 +446,7 @@ class PhoneTaskTest {
     }
 
     @Test
-    fun twoAndroidSessionsExchangeCommandsOverActualWifiTransport() {
+    fun threeAndroidSessionsExchangeCommandsAndReturnOnlyTheRequestedPhotoOverWifi() {
         val first = Robolectric.buildService(Session::class.java).create()
         val receiver = first.get().sky
         receiver.prefs
@@ -419,6 +463,12 @@ class PhoneTaskTest {
         val second = Robolectric.buildService(Session::class.java)
         org.robolectric.util.ReflectionHelpers.setField(second.get(), "mApplication", sender)
         second.create()
+        val extra = Sky()
+        org.robolectric.util.ReflectionHelpers.setField(extra, "mBase", receiver.baseContext)
+        val third = Robolectric.buildService(Session::class.java)
+        org.robolectric.util.ReflectionHelpers.setField(third.get(), "mApplication", extra)
+        third.create()
+        val guest = third.get().mesh
         val host = first.get().mesh
         val client = second.get().mesh
         fun await(condition: () -> Boolean) {
@@ -481,9 +531,45 @@ class PhoneTaskTest {
             assertArrayEquals(bytes, saved.toByteArray())
             host.clearApprovals()
             assertFalse(host.files.auto(other))
+            host.host()
+            await { host.invite != null }
+            guest.join(requireNotNull(host.invite))
+            await { host.peers.size == 2 && guest.peers.size == 1 }
+            assertSame(other, host.peers["Phone 2"])
+            assertEquals("Phone 3", extra.name)
+            assertEquals("Phone 3", host.identify("phone three"))
+            assertFalse(host.canHost || host.canJoin)
+            assertTrue(client.canHost && guest.canHost)
+            val id = UUID.randomUUID().toString()
+            saved.reset()
+            val image = android.net.Uri.parse("content://test.photos/camera")
+            val photo = bytes.copyOf(5301)
+            resolver.registerInputStreamSupplier(image) { photo.inputStream() }
+            resolver.setCursor(
+                image,
+                org.robolectric.fakes.RoboCursor().apply {
+                    setColumnNames(
+                        listOf(
+                            android.provider.OpenableColumns.DISPLAY_NAME,
+                            android.provider.OpenableColumns.SIZE,
+                        )
+                    )
+                    setResults(arrayOf(arrayOf<Any>("camera.jpg", photo.size.toLong())))
+                },
+            )
+            host.history.sent(other, id, "take pic")
+            assertTrue(host.history.follow("share that licture on my main phone"))
+            client.history.captured(client.peers.values.single(), id, image)
+            await { receiver.lastPhoto != null }
+            assertArrayEquals(photo, saved.toByteArray())
+            assertFalse(host.history.expects(other, id))
+            guest.disconnect("Main Phone")
+            await { host.peers.size == 1 }
+            assertSame(other, host.peers["Phone 2"])
             sender.engine.run("Disconnect from the main phone")
             await { host.peers.isEmpty() }
         } finally {
+            third.destroy()
             second.destroy()
             activity.pause().stop().destroy()
             first.destroy()

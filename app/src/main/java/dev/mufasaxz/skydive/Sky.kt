@@ -170,6 +170,7 @@ class Sky : Application() {
         val viewZoom: Int = 1,
         val previewOnly: Boolean = false,
         val shareId: String? = null,
+        val captureId: String? = null,
     )
 
     internal var lastPhoto: android.net.Uri? = null

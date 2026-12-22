@@ -519,8 +519,10 @@ class Mesh(private val session: Session, private val sky: Sky) {
         peers[name]?.let {
             sky.engine.dropPhone(it)
             sky.ui?.dismissPhone(it)
+            history.drop(it)
             files.drop(it)
             quick.remove(it)
+            reviewOnly.remove(it)
             outstanding.remove(it)
             received.remove(it)
             if (reviewing?.first === it) reviewing = null
@@ -743,6 +745,15 @@ class Mesh(private val session: Session, private val sky: Sky) {
     // Grants and request identifiers belong to one live link. No address or phone name grants
     // access.
     private val quick = mutableSetOf<Link>()
+    private val reviewOnly = mutableSetOf<Link>()
+
+    internal fun permitsRoutine(link: Link) =
+        link in peers.values &&
+            link !in reviewOnly &&
+            sky.unlocked &&
+            !sky.reviews &&
+            sky.prefs.contains("review")
+
     private val outstanding = mutableMapOf<Link, String>()
     private val received = mutableMapOf<Link, ArrayDeque<String>>()
     private var reviewing: Pair<Link, String>? = null
@@ -751,21 +762,32 @@ class Mesh(private val session: Session, private val sky: Sky) {
         private set
 
     internal fun quickAllowed(link: Link) =
-        !sky.reviews && sky.unlocked && link in quick && link in peers.values
+        !sky.reviews &&
+            sky.unlocked &&
+            (link in quick || permitsRoutine(link)) &&
+            link in peers.values
 
     internal fun allowQuick(link: Link, allow: Boolean) {
-        if (allow && !sky.reviews && sky.unlocked && link in peers.values) quick.add(link)
-        else quick.remove(link)
+        if (allow && !sky.reviews && sky.unlocked && link in peers.values) {
+            quick.add(link)
+            reviewOnly.remove(link)
+        } else {
+            quick.remove(link)
+            reviewOnly.add(link)
+        }
     }
 
     internal fun clearApprovals() {
         grantVersion++
         peers.values.forEach { sky.ui?.dismissPhone(it) }
+        history.clear()
         files.clear()
         quick.clear()
         outstanding.clear()
         reviewing = null
     }
+
+    internal val history = PhoneHistory(sky, this)
 
     fun sendCommand(peer: String, text: String) {
         if (!sky.unlocked || !Commands.remoteAllowed(text)) return
@@ -773,12 +795,14 @@ class Mesh(private val session: Session, private val sky: Sky) {
         val id = token()
         val payload = JSONObject().put("type", "action").put("id", id).put("value", text)
         outstanding[link] = id
+        history.sent(link, id, text)
         sky.phoneStatus(
             "Sending to $peer…",
             PhoneUpdate(id, peer, PhoneSignal.SENDING, "Sending your request…"),
         )
         if (runCatching { link.send(payload.toString()) }.isFailure) {
             outstanding.remove(link)
+            history.failed(link, id)
             return sky.phoneStatus(
                 "Link busy. Try again.",
                 PhoneUpdate(id, peer, PhoneSignal.STOPPED, "Link busy. Try again."),
@@ -788,6 +812,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
             delay(35000)
             if (outstanding[link] == id) {
                 outstanding.remove(link)
+                history.failed(link, id)
                 if (sky.unlocked && sky.transfer?.id == id)
                     sky.phoneStatus(
                         "No reply from $peer. Check that it’s unlocked and up to date.",
@@ -818,7 +843,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         }
         if (reviewing != null && Commands.clean(text) !in Commands.stop) return acknowledge("busy")
         val ticket = link to id
-        sky.engine.remote(peer, text) { state ->
+        sky.engine.remote(peer, text, id) { state ->
             if (state == "review") {
                 reviewing = ticket
                 scope.launch {
@@ -863,6 +888,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 else -> return
             }
         if (state != "review") outstanding.remove(link)
+        if (signal == PhoneSignal.STOPPED) history.failed(link, id)
         if (sky.transfer?.id == id) sky.phoneStatus(note, PhoneUpdate(id, peer, signal, detail))
     }
 
@@ -959,6 +985,8 @@ class Mesh(private val session: Session, private val sky: Sky) {
                     pendingText = null
                     request.received(data)
                 }
+                "photoReady" -> history.ready(peers[peer] ?: return, obj.optString("id"))
+                "returnPhoto" -> history.sendBack(peers[peer] ?: return, obj.optString("id"))
                 "stream" -> files.receive(peer, peers[peer] ?: return, obj)
                 "action" -> incoming(peer, obj.optString("id"), data)
                 "receipt" -> receipt(peer, obj.optString("id"), data)
