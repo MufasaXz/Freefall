@@ -72,6 +72,91 @@ class Main : ComponentActivity() {
     }
 
     private var modelRequest: dev.freedive.HomeRequest? = null
+    private var chat: ChatPane? = null
+    internal var chatTurn = 0
+        private set
+
+    internal val canChat
+        get() = page == "home" && attachment == null && sky.ui === this && sky.unlocked
+
+    internal val chatting
+        get() = chat != null
+
+    internal val replying
+        get() = chat?.session?.busy == true
+
+    private fun playAnswer(words: String, cloud: Boolean) {
+        if (!sky.unlocked || sky.ui !== this) return
+        if (sky.session?.listening == true) sky.session?.talk(words, cloud)
+        else {
+            prepareSpeech()
+            oneShot?.say(words, cloud)
+        }
+    }
+
+    internal fun chatWithBlu(question: String, spoken: Boolean = false) {
+        if (!canChat) return
+        val hero = art ?: return
+        val row = composer ?: return
+        hero.endPlay()
+        heard("")
+        sky.status = ""
+        spokenTurn = false
+        chatTurn++
+        val pane =
+            chat
+                ?: ChatPane(
+                        this,
+                        hero.top + hero.height * .504f,
+                        minOf(hero.width * .51f, hero.height * .81f),
+                        {
+                            endSpeech()
+                            sky.session?.silence()
+                            closeChat()
+                        },
+                        { playAnswer(it, ChatIntent.safe(it)) },
+                    )
+                    .also { pane ->
+                        chat = pane
+                        for (i in 0 until content.indexOfChild(row)) content.getChildAt(i).apply {
+                            animate().cancel()
+                            alpha = 1f
+                            translationY = 0f
+                            visibility = View.GONE
+                        }
+                        content.addView(pane, 0, LinearLayout.LayoutParams(-1, 0, 1f))
+                        scroll.scrollTo(0, 0)
+                        backdrop.dialogue(true)
+                        editor?.hint = "Message Blu"
+                    }
+        pane.append(question)
+        val turn = chatTurn
+        pane.session.ask(lifecycleScope, question) { reply ->
+            if (turn == chatTurn && pane === chat && canChat) {
+                pane.finish(reply)
+                if (spoken) playAnswer(reply, ChatIntent.safe(question) && ChatIntent.safe(reply))
+                refresh()
+            }
+        }
+        refresh()
+    }
+
+    internal fun closeChat() {
+        val pane = chat ?: return
+        pane.interrupt()
+        chat = null
+        content.removeView(pane)
+        backdrop.dialogue(false)
+        for (i in 0 until content.indexOfChild(composer)) {
+            val child = content.getChildAt(i)
+            child.visibility =
+                if (child === transcript || child === phonesPill && attachment != null) View.GONE
+                else View.VISIBLE
+        }
+        if (attachment == null) editor?.hint = "Ask Blu anything"
+        refresh()
+    }
+
     private val font by lazy { resources.getFont(dev.freedive.R.font.pip_sans) }
     private val strong by lazy { Typeface.create(font, 590, false) }
     private var mic: ImageButton? = null
@@ -742,7 +827,12 @@ class Main : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     when (page) {
-                        "home",
+                        "home" ->
+                            if (chatting) {
+                                endSpeech()
+                                sky.session?.silence()
+                                closeChat()
+                            } else moveTaskToBack(true)
                         "welcome" -> moveTaskToBack(true)
                         "ai" -> showPage(if (prefs.getBoolean("setup", false)) "home" else "access")
                         "setup" -> showPage("welcome")
@@ -831,6 +921,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onStop() {
+        closeChat()
         if (attachment != null || loadingImage != null) clearAttachment()
         super.onStop()
     }
@@ -850,11 +941,13 @@ class Main : ComponentActivity() {
     fun refresh() {
         val session = sky.session
         if (aiAvailable)
-            connectShortcut?.visibility = if (CloudVoice.connected) View.GONE else View.VISIBLE
+            connectShortcut?.visibility =
+                if (chatting || CloudVoice.connected) View.GONE else View.VISIBLE
         val ready = session?.ready == true
         val live = session?.listening == true
         val talking = direct?.isListening == true || voiceTap != null
-        val active = sky.active || talking || modelRequest?.busy == true || sky.engine.sketching
+        val active =
+            sky.active || talking || modelRequest?.busy == true || sky.engine.sketching || replying
         val thinking =
             sky.engine.sketching ||
                 modelRequest?.busy == true ||
@@ -864,6 +957,7 @@ class Main : ComponentActivity() {
                 sky.status == "Drawing on this phone…" ||
                 sky.status == "Looking up a public answer…"
         val waiting = !thinking && (talking || sky.active && sky.status == "Listening…")
+        chat?.listening(if (talking || sky.active && sky.status.isNotBlank()) sky.status else null)
         art?.live = !thinking && (talking || sky.active)
         art?.thinking = thinking
         if (Build.VERSION.SDK_INT >= 31)
@@ -922,6 +1016,7 @@ class Main : ComponentActivity() {
             streamingInk = false
             sketchNote = null
         }
+        closeChat()
         val deviceUpdate = page == "devices" && next == "devices"
         if (page == "devices" && next != "devices") {
             sky.session?.mesh?.cancelPairing(notify = false)
@@ -1780,9 +1875,9 @@ class Main : ComponentActivity() {
         attachment = null
         attachmentView?.let { content.removeView(it) }
         attachmentView = null
-        phonesPill?.visibility = View.VISIBLE
+        phonesPill?.visibility = if (chatting) View.GONE else View.VISIBLE
         if (page == "home") {
-            editor?.hint = "Ask Blu anything"
+            editor?.hint = if (chatting) "Message Blu" else "Ask Blu anything"
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
@@ -1962,6 +2057,7 @@ class Main : ComponentActivity() {
     }
 
     fun cancelModel() {
+        chat?.interrupt()
         if (modelRequest?.busy == true) sky.status = ""
         modelRequest?.cancel()
         modelRequest = null
@@ -1986,8 +2082,8 @@ class Main : ComponentActivity() {
             sky.show("Kept your typed request.")
             return
         }
-        val command = Commands.tapRequest(words, sky.wake)
-        if (command.isBlank()) return sky.show("I heard my name. What would you like to do?")
+        val command = Commands.tapRequest(words, sky.wake).ifBlank { words.trim() }
+        if (command.isBlank()) return sky.show("What would you like to do?")
         spokenTurn = true
         heard(command)
         sky.show(command)
@@ -2174,7 +2270,7 @@ class Main : ComponentActivity() {
         text(disclosure, 14, gap = 0)
         space()
         text(
-            "Blu uses $company for AI tasks, sketches, searches and photos you send. Your key stays in memory for this session.",
+            "$company receives your request, up to four recent chat turns and photos you send. Your key stays in memory for this session.",
             14,
         )
         val notice =
@@ -2370,13 +2466,19 @@ class Main : ComponentActivity() {
                     sky.engine.cancelInk()
                     return
                 }
-                if (voiceTap != null || direct?.isListening == true || modelRequest?.busy == true) {
+                if (
+                    voiceTap != null ||
+                        direct?.isListening == true ||
+                        modelRequest?.busy == true ||
+                        replying
+                ) {
                     stopInput()
                     sky.show("")
                 } else if (sky.active) sky.session?.pause() else listenOnce()
                 return
             }
             endSpeech()
+            sky.session?.silence()
             stopInput()
             heard("")
             input.text.clear()
