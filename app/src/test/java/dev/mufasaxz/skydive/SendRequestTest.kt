@@ -42,6 +42,17 @@ class SendRequestTest {
     }
 
     @Test
+    fun explicitWhatsAppBodyKeepsRecipientSeparate() {
+        val first = Requests.parse("send Hello through WhatsApp to contact Rakesh") as Request.Chat
+        assertEquals(Apps.WA, first.pkg)
+        assertEquals("Rakesh", first.recipient)
+        assertEquals("Hello", first.body)
+        val second = Requests.parse("send Hi to Rakesh through WhatsApp") as Request.Chat
+        assertEquals("Rakesh", second.recipient)
+        assertEquals("Hi", second.body)
+    }
+
+    @Test
     fun visibleItemsAndAppDestinations() {
         val file = requireNotNull(MediaShare.parse("select this file and share it to phone 3"))
         assertEquals("*/*", file.type)

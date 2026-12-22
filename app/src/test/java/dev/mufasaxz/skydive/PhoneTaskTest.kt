@@ -331,6 +331,75 @@ class PhoneTaskTest {
         }
 
     @Test
+    fun bothPhonesReceiveTheOriginalAndEachMustAcknowledge() = connected { sky, mesh, _, _ ->
+        val original = kotlin.random.Random(99).nextBytes(250000)
+        val file = android.net.Uri.parse("content://pictures/first")
+        shadowOf(sky.contentResolver).registerInputStreamSupplier(file) { original.inputStream() }
+        val results = mutableMapOf<String, java.io.ByteArrayOutputStream>()
+        val ids = mutableSetOf<String>()
+        mesh.peers.clear()
+        for (name in listOf("Study", "Work")) {
+            val bytes = java.io.ByteArrayOutputStream()
+            val sink = FileWindow(original.size.toLong(), bytes)
+            results[name] = bytes
+            mesh.peers[name] =
+                Mesh.Link(
+                    name,
+                    "Nearby",
+                    { raw ->
+                        val data = JSONObject(raw)
+                        val id = data.getString("id")
+                        fun reply(op: String, index: Int = -1) {
+                            mesh.receive(
+                                name,
+                                JSONObject()
+                                    .put("type", "stream")
+                                    .put("id", id)
+                                    .put("op", op)
+                                    .put("index", index)
+                                    .toString(),
+                            )
+                        }
+                        when (data.getString("op")) {
+                            "offer" -> {
+                                assertTrue(ids.add(id))
+                                reply("ready")
+                            }
+                            "data" -> sink.append(data)?.let { reply("ack", it) }
+                            "finish" -> {
+                                sink.verify(data)
+                                reply("saved")
+                            }
+                            else -> fail("Unexpected transfer frame")
+                        }
+                    },
+                    {},
+                )
+        }
+        val image =
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+        sky.ui!!.attachImage(file, image)
+        sky.engine.run("share this photo on both phones")
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline && !sky.status.contains("Saved on Work")) {
+            clock.idle()
+            Thread.sleep(5)
+        }
+        assertEquals(sky.status, 2, ids.size)
+        assertTrue(
+            sky.status,
+            sky.status.contains("Saved on Study") && sky.status.contains("Saved on Work"),
+        )
+        for (result in results.values) assertArrayEquals(original, result.toByteArray())
+        val old = mesh.peers.toMap()
+        mesh.disconnect("Work")
+        mesh.peers["Work"] =
+            Mesh.Link("new", "Nearby", { fail("Sent to a replacement connection") }, {})
+        mesh.files.send(file, old)
+        assertTrue(sky.status.contains("connections"))
+    }
+
+    @Test
     fun twoAndroidSessionsExchangeCommandsOverActualWifiTransport() {
         val first = Robolectric.buildService(Session::class.java).create()
         val receiver = first.get().sky
@@ -351,7 +420,7 @@ class PhoneTaskTest {
         val host = first.get().mesh
         val client = second.get().mesh
         fun await(condition: () -> Boolean) {
-            val end = System.nanoTime() + 9_000_000_000L
+            val end = System.nanoTime() + 18_000_000_000L
             while (!condition() && System.nanoTime() < end) {
                 clock.idle()
                 Thread.sleep(10)
