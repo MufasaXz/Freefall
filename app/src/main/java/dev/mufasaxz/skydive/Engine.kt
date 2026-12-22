@@ -1094,29 +1094,28 @@ class Engine(private val sky: Sky) {
         val manager = sky.packageManager
         if (request.web) {
             val web = request.webIntent()
-            val browser =
-                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-            val candidates =
+            // Resolve a generic HTTPS link locally. Using mail.google.com here can hand
+            // an explicit web request back to the Gmail app via a verified app link.
+            val browser = Intent(web).setData(android.net.Uri.parse("https://example.invalid/"))
+            val options =
                 manager
-                    .queryIntentActivities(browser, 0)
+                    .queryIntentActivities(
+                        browser,
+                        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                    )
                     .map { it.activityInfo.packageName }
-                    .toSet()
+                    .distinct()
+                    .map { Intent(web).setPackage(it) }
+            if (options.isEmpty()) return status("Choose a web browser for Gmail.")
             val preferred = browser.resolveActivity(manager)?.packageName
-            val chosen = preferred?.takeIf { it in candidates } ?: candidates.singleOrNull()
-            if (chosen != null) web.setPackage(chosen)
-            else if (candidates.isNotEmpty()) {
-                val options =
-                    candidates
-                        .map { Intent(web).setPackage(it) }
-                        .filter { it.resolveActivity(manager) != null }
-                if (options.isEmpty()) return status("Choose a web browser for Gmail.")
-                return launch(
-                    Intent.createChooser(options.first(), "Open Gmail")
-                        .putExtra(Intent.EXTRA_INITIAL_INTENTS, options.drop(1).toTypedArray()),
-                    "Choose your browser.",
-                )
-            }
-            return launch(web, "Searching Gmail on the web.")
+            val chosen =
+                options.firstOrNull { it.getPackage() == preferred } ?: options.singleOrNull()
+            if (chosen != null) return launch(chosen, "Searching Gmail on the web.")
+            return launch(
+                Intent.createChooser(options.first(), "Open Gmail")
+                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, options.drop(1).toTypedArray()),
+                "Choose your browser.",
+            )
         }
         val gmail = request.appIntent()
         if (gmail.resolveActivity(manager) != null) return launch(gmail, "Searching Gmail.")

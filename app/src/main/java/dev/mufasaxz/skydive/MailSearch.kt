@@ -20,26 +20,35 @@ internal data class MailSearch(val query: String, val web: Boolean) {
         private const val gmail =
             """(?:g ?mail|google mail|gnail)(?: app| website| web| site| in (?:the )?browser)?"""
         private const val website =
-            """(?:google website|google site|(?:the |my )?browser|chrome|(?:the )?web)"""
-        private val webHint = Regex("""(?i)\b(?:website|site|browser|chrome|web)\b""")
+            """(?:google(?: website| site)?|(?:the |my )?browser|chrome|(?:the )?web)"""
+        private val webHint =
+            Regex("""(?i)\b(?:google(?! mail\b)|website|site|browser|chrome|web)\b""")
         private val head =
             Regex(
-                """(?i)^(?:(?:open|go to|in|on|using|use|search) (?:my |the )?)?$gmail\b[, ]*(?:(?:and then|then|and|to) )?(?:search(?: for)?|find|look for|show me|locate|check|open|for)?\s*"""
+                """(?i)^(?:(?:open|go to|in|on|using|use|search) (?:my |the )?)?(?:$gmail|$website)\b[, ]*(?:(?:and then|then|and|to) )?(?:(?:search(?: for)?|find|look for|look up|show me|locate|check|open|for)\b)?\s*"""
             )
         private val verb =
-            Regex("""(?i)^(?:search(?: for)?|find|look for|locate|show(?: me)?|check|open)\s+""")
+            Regex(
+                """(?i)^(?:search(?: for)?|find|look for|look up|locate|show(?: me)?|check|open)\s+"""
+            )
         private val destination =
-            Regex("""(?i)\s+(?:using|in|on|via|from) (?:the |my )?(?:$gmail|$website)$""")
+            Regex(
+                """(?i)(?:^| )(?:using|in|on|via|from(?= (?:the |my )?(?:$gmail|google website|google site))) (?:the |my )?(?:$gmail|$website)(?=$| (?:from|sent by|about|with|for|regarding|titled|subject|containing) )"""
+            )
         private val noun =
             Regex(
                 """(?i)^(?:(?:me|the|my|a|an|all|any|that|this|specific|latest|last|unread|starred|sent) )*(?:e-?mails?|mails?|inbox|messages?)\b[ ,:]*"""
             )
         private val field =
             Regex(
-                """(?i)^(?:from |sent by )(.+?)(?: (?:about|regarding|with (?:the )?subject|titled|for)[: ]+(.+))?$"""
+                """(?i)^(from|sent by|sent to|to) (.+?)(?: (about|regarding|with (?:the )?subject|subject|titled|for|containing|with the words)[: ]+(.+))?$"""
             )
         private val subject =
             Regex("""(?i)^(?:with (?:the )?subject|subject|titled|called)[: ]+(.+)$""")
+        private val recent =
+            Regex(
+                """(?i)(?:^| )(?:(?:in|from|over|during) )?(?:the )?(?:last|past) (?:([1-9]\d{0,2}) )?(day|week|month|year)s?$"""
+            )
         private val attachment = Regex("""(?i)(?:^| )(?:with|having) (?:an? )?attachments?$""")
         private val invalid =
             Regex(
@@ -62,10 +71,10 @@ internal data class MailSearch(val query: String, val web: Boolean) {
             val prefix = head.find(text)
             val request = verb.find(text)
             if (prefix == null && request == null) return null
-            val suffix = destination.find(text)
-            val hint = listOfNotNull(prefix?.value, suffix?.value).joinToString(" ")
             var what = text.drop((prefix ?: request!!).value.length)
-            if (suffix != null) what = what.removeSuffix(suffix.value).trim()
+            val route = destination.find(what)
+            val hint = listOfNotNull(prefix?.value, route?.value).joinToString(" ")
+            if (route != null) what = what.removeRange(route.range).trim()
             val box = noun.find(what)
             val explicit = Regex("""(?i)\b(?:g ?mail|gnail|google mail)\b""").containsMatchIn(hint)
             if (
@@ -74,7 +83,6 @@ internal data class MailSearch(val query: String, val web: Boolean) {
                         !Regex("""(?i)\b(?:e-?mails?|mails?|inbox)\b""").containsMatchIn(box.value))
             )
                 return null
-            if (!explicit && suffix != null && !webHint.containsMatchIn(hint)) return null
             // Leave "open Gmail" and drafting requests to the app and message routes.
             if (prefix != null && what.isBlank() && !prefix.value.contains("search", true))
                 return null
@@ -92,6 +100,18 @@ internal data class MailSearch(val query: String, val web: Boolean) {
             if ("starred" in header) tags.add("is:starred")
             if ("sent " in header) tags.add("in:sent")
             what = what.removePrefix(box?.value.orEmpty()).trim()
+            recent.find(what)?.let {
+                val count = it.groupValues[1].toIntOrNull() ?: 1
+                val age =
+                    when (it.groupValues[2].lowercase()) {
+                        "year" -> "${count}y"
+                        "month" -> "${count}m"
+                        "week" -> "${count * 7}d"
+                        else -> "${count}d"
+                    }
+                tags.add("newer_than:$age")
+                what = what.removeRange(it.range).trim()
+            }
             if (attachment.containsMatchIn(what)) {
                 tags.add("has:attachment")
                 what = attachment.replace(what, "").trim()
@@ -100,16 +120,17 @@ internal data class MailSearch(val query: String, val web: Boolean) {
             val title = subject.matchEntire(what)?.groupValues
             when {
                 by != null -> {
-                    val sender =
-                        by[1]
+                    val person =
+                        by[2]
                             .trim()
-                            .replace(Regex("""(?i) (?:at|at the rate) """), "@")
+                            .replace(Regex("""(?i) (?:at the rate|at) """), "@")
                             .replace(Regex("""(?i) dot """), ".")
-                    tags.add("from:" + if (FollowUp.address(sender)) sender else quoted(sender))
-                    val terms = by[2]
+                    val operator = if (by[1].endsWith("to", true)) "to:" else "from:"
+                    tags.add(operator + if (FollowUp.address(person)) person else quoted(person))
+                    val terms = by[4]
                     if (terms.isNotBlank())
                         tags.add(
-                            if (what.contains("subject", true) || what.contains("titled", true))
+                            if (by[3].endsWith("subject", true) || by[3].equals("titled", true))
                                 "subject:" + quoted(terms)
                             else terms
                         )
@@ -125,7 +146,11 @@ internal data class MailSearch(val query: String, val web: Boolean) {
             }
             val query = tags.joinToString(" ").trim()
             return MailSearch(
-                if (invalid.containsMatchIn(text) || !ChatIntent.safe(query) || query.length > 280)
+                if (
+                    invalid.containsMatchIn(text.removePrefix(prefix?.value.orEmpty())) ||
+                        !ChatIntent.safe(query) ||
+                        query.length > 280
+                )
                     ""
                 else query,
                 webHint.containsMatchIn(hint),
