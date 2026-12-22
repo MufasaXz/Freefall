@@ -1163,7 +1163,8 @@ class Engine(private val sky: Sky) {
                     }
                     if (play != null) {
                         // A successful native play request may leave Freefall in front.
-                        repeat(10) {
+                        for (attempt in 1..10) {
+                            if (root?.packageName?.toString() == player.pkg) break
                             delay(110)
                             if (!wasPlaying && audio.isMusicActive) {
                                 sky.show("Playback started.")

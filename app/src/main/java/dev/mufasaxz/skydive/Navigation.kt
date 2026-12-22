@@ -1159,8 +1159,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     internal suspend fun playFirst(request: MusicRequest, started: () -> Boolean): String {
         if (request.player.pkg != pkg) throw Changed("The music app changed.")
         val confirmed = "Playback started."
+        val reason = "I couldn’t verify a playable track. Check ${request.player.label}."
+        // Some players accept a media or web intent but only show their home page.
+        // Allow a short landing animation, then use the player's own search once.
+        var observations = 0
+        val (landing, _) =
+            waitFor(reason) { page ->
+                if (started() || request.playing(page)) throw Changed(confirmed)
+                if (
+                    request.hasQuery(page) ||
+                        ++observations >= 5 && page.controls.any { it.search || it.searchButton }
+                )
+                    0
+                else -1
+            }
+        if (!request.hasQuery(landing)) search(request.query)
         val (page, index) =
-            waitFor("I couldn’t verify a playable track. Check ${request.player.label}.") {
+            waitFor(reason) {
                 if (started() || request.playing(it)) throw Changed(confirmed)
                 request.firstSong(it) ?: -1
             }
