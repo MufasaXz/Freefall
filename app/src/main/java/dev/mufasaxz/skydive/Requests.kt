@@ -345,8 +345,15 @@ object Requests {
                 explicitSend || direct[1].lowercase() in setOf("send", "text", "msg", "message"),
             )
         }
+        // "Open Telegram and Repo channel and type hello" omits the second "open".
+        // Supply it only for a named chat, never for another app or an arbitrary verb.
+        val implied =
+            Regex(
+                    """(?i)^(?!(?:open|find|go to|search|select|send|type|write|draft|msg|message|text|chat with|read|don't|never|do not) )(?:(?:[\p{L}\p{N}@_. -]{1,60} (?:group|grp|channel|chat))|(?:group|grp|channel|chat) [\p{L}\p{N}@_. -]{1,60}?|@[\w_]{5,32})(?=$|,? (?:$join )?(?:type|write|draft|send|msg|message|say) )"""
+                )
+                .containsMatchIn(action)
         val normalized =
-            action
+            (if (implied) "open $action" else action)
                 .replaceFirst(Regex("""(?i)^msg """), "message ")
                 .replaceFirst(
                     Regex(

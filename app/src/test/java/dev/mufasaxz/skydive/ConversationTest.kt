@@ -9,6 +9,8 @@ class ConversationTest {
         for (phrase in
             listOf(
                 "open telegram , open repo channel and send write hey and send iy",
+                "open telegram and repo channel and type hey and send",
+                "Telegram and repo channel and type hey and send",
                 "Open Telegram, open repo channel, write hey, then send it",
                 "Open Telegram, open repo channel and msg them hey and send iy.",
                 "Open Telegram, open repo channel and send write hey and send iy!",
@@ -24,6 +26,23 @@ class ConversationTest {
             Request.Chat(Apps.TG, "repo", "Hey, I'm here", false),
             parse("open telegram , open repo channel and write Hey, I'm here"),
         )
+    }
+
+    @Test
+    fun impliedChatDestinationNeverBecomesOneLongAppName() {
+        val expected = Request.Chat(Apps.TG, "repo", "hello", true)
+        assertEquals(expected, parse("open telegram and repo channel and type hello and send"))
+        assertEquals(expected, parse("open Telegram then channel repo then type hello and send it"))
+        assertEquals(
+            Request.Chat(Apps.WA, "Study", "News"),
+            parse("Open WhatsApp and Study group and draft News"),
+        )
+        assertEquals(
+            Request.Chat(Apps.TG, "@repo_news", "News"),
+            parse("Telegram and @repo_news and type News"),
+        )
+        assertNull(parse("open Telegram and Maps and type hello and send"))
+        assertNull(parse("open Telegram and don't open Study channel and type hello and send"))
     }
 
     @Test
