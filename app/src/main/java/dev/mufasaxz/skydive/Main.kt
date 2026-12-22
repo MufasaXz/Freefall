@@ -86,7 +86,7 @@ class Main : ComponentActivity() {
         get() = chat != null
 
     internal val replying
-        get() = chat?.session?.busy == true
+        get() = chat?.session?.busy == true || lookupClient != null
 
     private fun playAnswer(words: String, cloud: Boolean) {
         if (!sky.unlocked || sky.ui !== this) return
@@ -97,10 +97,84 @@ class Main : ComponentActivity() {
         }
     }
 
-    internal fun chatWithBlu(question: String, spoken: Boolean = false) {
+    private var lookupClient: HomeLookup? = null
+    private var lookupJob: kotlinx.coroutines.Job? = null
+    private var stageTitle: String? = null
+    private var stageDetail: String? = null
+
+    private fun hideThread(working: Boolean) {
+        val pane = chat ?: return
+        pane.visibility = if (working) View.GONE else View.VISIBLE
+        for (i in 1 until content.indexOfChild(composer)) {
+            val child = content.getChildAt(i)
+            child.visibility =
+                if (!working || child === transcript || child === connectShortcut) View.GONE
+                else View.VISIBLE
+        }
+        backdrop.dialogue(!working)
+    }
+
+    private fun endLookup() {
+        if (lookupClient == null) return
+        lookupClient?.cancel()
+        lookupClient = null
+        lookupJob?.cancel()
+        lookupJob = null
+        stageTitle = null
+        stageDetail = null
+        hideThread(false)
+        if (page == "home" && attachment == null && requestPage == null)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        refresh()
+    }
+
+    internal fun lookup(question: String, topic: Research, photo: Bitmap? = null) {
         if (!canChat) return
-        val hero = art ?: return
-        val row = composer ?: return
+        endLookup()
+        val task = HomeLookup(Market(Regions.selected(sky)))
+        lookupClient = task
+        chatTurn++
+        val turn = chatTurn
+        sky.recent.forget()
+        hideThread(true)
+        if (photo != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        lookupJob =
+            lifecycleScope.launch {
+                val result =
+                    try {
+                        task.search(topic, photo) { title, detail ->
+                            if (lookupClient === task) {
+                                stageTitle = title
+                                stageDetail = detail
+                                refresh()
+                            }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        return@launch
+                    } catch (_: Exception) {
+                        SearchResult(
+                            "I couldn’t finish that search. Try the product name or a closer crop."
+                        )
+                    }
+                if (lookupClient !== task) return@launch
+                if (turn != chatTurn || !canChat) {
+                    endLookup()
+                    return@launch
+                }
+                lookupJob = null
+                endLookup()
+                val pane = beginChat(question) ?: return@launch
+                pane.finish(result.summary)
+                pane.sources(result)
+                sky.recent.text(result.shareText(), prices = result.prices)
+                refresh()
+            }
+    }
+
+    private fun beginChat(question: String): ChatPane? {
+        if (!canChat) return null
+        val hero = art ?: return null
+        val row = composer ?: return null
         hero.endPlay()
         heard("")
         sky.status = ""
@@ -134,6 +208,11 @@ class Main : ComponentActivity() {
                     }
         sky.recent.forget()
         pane.append(question)
+        return pane
+    }
+
+    internal fun chatWithBlu(question: String, spoken: Boolean = false) {
+        val pane = beginChat(question) ?: return
         val turn = chatTurn
         pane.session.ask(lifecycleScope, question, spoken) { reply ->
             if (turn == chatTurn && pane === chat && canChat) {
@@ -149,6 +228,7 @@ class Main : ComponentActivity() {
     internal fun closeChat() {
         val pane = chat ?: return
         pane.interrupt()
+        pane.dispose()
         chat = null
         content.removeView(pane)
         backdrop.dialogue(false)
@@ -1348,6 +1428,7 @@ class Main : ComponentActivity() {
         val painting = sky.engine.sketching || sky.status == "Drawing…"
         val scene =
             when {
+                stageTitle != null -> ActivityArt.LOOK
                 sky.fileArt != null -> sky.fileArt
                 progress != null -> ActivityArt.DOWNLOAD
                 painting -> ActivityArt.PAINT
@@ -1382,6 +1463,7 @@ class Main : ComponentActivity() {
                 if (BluControl.floating) "On  ·  Tap to hide Blu" else "Show Blu over other apps"
         val prompt =
             when {
+                stageTitle != null -> stageTitle!!
                 progress != null -> if (progress == 100) "Ready!" else "Getting ready…"
                 painting -> "Painting…"
                 sky.fileArt == ActivityArt.RECEIVE -> "Receiving"
@@ -1408,6 +1490,7 @@ class Main : ComponentActivity() {
         status?.text =
             when {
                 page != "home" -> sky.status
+                stageDetail != null -> stageDetail
                 sky.engine.sketching || voiceTap?.transcribing == true -> ""
                 talking && sky.status != "Listening…" -> sky.status
                 waiting -> "What would you like to do?"
@@ -1439,6 +1522,7 @@ class Main : ComponentActivity() {
     }
 
     private fun showPage(next: String) {
+        endLookup()
         if (next == "home") keepSketch()
         if (next == "sketch") sky.recent.forget()
         if (next != "lesson") lesson = null
@@ -2596,12 +2680,13 @@ class Main : ComponentActivity() {
                     sky.show("Leave out private codes and try again.")
                     return true
                 }
-                ResearchPage.fromPhoto(
-                    this,
+                clearAttachment()
+                lookup(
+                    text,
+                    Research(ImagePrompt.item(text), similar = ImagePrompt.similar(text)),
                     selected.bitmap,
-                    ImagePrompt.item(text),
-                    ImagePrompt.similar(text),
                 )
+                return true
             }
             ImagePrompt.Action.CIRCLE ->
                 VisualSearch.open(sky, Shopping(visual = true), selected.bitmap)
@@ -2711,6 +2796,7 @@ class Main : ComponentActivity() {
     }
 
     fun cancelModel() {
+        endLookup()
         cancelStudy()
         chat?.interrupt()
         if (modelRequest?.busy == true) sky.status = ""

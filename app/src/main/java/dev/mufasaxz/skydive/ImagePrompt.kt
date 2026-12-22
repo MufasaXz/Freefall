@@ -44,6 +44,12 @@ internal object ImagePrompt {
 
     fun create(text: String) = generation.containsMatchIn(text)
 
+    private fun explicitComparison(text: String) =
+        Regex(
+                """(?i)\b(?:price comparison|compar(?:e|ing) (?:the )?prices?|lowest price|cheapest price|similar products?)\b"""
+            )
+            .containsMatchIn(text)
+
     fun attached(text: String): Action =
         when {
             text.isBlank() -> Action.IGNORE
@@ -53,6 +59,7 @@ internal object ImagePrompt {
             unrelated.containsMatchIn(text) -> Action.IGNORE
             Study.requested(text, photo = true) -> Action.LESSON
             Study.sketch(text) -> Action.SKETCH
+            explicitComparison(text) -> Action.COMPARE
             create(text) || edit.containsMatchIn(text) -> Action.CREATE
             shopping.containsMatchIn(text) ||
                 similar(text) ||
