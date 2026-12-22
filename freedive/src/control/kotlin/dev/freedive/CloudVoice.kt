@@ -322,6 +322,30 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         return answer
     }
 
+    /** A text-only result. No planner, access to other apps, tools or automatic handoff. */
+    fun reply(prompt: String, jpeg: ByteArray? = null): String {
+        val session = requireNotNull(original)
+        val result = readWithModel { model ->
+            val request = replyRequest(session.config.token, model, prompt, jpeg)
+            check(stillConnected())
+            execute(request, search = jpeg != null)
+        }
+        check(stillConnected())
+        return ImageRequests.reply(service, result)
+    }
+
+    internal fun replyRequest(
+        key: String,
+        model: String,
+        prompt: String,
+        jpeg: ByteArray?,
+    ): Request {
+        require(if (service == Provider.GEMINI) geminiModel(model) else model in planners)
+        return ImageRequests.build(service, model, prompt, jpeg, false, plainReply = true) { path ->
+            endpoint(key, path)
+        }
+    }
+
     internal fun speechRequest(token: String, text: String, indian: Boolean): Request {
         val path = if (service == Provider.GEMINI) "interactions" else "audio/speech"
         val payload = SpokenAudio.payload(service, text, indian)
@@ -405,7 +429,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             if (
                 service != Provider.GEMINI ||
                     fallback == null ||
-                    e.status !in setOf(400, 404, 415, 422) ||
+                    e.status !in setOf(400, 404, 415, 422, 503) ||
                     !stillConnected()
             )
                 throw e

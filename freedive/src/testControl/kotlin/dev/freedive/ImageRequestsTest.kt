@@ -103,13 +103,16 @@ class ImageRequestsTest {
             val flash = "gemini-3.5-flash-lite"
             ModelSession.current!!.fallbackModel = flash
             val attempts = mutableListOf<String>()
-            voice.readWithModel { model ->
-                attempts.add(model)
-                if (model == hydrogen) throw CloudVoice.Failure("Model unavailable", 404)
-                JSONObject()
+            for (status in listOf(404, 503)) {
+                attempts.clear()
+                voice.readWithModel { model ->
+                    attempts.add(model)
+                    if (model == hydrogen) throw CloudVoice.Failure("Model unavailable", status)
+                    JSONObject()
+                }
+                assertEquals(listOf(hydrogen, flash), attempts)
             }
-            assertEquals(listOf(hydrogen, flash), attempts)
-            for (status in listOf(0, 401, 403, 429, 500, 503)) {
+            for (status in listOf(0, 401, 403, 429, 500, 504)) {
                 attempts.clear()
                 assertThrows(CloudVoice.Failure::class.java) {
                     voice.readWithModel { model ->
@@ -142,6 +145,28 @@ class ImageRequestsTest {
             assertEquals(listOf(hydrogen), attempts)
         } finally {
             CloudVoice.disconnect()
+        }
+    }
+
+    @Test
+    fun conversationAcceptsOnlyTextRepliesWithoutActionToolsOrStorage() {
+        for (service in CloudVoice.Provider.entries) {
+            val api = CloudVoice(service)
+            val gemini = service == CloudVoice.Provider.GEMINI
+            val key = if (gemini) googleKey else "sk-test-conversation-123"
+            val model = if (gemini) hydrogen else "gpt-4.1-mini"
+            val request = api.replyRequest(key, model, "Hello Blu", null)
+            val body = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+            assertTrue(body.contains("Hello Blu"))
+            assertFalse(body.contains(key))
+            assertFalse(body.contains("image"))
+            assertFalse(body.contains("tools"))
+            assertFalse(JSONObject(body).getBoolean("store"))
+            val fakeTool =
+                JSONObject(
+                    """{"steps":[{"type":"function_call","name":"open"}],"output":[{"type":"function_call","name":"open"}]}"""
+                )
+            assertThrows(CloudVoice.Failure::class.java) { ImageRequests.reply(service, fakeTool) }
         }
     }
 

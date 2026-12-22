@@ -292,8 +292,9 @@ internal class PlannerClient(
                 // A rejection before a stream starts cannot have executed a device action.
                 // Try one model from this key's catalogue. Never retry an accepted response.
                 val alternate = fallbackModel ?: throw e
-                if (config.provider != ModelProvider.GEMINI || alternate == config.model ||
-                    e.reason != PlannerError.HTTP || e.status !in setOf(400, 404, 415, 422)) throw e
+                val unavailable = e.reason == PlannerError.HTTP && e.status in setOf(400, 404, 415, 422) ||
+                    e.reason == PlannerError.TEMPORARY && e.status == 503
+                if (!unavailable || config.provider != ModelProvider.GEMINI || alternate == config.model) throw e
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta, alternate)
             }
         }
