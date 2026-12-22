@@ -115,9 +115,10 @@ class Mesh(private val session: Session, private val sky: Sky) {
     private var requested: String? = null
     private var timer: Job? = null
     private var lifecycle: ConnectionLifecycleCallback? = null
+    // The unabridged endpoint name is checked against the user's selection before pairing.
     private val endpoints = linkedMapOf<String, String>()
     val found: Map<String, String>
-        get() = endpoints.toMap()
+        get() = endpoints.mapValues { PeerIntroduction.parse(it.value).name }
 
     enum class Mode {
         IDLE,
@@ -145,6 +146,11 @@ class Mesh(private val session: Session, private val sky: Sky) {
     val canHost
         get() = peers.size < 2
 
+    private var localSlot = 1
+
+    private fun introduction(name: String) =
+        if (peers.isEmpty()) name else PeerIntroduction(name, localSlot, nextSlot()).encode()
+
     internal fun nextSlot(): Int {
         // A client can invite a third phone without losing its Main Phone link.
         val used =
@@ -152,13 +158,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 alias(it)
                 it.slot
             }
-        val local =
-            when (sky.name.lowercase()) {
-                "phone 2" -> 2
-                "phone 3" -> 3
-                else -> if (1 in used) 2 else 1
-            }
-        return listOf(2, 3, 1).firstOrNull { it != local && it !in used } ?: 0
+        return listOf(2, 3, 1).firstOrNull { it != localSlot && it !in used } ?: 0
     }
 
     val connecting
@@ -215,6 +215,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         lifecycle = null
         if (peers.isEmpty()) {
             hosting = false
+            localSlot = 1
             nickname = null
         }
         mode = Mode.IDLE
@@ -298,6 +299,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
                 server = listener
                 nonce = token()
+                val local = introduction(sky.name)
                 invite =
                     PairCode(ips, listener.localPort, cert, nonce, listOf(sky.name) + peers.keys)
                         .encode()
@@ -310,7 +312,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                             socket.close()
                         else
                             scope.launch(Dispatchers.IO) {
-                                runCatching { connect(socket, null, version, sky.name) }
+                                runCatching { connect(socket, null, version, local) }
                             }
                     }
                 }
@@ -327,7 +329,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
             PairCode.parse(raw)
                 ?: return cancelPairing("This isn’t a Freefall pairing code. Scan a new code.")
         val version = start(Mode.WIFI_JOIN, "Connecting over local Wi-Fi…")
-        val chosen = pairName(sky.name, data.used)
+        val chosen = introduction(pairName(sky.name, data.used))
         scope.launch(Dispatchers.IO) {
             val ssl = runCatching { clientContext(data.certificate) }.getOrNull()
             if (ssl == null) {
@@ -423,7 +425,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 output.flush()
             }
             val challenge = if (key == null) input.readUTF() else null
-            val peer = Commands.device(input.readUTF())
+            val peer = input.readUTF()
             val id = token()
             val queue = Channel<String>(600)
             val link =
@@ -489,7 +491,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
             }
         }
 
-    private fun add(remote: String, link: Link, localName: String): Boolean {
+    private fun add(raw: String, link: Link, localName: String): Boolean {
+        val hello = PeerIntroduction.parse(raw)
+        val remote = hello.name
         if (
             remote.isBlank() ||
                 !sky.unlocked ||
@@ -497,8 +501,22 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 peers.values.any { it.id == link.id }
         )
             return false
-        if (!hosting && peers.isEmpty()) nickname = pairName(localName, listOf(remote))
-        link.slot = if (!hosting && peers.isEmpty()) 1 else nextSlot()
+        if (peers.isEmpty() && hello.invited != 0) {
+            // Either side can be the phone already connected to another device.
+            localSlot = hello.invited
+            link.slot = hello.owner
+            val chosen =
+                if (PhoneTask.reserved(sky.savedName)) {
+                    if (localSlot == 1) "Main Phone" else "Phone $localSlot"
+                } else sky.savedName
+            nickname =
+                if (localSlot == 1 && chosen == sky.savedName) null
+                else pairName(chosen, listOf(remote))
+        } else if (!hosting && peers.isEmpty()) {
+            nickname = pairName(localName, listOf(remote))
+            localSlot = if (nickname.equals("Phone 3", true)) 3 else 2
+            link.slot = 1
+        } else link.slot = nextSlot()
         if (link.slot == 0) return false
         val auto = alias(link)
         val name =
@@ -532,6 +550,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         peers.remove(name)?.let { runCatching { it.stop() } }
         if (peers.isEmpty() && mode == Mode.IDLE) {
             nickname = null
+            localSlot = 1
             hosting = false
         }
         sky.show("$name disconnected")
@@ -555,12 +574,13 @@ class Mesh(private val session: Session, private val sky: Sky) {
     fun advertise() {
         if (!canHost) return update("Disconnect before adding another phone.")
         val version = start(Mode.ADVERTISING, "Making this phone visible…")
-        val listener = connections(version, sky.name)
+        val local = introduction(sky.name)
+        val listener = connections(version, local)
         lifecycle = listener
         runCatching {
                 nearby()
                     .startAdvertising(
-                        sky.name,
+                        local,
                         SERVICE,
                         listener,
                         AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
@@ -592,10 +612,10 @@ class Mesh(private val session: Session, private val sky: Sky) {
                                         endpoints.size >= 12
                                 )
                                     return
-                                val name = Commands.device(info.endpointName)
+                                val name = PeerIntroduction.parse(info.endpointName).name
                                 if (name.isBlank()) return
                                 val first = endpoints.isEmpty()
-                                endpoints[id] = name
+                                endpoints[id] = info.endpointName
                                 if (!connecting) {
                                     update("Choose the phone you want to connect to.")
                                     if (first && sky.unlocked) sky.ui?.localNotice("Found one!")
@@ -625,12 +645,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
     }
 
     fun choose(id: String) {
-        val name = endpoints[id] ?: return
+        val name = PeerIntroduction.parse(endpoints[id] ?: return).name
         if (mode != Mode.DISCOVERING || connecting || !sky.unlocked) return
         val version = attempt
         requested = id
         update("Connecting to $name…")
-        val chosen = pairName(sky.name, listOf(name))
+        val chosen = introduction(pairName(sky.name, listOf(name)))
         val listener = connections(version, chosen)
         lifecycle = listener
         timeout(version, 35000, "No response. Make both phones visible and try again.")
@@ -648,7 +668,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         object : ConnectionLifecycleCallback() {
             override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
                 val ui = sky.ui
-                val name = Commands.device(info.endpointName)
+                val name = PeerIntroduction.parse(info.endpointName).name
                 val digits = info.authenticationDigits
                 if (
                     !current(version) ||
@@ -658,12 +678,14 @@ class Mesh(private val session: Session, private val sky: Sky) {
                         name.isBlank() ||
                         pending.isNotEmpty() ||
                         info.isIncomingConnection != hosting ||
-                        (!hosting && (requested != id || endpoints[id]?.let { it != name } == true))
+                        (!hosting &&
+                            (requested != id ||
+                                endpoints[id]?.let { it != info.endpointName } == true))
                 ) {
                     runCatching { nearby().rejectConnection(id) }
                     return
                 }
-                pending[id] = name
+                pending[id] = info.endpointName
                 timeout(version, 45000, "Pairing timed out. Try again with both phones unlocked.")
                 ui.confirmPhone(
                     null,
@@ -674,7 +696,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
                             cancelPairing("Pairing cancelled.")
                     },
                 ) {
-                    if (current(version) && pending[id] == name && sky.unlocked) {
+                    if (current(version) && pending[id] == info.endpointName && sky.unlocked) {
                         update("Waiting for $name to confirm…")
                         runCatching {
                                 nearby().acceptConnection(id, payload).addOnFailureListener {
