@@ -72,6 +72,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             if (!marker.containsMatchIn(text)) return null
             // “Share this” and “do the same” need the sender's last result or action.
             FollowUp.parse(text)?.let { if (it.app == null) return null }
+            if (GalleryBatch.parse(text) != null) return null
             val peers = (connected + known).distinctBy { it.lowercase() }
             fun destination(name: String): String? =
                 peerName(name, connected, aliases)
@@ -126,6 +127,9 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                     sensitive.containsMatchIn(text)
             )
                 return false
+            GalleryBatch.parse(text)?.let {
+                return it.returning
+            }
             val s = Commands.clean(text)
             val follow = FollowUp.parse(text)
             if (s in Commands.stop) return true

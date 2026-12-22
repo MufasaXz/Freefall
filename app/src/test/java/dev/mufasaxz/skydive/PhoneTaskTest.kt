@@ -72,6 +72,26 @@ class PhoneTaskTest {
             .toString()
 
     @Test
+    fun latestGalleryBatchIsBoundedAndReturnsOnlyToRequester() =
+        connected { sky, mesh, link, packets ->
+            sky.engine.run(
+                "open gallery on phone 2 and select top 3 images and send them to main phone"
+            )
+            val p = packets.single()
+            assertEquals("send the newest 3 photos back", p.getString("value"))
+            assertTrue(PhoneTask.allowed(p.getString("value")))
+            val id = p.getString("id")
+            repeat(3) {
+                assertTrue(mesh.history.expects(link, id))
+                mesh.history.received(link, id, android.net.Uri.parse("content://gallery/$it"))
+            }
+            assertFalse(mesh.history.expects(link, id))
+            assertNull(GalleryBatch.parse("send the top 11 photos back"))
+            assertEquals(2, GalleryBatch.parse("share latest two photos with phone 3")?.count)
+            assertFalse(PhoneTask.allowed("send top three images to phone 3"))
+        }
+
+    @Test
     fun captureFollowUpWaitsForTheRightCameraAndExpiresOnLock() =
         connected { sky, mesh, link, packets ->
             sky.engine.run("click pic on phone 2")
