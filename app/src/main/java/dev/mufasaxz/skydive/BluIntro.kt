@@ -128,6 +128,9 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private var tapped = -20f
     private var look = 0f
     private var pressed = -2f
+    private var touchX = 0f
+    private var touchY = 0f
+    private var lastTouch = -3f
     private var size = 0f
     var live = false
         set(value) {
@@ -214,6 +217,11 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 event.actionMasked == MotionEvent.ACTION_MOVE
         ) {
             pressed = elapsed()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                lastTouch = pressed
+                touchX = event.x
+                touchY = event.y
+            }
             look = (event.x / width.coerceAtLeast(1) * 2 - 1).coerceIn(-1f, 1f)
         }
         return super.onTouchEvent(event)
@@ -336,11 +344,51 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
             }
             if (chat || greeting) atmosphere(canvas, x, y, t, flight)
+            if (animate && lesson != 0 && age < 1.7f) orbit(canvas, x, y, age)
             figure.draw(canvas, x, y, size * scale * (1f - .075f * listening), flight)
             if (listening > .01f || thought > .01f) signals(canvas, t, x, y)
         }
+        if (animate && age - lastTouch in 0f..0.82f) touchRipple(canvas, age - lastTouch)
         if (greeting && t >= 2.72f) bubble(canvas, t, x, y - size * .57f)
         if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
+    }
+
+    // A single sweep as a step arrives. The dots settle before the narration finishes.
+    private fun orbit(canvas: Canvas, x: Float, y: Float, t: Float) {
+        paint.style = Paint.Style.FILL
+        paint.color = accent
+        repeat(18) { i ->
+            val beat = (t - .026f * i) / 1.12f
+            if (beat <= 0f || beat >= 1f) return@repeat
+            val travel = Arrival.ease(beat)
+            val pulse = sin(PI.toFloat() * beat)
+            val angle = travel * 4.82f + lesson * 1.70f
+            val radius = size * (.37f + .40f * pulse)
+            val dx = radius * cos(angle)
+            val dy = radius * .46f * sin(angle) - .19f * dx
+            paint.alpha = (202 * pulse * (1 - i * .044f)).toInt()
+            canvas.drawCircle(x + dx, y + dy, size * (.022f - i * .00084f) * pulse, paint)
+        }
+        paint.alpha = 255
+    }
+
+    private fun touchRipple(canvas: Canvas, time: Float) {
+        paint.style = Paint.Style.FILL
+        repeat(11) { i ->
+            val u = ((time - i % 4 * .023f) / .74f).coerceIn(0f, 1f)
+            val pulse = sin(u * PI.toFloat()).coerceAtLeast(0f)
+            val angle = i * 2.4f + .52f * u
+            val distance = density * (34f + i % 5 * 6) * (1 - (1 - u) * (1 - u))
+            paint.color = if (i % 3 == 0) Color.WHITE else accent
+            paint.alpha = (pulse * 223f).toInt()
+            canvas.drawCircle(
+                touchX + cos(angle) * distance,
+                touchY + sin(angle) * distance - density * 13 * u,
+                density * (2f + i % 3 * .65f) * pulse,
+                paint,
+            )
+        }
+        paint.alpha = 255
     }
 
     private fun signals(canvas: Canvas, t: Float, x: Float, y: Float) {

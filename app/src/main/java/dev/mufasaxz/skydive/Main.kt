@@ -1171,6 +1171,18 @@ class Main : ComponentActivity() {
                             cornerRadius = dp(3).toFloat()
                             setColor(if (i < index) accent else this@Main.colors.halo)
                         }
+                    if (i == index - 1 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        pivotX = 0f
+                        scaleX = .04f
+                        animate()
+                            .scaleX(1f)
+                            .setDuration(640L)
+                            .setStartDelay(120L)
+                            .setInterpolator(
+                                android.view.animation.PathInterpolator(.2f, .8f, .24f, 1f)
+                            )
+                            .start()
+                    }
                 },
                 LinearLayout.LayoutParams(0, dp(4), 1f).apply { if (i > 0) marginStart = dp(6) },
             )
