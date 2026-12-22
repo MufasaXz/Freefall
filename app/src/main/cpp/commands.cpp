@@ -5,7 +5,7 @@
 #include "whisper.h"
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_mufasaxz_skydive_CommandModel_load(JNIEnv* env, jobject, jstring path) {
+Java_dev_mufasaxz_freefall_CommandModel_load(JNIEnv* env, jobject, jstring path) {
     const char* file = env->GetStringUTFChars(path, nullptr);
     if (!file) return 0;
     auto cfg = whisper_context_default_params();
@@ -16,7 +16,7 @@ Java_dev_mufasaxz_skydive_CommandModel_load(JNIEnv* env, jobject, jstring path) 
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_dev_mufasaxz_skydive_CommandModel_decode(JNIEnv* env, jobject, jlong address, jshortArray pcm) {
+Java_dev_mufasaxz_freefall_CommandModel_decode(JNIEnv* env, jobject, jlong address, jshortArray pcm) {
     auto* model = reinterpret_cast<whisper_context*>(address);
     const int n = env->GetArrayLength(pcm);
     if (!model || n < 4800 || n > 16000 * 16) return nullptr;
@@ -50,6 +50,6 @@ Java_dev_mufasaxz_skydive_CommandModel_decode(JNIEnv* env, jobject, jlong addres
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_mufasaxz_skydive_CommandModel_free(JNIEnv*, jobject, jlong address) {
+Java_dev_mufasaxz_freefall_CommandModel_free(JNIEnv*, jobject, jlong address) {
     if (address) whisper_free(reinterpret_cast<whisper_context*>(address));
 }

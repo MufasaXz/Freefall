@@ -1,0 +1,5 @@
+<!-- Android 12+ requires a non-null recognitionService string but ignores its value. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.mufasaxz.freefall.control.DiveSessions"
+    android:recognitionService="dev.mufasaxz.freefall.control.UnusedOnAndroid12"
+    android:supportsAssist="true" />

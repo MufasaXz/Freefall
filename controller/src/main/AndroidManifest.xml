@@ -1,0 +1,42 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application>
+        <activity android:enabled="@bool/blu_controls" android:name=".MainActivity" android:exported="false" android:theme="@style/Freefall" />
+        <activity android:enabled="@bool/blu_controls" android:name=".SelectionActivity"
+            android:label="@string/selection_action"
+            android:theme="@style/SelectionDialog"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <service android:enabled="@bool/blu_controls" android:name=".CommandTile"
+            android:exported="true"
+            android:label="@string/quick_tile"
+            android:icon="@drawable/quick_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver android:enabled="@bool/blu_controls" android:name=".CommandWidget"
+            android:label="@string/widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/command_widget" />
+        </receiver>
+    </application>
+</manifest>

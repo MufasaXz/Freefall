@@ -1,13 +1,13 @@
 plugins { id 'com.android.application' }
 android {
-    namespace 'dev.mufasaxz.skydive'
+    namespace 'dev.mufasaxz.freefall'
     compileSdk 36
     defaultConfig {
         applicationId 'dev.mufasaxz.skydive'
         minSdk 29
         missingDimensionStrategy 'interaction', 'control'
         targetSdk 36
-        versionCode 13
+        versionCode 14
         versionName '1.0'
         ndk { abiFilters 'arm64-v8a','armeabi-v7a','x86_64' }
     }
@@ -20,7 +20,7 @@ android {
             upload {
                 storeFile file(System.getenv('SKY_STORE'))
                 storePassword System.getenv('SKY_PASSWORD')
-                keyAlias 'skydive'
+                keyAlias System.getenv('FREEFALL_KEY_ALIAS') ?: 'freefall'
                 keyPassword System.getenv('SKY_PASSWORD')
             }
         }
@@ -31,7 +31,7 @@ android {
     packaging { resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
 }
 dependencies {
-    implementation project(':freedive')
+    implementation project(':controller')
     implementation project(':muse')
     implementation 'androidx.core:core:1.17.0'
     implementation 'org.apache.commons:commons-compress:1.27.1'
