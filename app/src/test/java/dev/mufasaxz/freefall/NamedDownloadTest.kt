@@ -92,6 +92,43 @@ class NamedDownloadTest {
     }
 
     @Test
+    fun recipientPickerCanStartBelowTheStatusBarOrInsideASheet() {
+        val rows =
+            listOf(
+                Control(""),
+                Control("Back", clickable = true),
+                Control("Send to"),
+                Control("Ravi", "contact_name", clickable = true),
+                Control("Sana", "contact_name", clickable = true),
+            )
+        val picker = Page(3, rows)
+        assertTrue(picker.recipientPicker())
+        assertNull(picker.visibleRecipient("Sam"))
+        assertNull(Page(3, rows + Control("Ravi", selected = true)).visibleRecipient("Sana"))
+        assertNull(Page(3, rows.drop(3)).visibleRecipient("Sana"))
+        assertEquals(4, picker.visibleRecipient("Sana"))
+        assertTrue(Page(3, listOf(Control("", "contact_picker_toolbar"))).recipientPicker())
+        assertTrue(Page(3, listOf(Control("Choose recipient…", "toolbar_title"))).recipientPicker())
+        val plain = Control("Nina Lee", clickable = true)
+        val sheet = Page(3, rows + plain)
+        assertNull(sheet.suggestChat("Nina Lee", false))
+        assertEquals(5, sheet.visibleRecipient("Nina Lee"))
+        assertNull(Page(3, rows + plain + plain).visibleRecipient("Nina Lee"))
+    }
+
+    @Test
+    fun pickerCannotBeInferredFromMessageTextOrAButton() {
+        val composer = Control("Message", "entry", editable = true)
+        assertFalse(Page(3, listOf(Control("Send to", top = true), composer)).recipientPicker())
+        assertFalse(
+            Page(3, listOf(Control("Send to", "message_text", top = true))).recipientPicker()
+        )
+        assertFalse(Page(3, listOf(Control("Send to", clickable = true))).recipientPicker())
+        assertFalse(Page(3, listOf(Control("Messages"), Control("Send to"))).recipientPicker())
+        assertFalse(Page(3, listOf(Control("Send to", editable = true))).recipientPicker())
+    }
+
+    @Test
     fun documentPreviewsWithoutCaptionsNeedBothNameAndRecipient() {
         val rows =
             listOf(
