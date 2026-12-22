@@ -56,7 +56,7 @@ Freefall requests Gemini Nano when Android reports a download is available. Goog
 | “Open Telegram then open the Study Club group then type Meet at six and send it” | Checks the title, draft and Send button. Existing drafts stay untouched. |
 | “Follow @rahul on Instagram” | Checks the profile name and Follow button. Following or Requested means Blu can stop. |
 | “Play Kesariya on Spotify” | Requests playback directly or checks the first matching song. Try Apple Music, YouTube Music, Amazon Music, JioSaavn or SoundCloud. Account access and player controls vary. |
-| “Find unread emails from Maya about tickets in Gmail” | Searches the signed-in mailbox. Add “on the Gmail website” to use a browser. |
+| “Find unread emails from Maya about tickets in the past week” | Searches the signed-in Gmail mailbox. Filter by sender, recipient, subject, keywords, attachments or time. Add “on the Gmail website” to use a browser. |
 | “Open WhatsApp, find Mira then video call her” | Checks the chat title and the video call control. Say “Hang up” while the call controls are visible. Android may give the call exclusive mic access. |
 | “Open Instagram, find @rahul and send them a message saying Hi” | Uses the visible username and the profile’s Message action. Check the conversation before sending. |
 | “Open Google and search for Lonavala then open the first result” | Checks the matching link. Browser choice or the page layout can require a manual tap. |
