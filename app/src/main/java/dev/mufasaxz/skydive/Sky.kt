@@ -248,6 +248,9 @@ class Session : Service() {
     private val captureName = MutableStateFlow<WakeLease?>(null)
     @Volatile private var lastRead = 0L
     private var blocked = false
+    internal val micBlocked
+        get() = blocked && listening
+
     private var preview = false
     @Volatile private var inputVersion = 0
     private val bluListening
