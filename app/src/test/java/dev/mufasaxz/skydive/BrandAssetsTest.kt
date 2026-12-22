@@ -49,7 +49,7 @@ class BrandAssetsTest {
     private fun Canvas.blu(x: Float, y: Float, size: Float) {
         val figure = BluFigure(context)
         figure.resize(size)
-        figure.pose.play(BluPose.Move.WAVE, .78f)
+        figure.pose.play(BluPose.Move.WAVE, 1.064f)
         figure.draw(this, x, y, size)
     }
 

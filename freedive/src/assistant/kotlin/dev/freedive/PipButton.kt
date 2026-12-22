@@ -42,6 +42,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
     private var volume = 0f
     private val redraw = Runnable { invalidate() }
     private val blu = BluFigure(context)
+    private val previousPose = BluPose()
 
     var move: (Int, Int) -> Unit = { _, _ -> }
     var stopping = false
@@ -53,6 +54,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
     var mood = PipMood.IDLE
         set(value) {
             if (field == value) return
+            previousPose.blend(blu.pose, 1f)
             field = value
             since = SystemClock.uptimeMillis()
             invalidate()
@@ -114,7 +116,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
                     pose.play(move, drift / 1000f, .87f)
                     rise = 0.5f * (1f - kotlin.math.cos(2 * PI * drift / 2220).toFloat())
                     rotate = -2.8f * rise
-                    frame = 32L
+                    frame = 16L
                 } else frame = 24000L - drift
             }
             PipMood.LISTENING -> {
@@ -191,6 +193,10 @@ internal class PipButton(context: Context) : ImageButton(context) {
         brush.shader = shade
         canvas.drawCircle(x, height * 0.54f, half * 1.02f, brush)
         brush.shader = null
+        if (animate && elapsed < 280L) {
+            val t = elapsed / 280f
+            pose.blend(previousPose, 1f - t * t * (3f - 2f * t))
+        }
         blu.draw(canvas, x, y, half * 1.75f)
         canvas.restoreToCount(saved)
         if (stopping) stopBadge(canvas)
