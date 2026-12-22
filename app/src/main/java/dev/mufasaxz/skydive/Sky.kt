@@ -83,6 +83,7 @@ class Sky : Application() {
                             session?.mesh?.peers?.keys.orEmpty(),
                             prefs.getStringSet("known", emptySet()).orEmpty(),
                         ) != null ||
+                        AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
                         FollowUp.parse(text) != null ||
                         NumberCommand.parse(text) != null ||
                         BackgroundMusic.destination(text) != null ||
