@@ -198,11 +198,7 @@ class Page(val window: Int, val controls: List<Control>) {
     internal data class ChatMatch(val index: Int, val title: String, val exact: Boolean)
 
     /** Only consider chat titles, never message previews. Similar names are suggestions. */
-    internal fun suggestChat(
-        query: String,
-        searching: Boolean,
-        picker: Boolean = false,
-    ): ChatMatch? {
+    internal fun suggestChat(query: String, searching: Boolean): ChatMatch? {
         if (
             searching && queryField(query) == null ||
                 !searching && controls.any { it.search && it.value.isNotBlank() || it.composer }
@@ -235,35 +231,12 @@ class Page(val window: Int, val controls: List<Control>) {
         val matches =
             controls
                 .mapIndexedNotNull { index, c ->
-                    // Some pickers only expose plain buttons, without contact row IDs.
-                    val exactButton =
-                        picker &&
-                            c.id.isBlank() &&
-                            c.name == typed &&
-                            typed !in
-                                setOf(
-                                    "send",
-                                    "next",
-                                    "done",
-                                    "share",
-                                    "search",
-                                    "cancel",
-                                    "back",
-                                    "close",
-                                )
                     if (
-                        (c.top &&
-                            !exactButton &&
-                            c.id !in known &&
-                            !c.structuredChat &&
-                            !c.countedChat) ||
+                        (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
                             c.editable ||
                             !c.clickable ||
                             c.checked == true ||
-                            !exactButton &&
-                                c.id !in known &&
-                                !c.structuredChat &&
-                                !(searching && c.id.isBlank())
+                            c.id !in known && !c.structuredChat && !(searching && c.id.isBlank())
                     )
                         return@mapIndexedNotNull null
                     val title = c.rowTitle
@@ -297,6 +270,29 @@ class Page(val window: Int, val controls: List<Control>) {
     }
 
     private companion object {
+        val contactLabels =
+            setOf(
+                "contact_name",
+                "chat_title",
+                "contactpicker_row_name",
+                "contactpicker_row_name_text",
+                "contact_picker_row_name",
+                "contact_row_name",
+                "contact_display_name",
+                "contact_name_text",
+                "display_name",
+                "recipient_name",
+            )
+        val selectionLabels =
+            setOf(
+                "selected_contact_name",
+                "selected_contacts",
+                "selected_contacts_text",
+                "selected_recipient_name",
+                "recipient_chip",
+            )
+        val pickerActions =
+            setOf("send", "next", "done", "share", "search", "cancel", "back", "close")
         val pickerTitles =
             setOf(
                 "send to",
@@ -324,6 +320,22 @@ class Page(val window: Int, val controls: List<Control>) {
     // Accept an explicit picker toolbar or its leading label, never a message in a chat.
     internal fun recipientPicker(): Boolean {
         if (controls.any { it.composer }) return false
+        // An expanded WhatsApp search replaces the title with the query.
+        if (
+            controls.any { it.search } &&
+                controls.any {
+                    it.id in
+                        setOf(
+                            "contactpicker_row_name",
+                            "contactpicker_row_name_text",
+                            "contact_picker_row_name",
+                        ) ||
+                        !it.editable &&
+                            !it.clickable &&
+                            it.name in setOf("frequently contacted", "other contacts")
+                }
+        )
+            return true
         if (
             controls.any {
                 !it.editable && it.id in setOf("contact_picker_toolbar", "send_to_title")
@@ -344,38 +356,72 @@ class Page(val window: Int, val controls: List<Control>) {
             ) && heading.name.trimEnd('…', '.', ':') in pickerTitles
     }
 
-    internal fun visibleRecipient(name: String): Int? {
-        if (
-            !recipientPicker() ||
-                controls.any { it.checked == true || it.selected || it.name == "send" }
-        )
-            return null
-        return suggestChat(name, searching = false, picker = true)?.takeIf { it.exact }?.index
-    }
+    // Focus and text selection in the query are not contact selections.
+    private fun selectedContact(c: Control) =
+        !c.editable && (c.checked == true || c.selected || c.id in selectionLabels)
 
-    fun recipientIndex(name: String): Int? {
-        if (controls.any { it.checked == true || it.selected || it.name == "send" }) return null
-        val i = resultIndex(name) ?: return null
-        return i.takeIf {
-            (!controls[i].top ||
-                controls[i].id in setOf("contact_name", "contactpicker_row_name", "chat_title")) &&
-                controls[i].name !in setOf("send", "next", "done", "share", "search", "cancel")
+    internal fun canSelectRecipient() =
+        controls.none { selectedContact(it) || !it.editable && it.name == "send" || it.composer }
+
+    // A name is frequently a TextView inside a list row. Android may expose
+    // neither a click action on that label nor a clickable ancestor. Only an
+    // exact, identified contact label qualifies for the guarded gesture fallback.
+    private fun exactRecipient(name: String, filtered: Boolean): Int? {
+        if (!canSelectRecipient()) return null
+        val target = Commands.clean(name)
+        if (target.isBlank() || target in pickerActions) return null
+        return uniqueRow { c ->
+            !c.editable &&
+                c.name !in pickerActions &&
+                (c.id in contactLabels && c.name == target ||
+                    (!c.top || c.id in contactLabels || c.structuredChat) &&
+                        (filtered ||
+                            c.id in contactLabels ||
+                            c.structuredChat ||
+                            c.id.isEmpty() && c.name == target) &&
+                        c.result(name))
         }
     }
 
+    internal fun visibleRecipient(name: String): Int? {
+        if (!recipientPicker() || controls.any { it.search && it.value.isNotBlank() }) return null
+        return exactRecipient(name, false)
+    }
+
+    fun recipientIndex(name: String): Int? {
+        if (queryField(name) == null) return null
+        return exactRecipient(name, true)
+    }
+
     internal fun mediaNext(name: String): Int? {
-        val chosen =
-            controls.withIndex().filter { (_, c) ->
-                c.selected || c.checked == true || c.id == "selected_contact_name"
-            }
+        val chosen = controls.withIndex().filter { (_, c) -> selectedContact(c) }
         val recipient = Commands.clean(name)
         if (
             chosen.isEmpty() ||
-                chosen.any { (_, c) -> c.editable || c.name != recipient } ||
-                chosen.distinctBy { it.value.row ?: it.index }.size != 1
+                chosen.any { (_, c) ->
+                    c.name != recipient &&
+                        !(c.name.isBlank() &&
+                            c.row != null &&
+                            controls.any {
+                                it.row == c.row && it.id in contactLabels && it.name == recipient
+                            })
+                }
         )
             return null
-        return uniqueRow { it.clickable && !it.editable && it.name == "next" }
+        // A checked row and its selected-contact chip can describe the same person.
+        val (chips, rows) = chosen.partition { it.value.id in selectionLabels }
+        if (
+            listOf(chips, rows).any { group ->
+                group.distinctBy { it.value.row ?: it.index }.size > 1
+            }
+        )
+            return null
+        return uniqueRow {
+            it.clickable &&
+                !it.editable &&
+                (it.name == "next" ||
+                    it.name.isBlank() && it.id in setOf("next", "next_button", "button_next"))
+        }
     }
 
     internal fun smsSend(number: String, body: String): Int? {
@@ -451,14 +497,15 @@ class Page(val window: Int, val controls: List<Control>) {
                     !it.editable && it.label == documentName && (it.id.isEmpty() || it in documents)
                 } == 1
         val recipientIds =
-            setOf(
-                "recipient_name",
-                "send_to",
-                "recipient",
-                "selected_contact_name",
-                "recipient_text",
-                "contact_name",
-            )
+            selectionLabels +
+                setOf(
+                    "recipient_name",
+                    "send_to",
+                    "recipient",
+                    "selected_contact_name",
+                    "recipient_text",
+                    "contact_name",
+                )
         if (
             controls.any {
                 it.id in recipientIds && it.name.isNotBlank() && it.name != Commands.clean(name)
@@ -761,9 +808,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             // Telegram can replace its empty field during the first write. A
             // unique composer is sufficient here. Sending rechecks its title.
             if (old.composer) return next.controls.singleOrNull { it.composer }?.value == text
-            return next.controls.singleOrNull {
-                it.editable && it.id == old.id && (it.id.isNotBlank() || it.top == old.top)
-            }?.value == text
+            return next.controls
+                .singleOrNull {
+                    it.editable && it.id == old.id && (it.id.isNotBlank() || it.top == old.top)
+                }
+                ?.value == text
         }
         suspend fun observe(): Page? {
             var next: Page? = null
@@ -1079,13 +1128,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
                 if (i != null) return page to i
                 // A local near match must not pre-empt a delayed exact server result.
-                if (
-                    (attempt > 0 || it == 12) &&
-                        (!picker ||
-                            page.controls.none { c ->
-                                c.selected || c.checked == true || c.name == "send"
-                            })
-                )
+                if ((attempt > 0 || it == 12) && (!picker || page.canSelectRecipient()))
                     page.suggestChat(query, true)?.let { choice ->
                         return page to choice.index
                     }
@@ -1314,7 +1357,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (
                 fresh.window != page.window ||
                     fresh.suggestChat(name, true) != match ||
-                    fresh.controls.any { it.checked == true || it.selected || it.name == "send" } ||
+                    !fresh.canSelectRecipient() ||
                     nodes[i].rect() != area
             )
                 throw Changed("The selection changed.")
@@ -1329,25 +1372,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 if (direct != null) fresh.visibleRecipient(name) else fresh.recipientIndex(name)
             }
         }
-        val (selected, _) =
-            waitFor("Check the recipient in the app.") { p ->
-                if (
-                    p.mediaNext(name) != null ||
-                        p.mediaSend(name, documentName) != null ||
-                        !image &&
-                            p.controls.any {
-                                it.name in
-                                    setOf("next", "add a caption", "add a caption…", "send") &&
-                                    it.clickable
-                            }
-                )
-                    0
-                else -1
-            }
         val manual = "Check $name and the attachment before sending."
-        if (selected.mediaNext(name) != null)
-            stableAction(selected.window, manual) { it.mediaNext(name) }
-        val (preview, _) = waitFor(manual) { it.mediaSend(name, documentName) ?: -1 }
+        // The arrow can appear before the selected-contact chip. Wait for the
+        // verified state instead of treating an unbound arrow as the preview.
+        val selected =
+            waitFor(manual) { p -> p.mediaNext(name) ?: p.mediaSend(name, documentName) ?: -1 }
+                .first
+        val preview =
+            if (selected.mediaNext(name) != null) {
+                stableAction(selected.window, manual) { it.mediaNext(name) }
+                waitFor(manual) { it.mediaSend(name, documentName) ?: -1 }.first
+            } else selected
         if (reviews)
             review(
                 "Send ${if(image) "photo" else "file"} to $name?",

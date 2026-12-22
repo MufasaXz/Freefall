@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShareFlowTest {
-    private fun share(preview: String): Int {
+    private fun share(preview: String, filtered: Boolean = false): Int {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
         val sky = screen.application as Sky
@@ -65,8 +65,40 @@ class ShareFlowTest {
             )
         }
         try {
-            picker(490, false)
-            Handler(Looper.getMainLooper()).postDelayed({ picker(590, true) }, 65L)
+            if (filtered) {
+                val query =
+                    control("Isha", 30, "search_src_text").apply {
+                        isEditable = true
+                        isSelected = true
+                    }
+                val more =
+                    control("Next", 910) {
+                        show(
+                            control("Isha", 205, "recipient_name"),
+                            control(preview, 330, "document_name"),
+                            control("Send", 790) { sent++ },
+                        )
+                    }
+                show(
+                    query,
+                    control("Frequently contacted", 175),
+                    control("ISHA", 270, "contactpicker_row_name") {
+                        selected++
+                        show(more)
+                        Handler(Looper.getMainLooper())
+                            .postDelayed(
+                                { show(control("Isha", 685, "selected_contacts"), more) },
+                                250L,
+                            )
+                    },
+                    control("Other contacts", 406),
+                    control("Isha Patel", 550, "contactpicker_row_name") { fail("Wrong result") },
+                    control("Isha S", 700, "contactpicker_row_name") { fail("Wrong result") },
+                )
+            } else {
+                picker(490, false)
+                Handler(Looper.getMainLooper()).postDelayed({ picker(590, true) }, 65L)
+            }
             sky.engine.selectShareTarget(app, "Isha", false, "Meeting notes.md")
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(12))
             assertEquals(sky.status, 1, selected)
@@ -79,6 +111,11 @@ class ShareFlowTest {
     @Test
     fun waitsForTheRecipientRowAndSendsOneVerifiedFile() {
         assertEquals(1, share("Meeting notes.md"))
+    }
+
+    @Test
+    fun expandedSearchWaitsForTheSelectedContactBeforeNext() {
+        assertEquals(1, share("Meeting notes.md", filtered = true))
     }
 
     @Test

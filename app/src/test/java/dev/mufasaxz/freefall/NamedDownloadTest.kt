@@ -92,6 +92,45 @@ class NamedDownloadTest {
     }
 
     @Test
+    fun filteredPickerFindsTheExactNameAmongLongerNames() {
+        val query =
+            Control(
+                "bhaiya",
+                "search_src_text",
+                top = true,
+                editable = true,
+                value = "bhaiya",
+                selected = true,
+            )
+        val exact = Control("\u200eBhaiya", "contactpicker_row_name")
+        val rows =
+            listOf(
+                query,
+                Control("Frequently contacted"),
+                exact,
+                Control("Other contacts"),
+                exact.copy(label = "Akash Bhaiya"),
+                exact.copy(label = "Aman Bhaiya"),
+                exact.copy(label = "Bhaiya Ji"),
+                Control("Bhaiya", "status", clickable = true),
+            )
+        val picker = Page(4, rows)
+        assertTrue(picker.recipientPicker())
+        assertEquals(2, picker.recipientIndex("Bhaiya"))
+        val chip = Control("Bhaiya", "selected_contacts")
+        val button = Control("Next", clickable = true)
+        assertEquals(rows.size + 1, Page(4, rows + chip + button).mediaNext("Bhaiya"))
+        assertNull(Page(4, rows + chip + button).mediaNext("Bhaiya Ji"))
+        assertNull(Page(4, rows + chip + button + chip.copy(label = "Ravi")).mediaNext("Bhaiya"))
+        assertNull(Page(4, rows + exact).recipientIndex("Bhaiya"))
+        assertNull(Page(4, rows - exact).recipientIndex("Bhaiya"))
+        assertNull(
+            Page(4, rows + Control("Aman", "selected_contact_name")).recipientIndex("Bhaiya")
+        )
+        assertNull(picker.recipientIndex("Aman"))
+    }
+
+    @Test
     fun recipientPickerCanStartBelowTheStatusBarOrInsideASheet() {
         val rows =
             listOf(
