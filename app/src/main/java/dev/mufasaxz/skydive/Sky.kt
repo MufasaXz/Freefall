@@ -71,7 +71,9 @@ class Sky : Application() {
                             AppSequence.parse(text) != null ||
                             Capture.parse(text) != null ||
                             Requests.parse(text) is Request.Youtube ||
-                            screen != null && Requests.parse(text) is Request.Chat ||
+                            screen != null &&
+                                (Requests.parse(text) is Request.Chat ||
+                                    Requests.replyToCurrent(text) != null) ||
                             Commands.otherRequest(text) != null)
                 if (
                     unlocked && (guide || localArt || Commands.clean(text) == "clear" || workflow)

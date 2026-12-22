@@ -160,6 +160,66 @@ class Page(val window: Int, val controls: List<Control>) {
         }
     }
 
+    internal data class ChatMatch(val index: Int, val title: String, val exact: Boolean)
+
+    /** Only consider chat titles, never message previews. Similar names are suggestions. */
+    internal fun suggestChat(query: String, searching: Boolean): ChatMatch? {
+        if (
+            searching && queryField(query) == null ||
+                !searching && controls.any { it.search && it.value.isNotBlank() || it.composer }
+        )
+            return null
+        val typed = Commands.clean(query)
+        val known =
+            setOf(
+                "contact_name",
+                "conversation_contact_name",
+                "contactpicker_row_name",
+                "chat_title",
+                "conversation_title",
+                "chat_name",
+                "contact_row_name",
+            )
+        val matches =
+            controls
+                .mapIndexedNotNull { index, c ->
+                    if (
+                        c.top ||
+                            c.editable ||
+                            !c.clickable ||
+                            c.checked != null ||
+                            c.id !in known &&
+                                !Regex("""(?i)^(?:channel|group|supergroup|chat|contact)[.:,] """)
+                                    .containsMatchIn(c.label) &&
+                                !(searching && c.id.isBlank())
+                    )
+                        return@mapIndexedNotNull null
+                    val title = c.chatTitle.substringBefore('\n').substringBefore(", ").trim()
+                    if (
+                        title.length !in 2..80 ||
+                            Goal.blocked(title) ||
+                            title.lowercase() in
+                                setOf("chats", "search", "groups", "channels", "archived", "more")
+                    )
+                        return@mapIndexedNotNull null
+                    val spoken = Commands.clean(title)
+                    val exact = spoken == typed
+                    if (
+                        !exact &&
+                            (typed.startsWith("@") ||
+                                typed.any(Char::isDigit) ||
+                                spoken.any(Char::isDigit) ||
+                                (Apps.similarity(typed, spoken) < 80 &&
+                                    !(typed == "bhai" &&
+                                        spoken in setOf("bhaiya", "bhaiyya", "bhaiya ji"))))
+                    )
+                        return@mapIndexedNotNull null
+                    ChatMatch(index, title, exact)
+                }
+                .distinctBy { controls[it.index].row ?: it.index }
+        return matches.filter { it.exact }.ifEmpty { matches }.singleOrNull()
+    }
+
     fun recipientIndex(name: String): Int? {
         if (controls.any { it.checked == true || it.selected || it.name == "send" }) return null
         val i = resultIndex(name) ?: return null
@@ -533,6 +593,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     throw Changed("More than one result matches $query. Choose one yourself.")
                 val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
                 if (i != null) return page to i
+                if (!picker && it >= 3)
+                    page.suggestChat(query, true)?.let { choice ->
+                        return page to choice.index
+                    }
             }
             val page = snapshot() ?: break
             if (
@@ -650,22 +714,50 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         act(p, i)
     }
 
-    suspend fun chat(chat: Request.Chat, current: Boolean = false): Int {
-        val name = chat.recipient
-        delay(420)
-        if (snapshot()?.inChat(name) != true) {
+    suspend fun chat(chat: Request.Chat, current: Boolean = false): Pair<Int, String> {
+        val query = chat.recipient
+        var name = query
+        delay(285)
+        val start = snapshot()
+        if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
-            sky.show("Finding $name…")
-            val searchWindow = search(name, true)
-            sky.show("Checking the search results…")
-            val (list, i) = findRow(name, searchWindow, false)
-            delay(200)
+            sky.show("Finding $query…")
+            val visible =
+                if (pkg in setOf(Apps.WA, Apps.BUSINESS, Apps.TG)) start?.suggestChat(query, false)
+                else null
+            val (list, i) =
+                if (visible != null && start != null) start to visible.index
+                else {
+                    val searchWindow = search(query, true)
+                    sky.show("Checking the search results…")
+                    findRow(query, searchWindow, false)
+                }
+            val picked =
+                visible ?: if (list.chatRow(query) == null) list.suggestChat(query, true) else null
+            val bounds = nodes[i].rect()
+            if (picked != null) {
+                name = picked.title
+                if (!picked.exact) {
+                    screen.glow(bounds, name)
+                    review(
+                        "Did you mean $name?",
+                        "I found a similar name for “$query”. Check the conversation before I open it.",
+                    )
+                }
+            }
+            delay(165)
             val fresh = snapshot() ?: throw Changed("Search closed.")
-            val row = fresh.chatRow(name)
+            val row =
+                if (visible != null)
+                    fresh.suggestChat(query, false)?.takeIf { it == visible }?.index
+                else if (picked != null)
+                    fresh.suggestChat(query, true)?.takeIf { it == picked }?.index
+                else fresh.chatRow(query)
             if (
                 fresh.window != list.window ||
                     row == null ||
-                    fresh.controls[row].label != list.controls[i].label
+                    fresh.controls[row].label != list.controls[i].label ||
+                    nodes[row].rect() != bounds
             )
                 throw Changed("Search results changed. Choose the chat manually.")
             sky.show("Opening the matching conversation…")
@@ -675,6 +767,24 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             profileMessage(name)
         val (page, i) =
             waitFor("I couldn’t verify the title or message field for $name.") { p ->
+                if (
+                    chat.body.isNotBlank() &&
+                        p.inChat(name) &&
+                        p.controls.any {
+                            it.name in
+                                setOf(
+                                    "join channel",
+                                    "mute",
+                                    "unmute",
+                                    "join group",
+                                    "only admins can send messages",
+                                )
+                        } &&
+                        p.field(name) == null
+                )
+                    throw Changed(
+                        "Opened $name. I can’t see a message field. This chat may be read-only."
+                    )
                 if (chat.body.isBlank() && p.inChat(name)) 0 else p.field(name) ?: -1
             }
         if (chat.body.isNotBlank()) {
@@ -688,7 +798,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 } ?: -1
             }
         }
-        return page.window
+        return page.window to name
     }
 
     fun currentChat(dictation: Dictation, previous: String?, previousWindow: Int?): Request.Chat? {
