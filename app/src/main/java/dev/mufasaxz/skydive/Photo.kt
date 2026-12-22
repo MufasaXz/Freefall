@@ -8,6 +8,11 @@ import android.view.Gravity
 import android.widget.*
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.*
 
@@ -18,6 +23,7 @@ class Photo(
     private val selfie: Boolean,
     private var ratio: Int,
     private var previewOnly: Boolean,
+    private val videoSeconds: Int = 0,
     private val done: (Uri?, String) -> Unit,
 ) {
     private val sky
@@ -32,6 +38,9 @@ class Photo(
     private var capture: ImageCapture? = null
     private var revision = 0
     private var taking = false
+    private var recording: Recording? = null
+    private var video: VideoCapture<Recorder>? = null
+    private var stopping = false
     private val controls = zoomButtons(ui, ::zoom)
     private val timer =
         TextView(ui).apply {
@@ -45,6 +54,8 @@ class Photo(
     fun close(uri: Uri? = null, reason: String = "Capture cancelled.") {
         if (closed) return
         closed = true
+        recording?.close()
+        recording = null
         camera?.unbindAll()
         (frame.parent as? FrameLayout)?.removeView(frame)
         done(uri, reason)
@@ -60,11 +71,11 @@ class Photo(
             FrameLayout.LayoutParams(-2, ui.dp(54), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
                 .apply { bottomMargin = ui.dp(132) },
         )
-        frame.setOnClickListener { close() }
+        frame.setOnClickListener { if (!stopVideo()) close() }
         ui.findViewById<FrameLayout>(android.R.id.content).addView(frame, -1, -1)
         frame.postDelayed(
             {
-                if (!closed)
+                if (!closed && recording == null)
                     close(reason = "Camera timed out. Close other camera apps and try again.")
             },
             45000,
@@ -100,7 +111,13 @@ class Photo(
                                 }
                             }
                         front = lens == CameraSelector.DEFAULT_FRONT_CAMERA
-                        val bound = provider.bindToLifecycle(ui, lens, display, capture)
+                        val use: UseCase =
+                            if (videoSeconds > 0)
+                                VideoCapture.withOutput(Recorder.Builder().build()).also {
+                                    video = it
+                                }
+                            else capture
+                        val bound = provider.bindToLifecycle(ui, lens, display, use)
                         var started = false
                         val observer =
                             object : Observer<PreviewView.StreamState> {
@@ -124,7 +141,10 @@ class Photo(
                                         }
                                         this@Photo.lens = bound
                                         this@Photo.capture = capture
-                                        zoom(ratio)
+                                        if (videoSeconds > 0) {
+                                            controls.visibility = android.view.View.GONE
+                                            startVideo(3)
+                                        } else zoom(ratio)
                                     }
                                 }
                             }
@@ -150,6 +170,88 @@ class Photo(
         )
     }
 
+    fun stopVideo(): Boolean {
+        val active = recording ?: return false
+        if (!stopping) {
+            stopping = true
+            timer.text = "Saving video…"
+            active.stop()
+        }
+        return true
+    }
+
+    private fun startVideo(n: Int) {
+        if (closed) return
+        if (
+            !connected() ||
+                !sky.unlocked ||
+                !ui.hasWindowFocus() ||
+                sky.ui !== ui ||
+                preview.previewStreamState.value != PreviewView.StreamState.STREAMING
+        )
+            return close(reason = "Video cancelled.")
+        val recorder = video?.output ?: return
+        val sound =
+            ui.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (n > 0) {
+            timer.text =
+                "Video ${if(sound) "with sound" else "without sound"} in $n  ·  Tap to cancel"
+            frame.postDelayed({ startVideo(n - 1) }, 1000)
+            return
+        }
+        val values =
+            ContentValues().apply {
+                put(
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    "Freefall-${System.currentTimeMillis()}.mp4",
+                )
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Freefall")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            }
+        val options =
+            MediaStoreOutputOptions.Builder(
+                    ui.contentResolver,
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                )
+                .setContentValues(values)
+                .setDurationLimitMillis(videoSeconds * 1000L)
+                .build()
+        runCatching {
+                val pending = recorder.prepareRecording(ui, options)
+                if (
+                    ui.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED && sound
+                )
+                    pending.withAudioEnabled()
+                timer.text = "●  Recording  ·  Tap to stop"
+                timer.setBackgroundColor(0xcc931833.toInt())
+                recording =
+                    pending.start(ui.mainExecutor) { event ->
+                        if (closed) return@start
+                        if (event is VideoRecordEvent.Finalize) {
+                            recording = null
+                            if (
+                                !event.hasError() ||
+                                    event.error ==
+                                        VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                            )
+                                close(
+                                    event.outputResults.outputUri,
+                                    "Video saved to Movies / Freefall.",
+                                )
+                            else close(reason = "The camera couldn’t save this video.")
+                        } else if (!stopping) {
+                            if (!sky.unlocked || !connected() || sky.ui !== ui) stopVideo()
+                            else
+                                timer.text =
+                                    "●  ${event.recordingStats.recordedDurationNanos/1000000000L}s  ·  Tap to stop"
+                        }
+                    }
+            }
+            .onFailure { close(reason = "Video unavailable. Check camera access and storage.") }
+    }
+
     fun shutter(): Boolean {
         if (!previewOnly || closed || taking) return false
         previewOnly = false
@@ -158,7 +260,7 @@ class Photo(
     }
 
     fun zoom(value: Int) {
-        if (closed || taking) return
+        if (closed || taking || videoSeconds > 0) return
         ratio = value
         val camera = lens ?: return
         val shot = capture ?: return

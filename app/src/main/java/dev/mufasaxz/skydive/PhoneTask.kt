@@ -177,6 +177,8 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                     BrowserTask.parse(s) != null ||
                     BackgroundMusic.destination(s) != null ||
                     DeviceControls.parse(s) != null ||
+                    VideoCommand.parse(s) != null ||
+                    DisplayRequest.parse(s) != null ||
                     Capture.parse(s) != null ||
                     Touch.parse(s) != null
             )

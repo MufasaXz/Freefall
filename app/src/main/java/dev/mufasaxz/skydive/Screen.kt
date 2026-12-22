@@ -447,6 +447,14 @@ class Screen : AccessibilityService() {
         }
     }
 
+    internal fun settingsPanel(owner: String): AccessibilityNodeInfo? {
+        if (!sky.unlocked || owner != "com.android.settings" || privateWindow(owner)) return null
+        return rootInActiveWindow?.takeIf {
+            it.packageName?.toString() == owner &&
+                it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword != true
+        }
+    }
+
     fun root(): AccessibilityNodeInfo? {
         if (!sky.unlocked) return null
         val root = rootInActiveWindow ?: return null
