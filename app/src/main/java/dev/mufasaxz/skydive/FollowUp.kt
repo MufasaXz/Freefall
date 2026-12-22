@@ -138,6 +138,27 @@ internal class RecentOutput(private val clock: () -> Long = SystemClock::elapsed
         class Text(val words: String, val prices: Boolean = false) : Result()
 
         class Image(val mime: String, val bytes: ByteArray, val uri: Uri) : Result()
+
+        // Keep only frozen geometry until the user requests a share.
+        class Paper(private val draw: (android.graphics.Canvas) -> Unit) : Result() {
+            fun png(): ByteArray {
+                val image =
+                    android.graphics.Bitmap.createBitmap(
+                        1536,
+                        1536,
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    )
+                return try {
+                    draw(android.graphics.Canvas(image))
+                    java.io.ByteArrayOutputStream().use {
+                        check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                        it.toByteArray()
+                    }
+                } finally {
+                    image.recycle()
+                }
+            }
+        }
     }
 
     private var item: Result? = null
@@ -160,6 +181,15 @@ internal class RecentOutput(private val clock: () -> Long = SystemClock::elapsed
         (item as? Result.Image)?.bytes?.fill(0)
         item = null
         timer.removeCallbacks(expire)
+    }
+
+    @Synchronized
+    fun drawing(snapshot: ((android.graphics.Canvas) -> Unit)?) {
+        forget()
+        if (snapshot == null) return
+        item = Result.Paper(snapshot)
+        timestamp = clock()
+        timer.postDelayed(expire, lifetime)
     }
 
     @Synchronized
@@ -193,7 +223,7 @@ internal class RecentOutput(private val clock: () -> Long = SystemClock::elapsed
         val current = item ?: return null
         return when (kind) {
             FollowUp.Kind.LAST -> current
-            FollowUp.Kind.IMAGE -> current as? Result.Image
+            FollowUp.Kind.IMAGE -> current.takeIf { it is Result.Image || it is Result.Paper }
             FollowUp.Kind.TEXT -> (current as? Result.Text)?.takeUnless { it.prices }
             FollowUp.Kind.PRICES -> (current as? Result.Text)?.takeIf { it.prices }
             FollowUp.Kind.REPEAT -> null
