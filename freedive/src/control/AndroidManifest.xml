@@ -24,7 +24,7 @@
         <activity android:enabled="@bool/blu_controls" android:name=".LiveSettings" android:exported="false" android:theme="@style/PipTheme" />
         <service android:enabled="@bool/blu_controls" android:name=".LiveCallService" android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" android:stopWithTask="true" />
-        <activity android:enabled="@bool/blu_controls" android:name=".ModelSettings" android:exported="false"
+        <activity android:enabled="@bool/blu_controls" android:name=".ModelSettings" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode" android:exported="false"
             android:theme="@style/PipTheme" android:windowSoftInputMode="adjustResize" />
         <service android:enabled="@bool/blu_controls" android:name=".SignInService" android:exported="false"
             android:foregroundServiceType="shortService" android:stopWithTask="true" />

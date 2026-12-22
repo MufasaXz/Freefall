@@ -32,6 +32,7 @@ internal fun loginCallback(request: String, state: String, route: String = CALLB
     // OpenRouter omits state on denial. Only its one-time URL may cancel without state.
     if (route != CALLBACK_PATH && "state" !in params && "code" !in params && params["error"] == "access_denied") return null
     require(params["state"] == state)
+    if (route == CALLBACK_PATH && "iss" in params) require(params["iss"] == "https://auth.openai.com")
     if ("error" in params) return null
     val code = requireNotNull(params["code"])
     require(code.length in 1..4096 && code.all { it in '!'..'~' })
@@ -47,7 +48,7 @@ internal class BrowserSignIn(provider: ModelProvider = ModelProvider.CHATGPT) : 
 
     override fun close() = socket.close()
 
-    fun await(state: String, message: String): LoginCode? {
+    fun await(state: String, message: String, cancelled: String): LoginCode? {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(140)
         while (!socket.isClosed) {
             val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
@@ -72,8 +73,8 @@ internal class BrowserSignIn(provider: ModelProvider = ModelProvider.CHATGPT) : 
                 } catch (_: IOException) {
                     return@use
                 }
-                val body = message.toByteArray()
-                val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n" +
+                val body = (if (request == null) cancelled else message).toByteArray()
+                val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n" +
                     "Referrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n"
                 try {
                     peer.getOutputStream().write(headers.toByteArray() + body)
