@@ -17,6 +17,13 @@ internal object ChatIntent {
         Regex(
             """(?i)^(?:open|launch|go to|bring up|navigate|use|tap|press|select|click|swipe|scroll|find|look for|search|check|play|switch|move|change|turn|activate|disable|enable|start|schedule|set|download|upload|create (?:a |an )?(?:event|reminder|alarm|note|playlist)|put|send|share|post|forward|call|dial|book|add|type|reply|save|remove|delete|take|capture|record|show me where|read (?:my|the screen)|in .+ (?:go to|open|select|set|tap|find)|on .+ (?:open|send|share|search|tap))\b"""
         )
+    private val compose =
+        Regex(
+            """(?i)^(?:write|draft|compose|prepare|make|create|rewrite) (?:me |for me )?(?:(?:a|an|the|some|this|new|short|long|formal|casual|professional|polite|birthday|social media|telegram|whatsapp|instagram|linkedin) )*(?:e-?mail|gmail|letter|post|message|msg|text|caption|announcement|note|reply|invite|invitation)\b"""
+        )
+
+    fun draft(text: String) = compose.containsMatchIn(text)
+
     private val personal =
         Regex(
             """(?i)\b(?:passcode|password|one.time password|otp|api key|my pin|cvv|access token|verification code)\b|(?:AQ\.|sk-|AIza)[\w-]{12,}"""
@@ -52,6 +59,7 @@ internal object ChatIntent {
         )
             return false
         if (greeting.matches(words)) return true
+        if (draft(normalized) && Requests.parse(normalized) !is Request.Chat) return true
         if (!asking.containsMatchIn(normalized) && !asking.containsMatchIn(words)) return false
         if (
             Research.parse(normalized) != null ||

@@ -20,6 +20,7 @@ object Apps {
             "youtub" to "youtube",
             "whatsup" to "whatsapp",
             "whatsap" to "whatsapp",
+            "whatapp" to "whatsapp",
             "wa" to "whatsapp",
             "tg" to "telegram",
             "tellagram" to "telegram",

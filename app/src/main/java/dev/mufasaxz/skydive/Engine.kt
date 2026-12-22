@@ -61,6 +61,7 @@ class Engine(private val sky: Sky) {
         lastConversation = null
         recentSearch = null
         lastResearch = null
+        sky.recent.clear()
         sky.lastPhoto = null
         sky.ui?.clearAttachment()
         sky.ui?.closeChat()
@@ -189,6 +190,13 @@ class Engine(private val sky: Sky) {
         }
         if (!fromPeer && sky.ui?.canChat == true && ChatIntent.first(input, text))
             return converse(original, voiceFirst != null)
+        if (!fromPeer && !sky.guide) {
+            FollowUp.parse(text)?.let {
+                return handoff(it)
+            }
+            if (Commands.route(text, mesh?.peers?.keys.orEmpty()).first == null)
+                sky.recent.rememberAction(text)
+        }
         if (sky.guide && s !in setOf("clear", "help")) {
             if (
                 s.startsWith("tap ") ||
@@ -1355,6 +1363,89 @@ class Engine(private val sky: Sky) {
                     status((e as? Navigation.Changed)?.message ?: "I couldn’t finish that step.")
                 }
             }
+    }
+
+    private fun handoff(request: FollowUp) {
+        val mesh = sky.session?.mesh
+        val pkg = request.app
+        val peer = request.peer(mesh?.peers?.keys.orEmpty())
+        val to = request.to
+        val link = peer?.let { mesh?.peers?.get(it) }
+        if (pkg == null && link == null)
+            return status("Name a connected phone or say “Send this to Maya on WhatsApp”.")
+        if (request.kind == FollowUp.Kind.REPEAT) {
+            val command =
+                sky.recent.action()
+                    ?: return status("I don’t have a recent phone action I can repeat.")
+            return guard("Repeat on $peer?", command) {
+                if (
+                    peer != null &&
+                        link != null &&
+                        mesh?.peers?.get(peer) === link &&
+                        sky.recent.action() == command
+                )
+                    mesh.sendCommand(peer, command)
+            }
+        }
+        val result = sky.recent.get(request.kind)
+        val picked =
+            sky.ui?.selectedImage?.takeIf {
+                request.kind in setOf(FollowUp.Kind.IMAGE, FollowUp.Kind.LAST)
+            }
+        val image = picked ?: (result as? RecentOutput.Result.Image)?.uri
+        if (image == null && result !is RecentOutput.Result.Text)
+            return status("I can’t find that recent result. Create it or attach the image first.")
+        if (pkg == FollowUp.GMAIL && !FollowUp.address(to))
+            return status("Which email address should I use?")
+        if (pkg != null && pkg != FollowUp.GMAIL && to.isNotBlank() && !FollowUp.validName(to))
+            return status("Name one contact, group or channel.")
+        if (image != null) {
+            if (pkg == FollowUp.GMAIL) {
+                val i =
+                    attachment(sky, image, "image/*")
+                        .setPackage(pkg)
+                        .putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                return guard("Open a Gmail draft?", "Attach the current image for $to.") {
+                    launch(i, "Review the image in Gmail.")
+                }
+            }
+            val ui = sky.ui ?: return status("Open Freefall to review the image.")
+            ui.reviewCapture(
+                image,
+                Sky.Picker(peer, "image/*", pkg, source = link, recipient = to.ifBlank { null }),
+            )
+            if (picked != null) ui.clearAttachment()
+            return
+        }
+        val copy = result as RecentOutput.Result.Text
+        val body = copy.words
+        if (pkg == null && peer != null && link != null && mesh != null) {
+            if (!copy.prices && !shareable(body)) return status("Keep private codes on this phone.")
+            return guard("Share with $peer?", body) {
+                if (mesh.peers[peer] === link && sky.recent.get(request.kind) === result) {
+                    if (copy.prices || body.length > 3500) mesh.sendNote(peer, body)
+                    else mesh.sendText(peer, body)
+                }
+            }
+        }
+        if (pkg == FollowUp.GMAIL)
+            return launch(FollowUp.mail(to, body), "Review the draft in Gmail.")
+        if (pkg == null) return
+        if (to.isBlank() || screen == null) {
+            val send =
+                Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .setPackage(pkg)
+                    .putExtra(Intent.EXTRA_TEXT, body)
+            return launch(
+                send,
+                if (to.isEmpty()) "Choose a recipient and review the message."
+                else "Select $to and review the message.",
+            )
+        }
+        if (body.length > 4000)
+            return status("That draft is too long for one message. Ask Blu to shorten it.")
+        message(Request.Chat(pkg, to, body, send = true), null)
     }
 
     fun selectShareTarget(pkg: String, name: String, image: Boolean) {
