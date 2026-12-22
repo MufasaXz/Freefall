@@ -51,8 +51,8 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     internal fun catalogue(key: String): Request =
         endpoint(key, if (service == Provider.OPENAI) "models" else "models?pageSize=1000").build()
 
-    private fun execute(request: Request): JSONObject {
-        val handle = client.newCall(request)
+    private fun execute(request: Request, search: Boolean = false): JSONObject {
+        val handle = (if (search) searchClient else client).newCall(request)
         call = handle
         check(!cancelled)
         return try {
@@ -250,6 +250,34 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
             provider == service &&
             original.voiceConsent
 
+    /** One public query, no audio, screen data, conversation history or action tools. */
+    fun research(prompt: String): WebFindings {
+        val config = requireNotNull(original).config
+        check(stillConnected() && service == provider)
+        val request = researchRequest(config.token, config.model, prompt)
+        val result = execute(request, true)
+        check(stillConnected())
+        return WebFindings.parse(result, service)
+    }
+
+    internal fun researchRequest(token: String, model: String, prompt: String): Request {
+        require(prompt.length in 1..3000)
+        val gemini = service == Provider.GEMINI
+        require(if (gemini) flash.matches(model) else model in planners)
+        val tool = if (gemini) "google_search" else "web_search"
+        val body =
+            JSONObject()
+                .put("model", model)
+                .put("input", prompt)
+                .put("store", false)
+                .put("tools", JSONArray().put(JSONObject().put("type", tool)))
+        if (!gemini) body.put("tool_choice", "required").put("max_output_tokens", 2200)
+        return endpoint(token, if (gemini) "interactions" else "responses")
+            .apply { if (gemini) header("Api-Revision", "2026-05-20") }
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+    }
+
     fun transcribe(samples: ShortArray, indian: Boolean): String {
         check(validRecording())
         val config = requireNotNull(original).config
@@ -276,6 +304,13 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 .retryOnConnectionFailure(false)
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .callTimeout(14, TimeUnit.SECONDS)
+                .build()
+        }
+        private val searchClient by lazy {
+            client
+                .newBuilder()
+                .readTimeout(45, TimeUnit.SECONDS)
+                .callTimeout(50, TimeUnit.SECONDS)
                 .build()
         }
         private val flash =
