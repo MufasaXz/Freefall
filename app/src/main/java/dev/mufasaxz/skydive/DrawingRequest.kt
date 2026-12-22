@@ -25,6 +25,17 @@ internal data class DrawingRequest(
         private val negation =
             Regex("""(?i)\b(?:never|do not|don['’]?t|cancel|stop|instead of)\b""")
 
+        private val colorSuffix =
+            Regex(
+                """(?i) (without colou?rs?|in black and white|in monochrome|in ink only|in colou?r|with colou?rs?)$"""
+            )
+
+        fun plainInk(raw: String): Boolean? =
+            colorSuffix.find(raw.trim().trimEnd('.', '!', '?'))?.let {
+                val ending = it.value.trim().lowercase()
+                !ending.startsWith("with ") && !ending.startsWith("in colo")
+            }
+
         private val cat =
             Regex(
                 """(?i)^(?:(?:sleeping|sleepy|napping|curled up|cute|tiny|little) )*(?:kitten|kitty|cat)(?: (?:with|and) (?:a )?(?:pink |red |little )?heart)?$"""
@@ -44,6 +55,7 @@ internal data class DrawingRequest(
             var onScreen = prefix.containsMatchIn(value)
             if (onScreen) value = value.replaceFirst(prefix, "")
             val write = value.startsWith("write ", true)
+            if (!write) value = value.replace(colorSuffix, "")
             val verb = start.find(value)
             if (verb == null && !write) return null
             value = value.drop(verb?.value?.length ?: 6).trim()

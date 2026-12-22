@@ -96,6 +96,20 @@ class InkPlaybackTest {
     }
 
     @Test
+    fun switchingInkRestoresEveryOriginalStrokeWithoutClearingProgress() {
+        val ink = InkPlayback(Palette.NIGHT)
+        ink.load(listOf(line(20f, Color.GREEN, 2f)), 0L)
+        val color = frame(ink, 2000L)
+        ink.monochrome = true
+        assertEquals(Palette.NIGHT.fg, frame(ink, 2000L).getPixel(100, 120))
+        ink.monochrome = false
+        assertTrue(color.sameAs(frame(ink, 2000L)))
+        assertTrue(DrawingRequest.plainInk("Draw a kitten without colours")!!)
+        assertFalse(DrawingRequest.plainInk("Draw a cat with colors")!!)
+        assertEquals("kitten", DrawingRequest.parse("Draw a kitten in black and white")?.idea)
+    }
+
+    @Test
     fun offlineKittenIsReplayableAndEditable() {
         val rows = SketchExamples.kitten()
         assertTrue(rows.size in 10..64)
