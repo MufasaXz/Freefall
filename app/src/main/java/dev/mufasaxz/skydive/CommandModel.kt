@@ -51,11 +51,13 @@ class CommandModel(private val file: File) : AutoCloseable {
     }
 }
 
-/** Bounded in-memory audio for the current utterance. Never persisted or uploaded. */
+/** Local utterance buffer. Only a separately bounded, confirmed command may leave the phone. */
 class UtteranceBuffer {
     private val data = ShortArray(16000 * 16)
     private var cursor = 0
     private var used = 0
+    val size
+        get() = used
 
     fun add(frame: ShortArray, n: Int) {
         val first = minOf(n, data.size - cursor)

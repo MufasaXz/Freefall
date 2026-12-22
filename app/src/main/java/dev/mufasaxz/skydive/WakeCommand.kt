@@ -1,0 +1,66 @@
+package dev.mufasaxz.skydive
+
+/** Sample offsets are relative to the current 16 kHz utterance, never the full mic stream. */
+data class SpokenWord(val word: String, val start: Int, val end: Int, val confidence: Double)
+
+/** Only a final local match can delimit a post-wake recording. */
+internal sealed interface WakeCommand {
+    data object Greeting : WakeCommand
+
+    data class Speech(val start: Int, val end: Int) : WakeCommand
+
+    companion object {
+        // A pause after "Hey Blu" permits one request. Ambient conversation during the
+        // longer local follow-up window must not become a series of cloud recordings.
+        const val NEXT_COMMAND_MS = 12000L
+        private val requestStart =
+            Regex(
+                """^(?:(?:please|kindly|can you|could you|would you|will you|zara|jara) )*(?:open|launch|go|show|set|alarm|book|locate|create|add|make|give|bring|look|take|click|capture|zoom|draw|write|sketch|paint|generate|design|edit|search|find|compare|check|tell|ask|read|type|send|reply|message|share|play|start|turn|switch|call|dial|tap|press|scroll|remind|explain|translate|summarize|describe|what|why|which|how|where|when|who|is there|i want|i need|wake me|circle|connect|copy|paste|navigate|change|increase|decrease|move|select|choose|calculate|plan|help|google|telegram|whats ?app|camera|youtube|screen pe|screen par)\b"""
+            )
+
+        fun parse(frame: Transcript, name: String, size: Int, nextCommand: Boolean): WakeCommand? {
+            if (frame.partial || size !in 1..256000 || frame.timing.isEmpty()) return null
+            val words = Commands.clean(frame.words)
+            val key = Commands.clean(frame.keyword)
+            if (
+                words.isEmpty() ||
+                    "[unk]" in words ||
+                    frame.timing.joinToString(" ") { it.word } != words
+            )
+                return null
+            var previous = 0
+            for (entry in frame.timing) {
+                if (entry.start < previous || entry.end <= entry.start || entry.end > size)
+                    return null
+                previous = entry.end
+            }
+            fun begins(s: String, prefix: String) = s == prefix || s.startsWith("$prefix ")
+            val custom = "hey " + Commands.clean(name)
+            val prefix =
+                when {
+                    Commands.acceptsBlu(name) &&
+                        begins(words, "hey blue") &&
+                        begins(key, "hey blue") -> 2
+                    Commands.isDefaultWake(name) &&
+                        begins(words, "hey free fall") &&
+                        begins(key, "hey free fall") -> 3
+                    !Commands.acceptsBlu(name) && name.isNotBlank() && begins(words, custom) ->
+                        custom.split(" ").size
+                    nextCommand &&
+                        !words.startsWith("hey ") &&
+                        !Commands.verifyWake(words, name, key) -> 0
+                    else -> return null
+                }
+            // A custom name has no independent keyword decoder. Require a strong local match.
+            val minimum = if (Commands.acceptsBlu(name)) 0.55 else 0.90
+            if (frame.timing.take(prefix).any { it.confidence !in minimum..1.0 }) return null
+            if (prefix == frame.timing.size) return Greeting
+            val command = frame.timing.drop(prefix).joinToString(" ") { it.word }
+            if (!requestStart.containsMatchIn(command) || command in Commands.stop) return null
+            val wakeEnd = frame.timing.getOrNull(prefix - 1)?.end ?: 0
+            val start = maxOf(wakeEnd, frame.timing[prefix].start - 800)
+            val end = minOf(size, frame.timing.last().end + 1600)
+            return if (end - start >= 4800) Speech(start, end) else null
+        }
+    }
+}
