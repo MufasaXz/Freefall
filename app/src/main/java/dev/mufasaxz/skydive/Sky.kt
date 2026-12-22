@@ -156,6 +156,7 @@ class Sky : Application() {
             !getSystemService(KeyguardManager::class.java).isDeviceLocked &&
                 getSystemService(PowerManager::class.java).isInteractive
 
+    internal val recent = RecentOutput()
     val engine by lazy { Engine(this) }
     var status = ""
     var active = false

@@ -131,6 +131,7 @@ class ResearchPage : PanelActivity() {
 
     internal fun showResults(data: WebFindings) {
         results.removeAllViews()
+        sky.recent.forget()
         val listings = if (request.advice) emptyList() else market.prices(data, request.query)
         val cards =
             if (listings.isNotEmpty()) {
@@ -163,6 +164,18 @@ class ResearchPage : PanelActivity() {
                 }
             }
         if (cards.isEmpty()) retry("No matching sources. Try a direct search.")
+        else {
+            // Reuse the cards the user can actually see, including a cited link per result.
+            val copy = buildString {
+                append(request.query)
+                for (card in cards) {
+                    val line = "\n\n" + card.text + "\n" + card.sources.firstOrNull()?.url.orEmpty()
+                    if (length + line.length > 3500) break
+                    append(line)
+                }
+            }
+            if (copy.length > request.query.length) sky.recent.text(copy, prices = true)
+        }
         for ((index, result) in cards.withIndex()) {
             val card =
                 LinearLayout(this).apply {

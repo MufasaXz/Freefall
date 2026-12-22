@@ -657,22 +657,32 @@ class Mesh(private val session: Session, private val sky: Sky) {
                             }
                             name to data.toByteArray()
                         }
-                    link.send(packet("file", name.take(90)))
-                    for (i in content.indices step 16384) {
-                        check(peers[peer] === link)
-                        link.send(
-                            packet(
-                                "chunk",
-                                encoded(content.copyOfRange(i, minOf(content.size, i + 16384))),
-                            )
-                        )
-                        delay(12)
-                    }
-                    link.send(packet("end", content.size.toString()))
-                    sky.show("File sent to $peer for review.")
+                    sendContents(peer, link, name, content)
                 }
                 .onFailure { sky.show("Use Quick Share for files over 8 MB, or reconnect.") }
         }
+    }
+
+    internal fun sendNote(peer: String, body: String) {
+        val link = peers[peer] ?: return
+        scope.launch {
+            runCatching { sendContents(peer, link, "Freefall.txt", body.encodeToByteArray()) }
+                .onFailure { sky.show("The phone disconnected. Try sharing again.") }
+        }
+    }
+
+    private suspend fun sendContents(peer: String, link: Link, name: String, content: ByteArray) {
+        check(peers[peer] === link && sky.unlocked)
+        link.send(packet("file", name.take(90)))
+        for (i in content.indices step 16384) {
+            check(peers[peer] === link)
+            link.send(
+                packet("chunk", encoded(content.copyOfRange(i, minOf(content.size, i + 16384))))
+            )
+            delay(12)
+        }
+        link.send(packet("end", content.size.toString()))
+        sky.show("File sent to $peer for review.")
     }
 
     private fun review(title: String, body: String, accept: () -> Unit): Unit? {

@@ -129,10 +129,12 @@ class Main : ComponentActivity() {
                         backdrop.dialogue(true)
                         editor?.hint = "Message Blu"
                     }
+        sky.recent.forget()
         pane.append(question)
         val turn = chatTurn
         pane.session.ask(lifecycleScope, question) { reply ->
             if (turn == chatTurn && pane === chat && canChat) {
+                if (pane.session.shareableReply) sky.recent.text(reply)
                 pane.finish(reply)
                 if (spoken) playAnswer(reply, ChatIntent.safe(question) && ChatIntent.safe(reply))
                 refresh()
@@ -420,7 +422,7 @@ class Main : ComponentActivity() {
             .onFailure { sky.show("This app couldn’t open the selected attachment.") }
     }
 
-    private fun reviewCapture(uri: android.net.Uri, request: Sky.Picker) {
+    internal fun reviewCapture(uri: android.net.Uri, request: Sky.Picker) {
         val id = ++reviewId
         val app = request.app
         val peer = request.target
@@ -1981,6 +1983,9 @@ class Main : ComponentActivity() {
         }
     }
 
+    internal val selectedImage
+        get() = attachment?.uri
+
     internal fun handleAttachment(text: String): Boolean {
         val selected = attachment ?: return false
         if (page != "home" || !sky.unlocked || sky.ui !== this) return false
@@ -2238,6 +2243,7 @@ class Main : ComponentActivity() {
             if (!BluControl.connected) button("Enable Blu Control") { BluControl.toggle(this) }
             space()
             button("Disconnect $name") {
+                sky.recent.clear()
                 CloudVoice.disconnect()
                 sky.show("")
                 back()

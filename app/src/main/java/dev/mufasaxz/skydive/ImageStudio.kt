@@ -403,6 +403,7 @@ class ImageStudio : PanelActivity() {
         val api = CloudVoice()
         cloud = api
         studio.answer = ""
+        sky.recent.forget()
         val generate = studio.generate
         launchWork(if (generate) "Creating your image…" else "Looking at the photo…") {
             val response =
@@ -437,6 +438,8 @@ class ImageStudio : PanelActivity() {
                     // Render plain text directly. Image contents and model replies are never
                     // commands.
                     studio.answer = description
+                    if (picture != null) sky.recent.image(packageName, picture.mime, picture.bytes)
+                    else sky.recent.text(description)
                     refresh(
                         if (generate) "AI image · Save to keep a copy."
                         else "Answered by ${CloudVoice.provider?.label}"
