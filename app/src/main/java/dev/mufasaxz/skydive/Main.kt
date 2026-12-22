@@ -1170,9 +1170,9 @@ class Main : ComponentActivity() {
         scroll.visibility = View.GONE
         host.addView(sheet, -1, -1)
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            panel.alpha = 0f
-            panel.translationY = dp(16).toFloat()
-            panel.animate().translationY(0f).alpha(1f).setDuration(285).start()
+            panel.alpha = if (mode) 0f else .85f
+            panel.translationY = dp(if (mode) 16 else 5).toFloat()
+            panel.animate().translationY(0f).alpha(1f).setDuration(if (mode) 285L else 150L).start()
         }
         if (!mode) main.postDelayed({ if (requestPage === entry) hideRequest(true) }, 40000L)
     }
@@ -4464,15 +4464,17 @@ class Main : ComponentActivity() {
         val scanning = mesh?.mode == Mesh.Mode.DISCOVERING
         val visible = mesh?.mode == Mesh.Mode.ADVERTISING
         val found = mesh?.found.orEmpty()
-        if (visible || found.isNotEmpty())
-            add(
-                BluIntro(this, false).apply {
-                    work(if (visible) ActivityArt.VISIBLE else ActivityArt.FOUND)
-                },
-                184,
-                14,
-            )
-        else add(NearbyRadar(this, scanning, found.keys.toList()), 218, 14)
+        when {
+            mesh?.connecting == true -> add(BluIntro(this,false).apply { work(ActivityArt.PAIR) },184,14)
+            visible || found.isNotEmpty() ->
+                add(BluIntro(this,false).apply { work(if (visible) ActivityArt.VISIBLE else ActivityArt.FOUND) },184,14)
+            scanning -> add(NearbyRadar(this, true, emptyList()), 218, 14)
+            else -> add(ImageView(this).apply {
+                setImageResource(R.drawable.phones)
+                setColorFilter(accent)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, 64, 36)
+        }
         center(
             when {
                 mesh?.connecting == true -> "Pairing"
