@@ -40,6 +40,7 @@ class ControlService : AccessibilityService() {
     internal val requests = Executors.newSingleThreadExecutor()
     internal val tree by lazy { ControlTree(this) }
     private var handle: PipButton? = null
+    private var dropTarget: HideTarget? = null
     private var panel: ControlPanel? = null
     private var agent: AgentRun? = null
     private val main = Handler(Looper.getMainLooper())
@@ -120,8 +121,22 @@ class ControlService : AccessibilityService() {
                 horizontal = (horizontal + dx.toFloat() / (area.width() - size).coerceAtLeast(1)).coerceIn(0f, 1f)
                 vertical = (vertical + dy.toFloat() / (area.height() - size).coerceAtLeast(1)).coerceIn(0f, 1f)
                 manager.updateViewLayout(this, handlePosition())
+                if (dy > 0 && dropTarget == null) dropTarget = HideTarget(this@ControlService)
+                dropTarget?.track(dy)
+            }
+            endDrag = { drop ->
+                if (dropTarget?.release(drop) == true) {
+                    horizontal = .985f
+                    vertical = .66f
+                    hide()
+                }
+                dropTarget = null
             }
             setOnClickListener { open() }
+            androidx.core.view.ViewCompat.addAccessibilityAction(this, getString(R.string.control_hide)) { _, _ ->
+                hide()
+                true
+            }
         }
         return try {
             manager.addView(button, handlePosition())
@@ -373,6 +388,8 @@ class ControlService : AccessibilityService() {
     }
 
     internal fun hide() {
+        dropTarget?.release(false)
+        dropTarget = null
         LiveCallService.stop()
         endVoiceFollowUp()
         collapse()
