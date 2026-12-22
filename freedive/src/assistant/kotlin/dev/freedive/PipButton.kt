@@ -45,6 +45,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
     private val previousPose = BluPose()
 
     var move: (Int, Int) -> Unit = { _, _ -> }
+    var endDrag: (Boolean) -> Unit = {}
     var stopping = false
         set(value) {
             field = value
@@ -206,6 +207,7 @@ internal class PipButton(context: Context) : ImageButton(context) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(redraw)
+        if (tracking && dragging) endDrag(false)
         tracking = false
         isPressed = false
         super.onDetachedFromWindow()
@@ -253,11 +255,12 @@ internal class PipButton(context: Context) : ImageButton(context) {
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         isPressed = false
                         tracking = false
-                        if (!dragging) performClick()
+                        if (dragging) endDrag(true) else performClick()
                     }
                 }
             MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_CANCEL -> {
+                if (tracking && dragging) endDrag(false)
                 tracking = false
                 isPressed = false
             }
