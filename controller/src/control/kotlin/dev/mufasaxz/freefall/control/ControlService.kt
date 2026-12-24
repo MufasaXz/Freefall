@@ -104,6 +104,15 @@ class ControlService : AccessibilityService() {
         y += anchorY
     }
 
+    internal fun disguise(active: Boolean): PointF? {
+        val button = handle ?: return null
+        button.animate().cancel()
+        button.alpha = if (active) 0f else 1f
+        val xy = IntArray(2)
+        button.getLocationOnScreen(xy)
+        return PointF(xy[0] + button.width / 2f, xy[1] + button.height / 2f)
+    }
+
     internal fun showHandle(): Boolean {
         LiveCallService.stop()
         endVoiceFollowUp()

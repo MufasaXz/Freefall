@@ -65,6 +65,9 @@ object BluControl {
         setFloating(!service.showing)
     }
 
+    /** Hides the floating button while it is drawn as a pointer, and says where it was. */
+    fun disguise(active: Boolean) = ControlService.connected?.disguise(active)
+
     fun setFloating(show: Boolean) {
         val service = ControlService.connected ?: return
         if (!service.promptUnlocked() || service.showing == show) return

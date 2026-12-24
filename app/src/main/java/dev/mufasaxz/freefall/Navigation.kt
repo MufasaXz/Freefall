@@ -805,7 +805,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 val clickable = actionNode(node)
                 val expected = page.controls[index].row?.let { nodes[it] }
                 if (expected != null && clickable != expected) throw BeforeTap()
-                if (clickable != null) beforeTap()
+                if (clickable != null) {
+                    beforeTap()
+                    screen.cursor.fly(before)
+                    screen.cursor.press()
+                }
                 clickable?.performAction(Node.ACTION_CLICK) == true
             } else {
                 if (

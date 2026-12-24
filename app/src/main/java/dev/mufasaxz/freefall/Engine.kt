@@ -545,6 +545,10 @@ class Engine(private val sky: Sky) {
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
         val deviceAction = DeviceControls.parse(text)
+        if (!sky.guide && numbering == null && deviceAction == null && Capture.parse(text) == null)
+            (ClickTask.parse(input) ?: ClickTask.parse(text))?.let {
+                return clicks(it)
+            }
         if (!sky.guide) {
             if (deviceAction is DeviceControls.Level) {
                 val ui = sky.ui
@@ -2295,6 +2299,36 @@ class Engine(private val sky: Sky) {
                 } catch (e: Exception) {
                     ensureActive()
                     status("The app screen changed. I stopped.")
+                } finally {
+                    service.cursor.rest()
+                }
+            }
+    }
+
+    /** “Click on this, then on that” in any app or website. Floating Blu becomes the pointer. */
+    private fun clicks(request: ClickTask) {
+        val service =
+            screen ?: return status("Enable screen assistance in Freefall settings so I can click.")
+        val first = request.steps.first()
+        if (first is ClickTask.Click && first.name.isEmpty()) {
+            val n = service.numberControls()
+            return status(
+                if (n > 0) "Which one? Say its name, or a number like “Tap three”."
+                else "Say the name of what you want me to click."
+            )
+        }
+        if (request.steps.any { it is ClickTask.Click && it.name.isEmpty() })
+            return status("Say the name of each thing you want me to click.")
+        sky.show("On it…")
+        sequence =
+            scope.launch {
+                try {
+                    status(Clicker(sky, service).run(request))
+                } catch (e: Clicker.Stop) {
+                    status(e.message.orEmpty())
+                } catch (e: Exception) {
+                    ensureActive()
+                    status("The screen changed. I stopped.")
                 }
             }
     }
