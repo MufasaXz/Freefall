@@ -1331,6 +1331,11 @@ class Main : ComponentActivity() {
                                 closeChat()
                             } else moveTaskToBack(true)
                         "welcome" -> moveTaskToBack(true)
+                        "tour" ->
+                            if (tourStep > 0) {
+                                tourStep--
+                                showPage("tour")
+                            } else endTour()
                         "backup" -> showPage("ai")
                         "ai",
                         "muse",
@@ -1351,6 +1356,7 @@ class Main : ComponentActivity() {
                 }
             },
         )
+        tourStep = savedInstanceState?.getInt("tourStep") ?: 0
         val setup = prefs.getBoolean("setup", false)
         val requestedPage = startPage(intent)
         val initial =
@@ -1380,6 +1386,7 @@ class Main : ComponentActivity() {
         outState.putString("shareId", shareId)
         outState.putBoolean("picking", picking)
         outState.putString("page", page)
+        outState.putInt("tourStep", tourStep)
     }
 
     private fun startPage(intent: Intent) =
@@ -1430,7 +1437,8 @@ class Main : ComponentActivity() {
                 it.resumeListening()
                 return
             }
-        if (startingVoice) return
+        // Blu’s own explanation should not reach the microphone.
+        if (startingVoice || page == "tour") return
         startingVoice = true
         runCatching { startForegroundService(Intent(this, Session::class.java).setAction("voice")) }
             .onFailure {
@@ -1584,7 +1592,7 @@ class Main : ComponentActivity() {
                     "Tap here to enable the listening wave over other apps."
                 ready && Commands.isDefaultWake(sky.wake) -> "You can also say “Hey Blu”."
                 ready -> "I’m here, even in other apps."
-                else -> "Try “Draw a whale”"
+                else -> ""
             }
         if (page == "home" && !chatting)
             status?.visibility =
@@ -1777,6 +1785,7 @@ class Main : ComponentActivity() {
             "backup" -> aiSetup()
             "devices" -> devices()
             "help" -> help()
+            "tour" -> tour()
             "sketch" -> sketchPage()
             "files" -> filesPage()
             "similar" -> similarPage()
@@ -3322,9 +3331,162 @@ class Main : ComponentActivity() {
         if (!onboarding || !connectedAI || !sky.unlocked || sky.ui !== this) return
         val start = setupVoice && granted(RECORD_AUDIO)
         prefs.edit().putBoolean("setup", true).putBoolean("handsFree", start).apply()
-        showPage("home")
+        tourStep = 0
+        showPage("tour")
         Celebration.over(findViewById(android.R.id.content))
-        if (start) voice()
+    }
+
+    private var tourStep = 0
+    private var tourTick: Runnable? = null
+
+    /** Blu shows the main ideas one by one, and moves on when it has finished speaking. */
+    private fun tour() {
+        val steps = Tour.entries
+        tourStep = tourStep.coerceIn(0, steps.lastIndex)
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bar.addView(narrationControl(accent))
+        bar.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(
+            label("Skip", 15, muted, true).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                minWidth = dp(64)
+                isFocusable = true
+                contentDescription = "Skip the tour"
+                setOnClickListener { endTour() }
+            }
+        )
+        add(bar, gap = 0)
+        val progress = LinearLayout(this)
+        val marks =
+            steps.map {
+                android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+                    .apply {
+                        max = 1000
+                        progressDrawable =
+                            LayerDrawable(
+                                    arrayOf(
+                                        GradientDrawable().apply {
+                                            cornerRadius = dp(3).toFloat()
+                                            setColor(this@Main.colors.halo)
+                                        },
+                                        ClipDrawable(
+                                            GradientDrawable().apply {
+                                                cornerRadius = dp(3).toFloat()
+                                                setColor(accent)
+                                            },
+                                            Gravity.START,
+                                            ClipDrawable.HORIZONTAL,
+                                        ),
+                                    )
+                                )
+                                .apply {
+                                    setId(0, android.R.id.background)
+                                    setId(1, android.R.id.progress)
+                                }
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        progress.addView(
+                            this,
+                            LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                                if (progress.childCount > 0) marginStart = dp(6)
+                            },
+                        )
+                    }
+            }
+        add(progress, gap = 6)
+        val stage = TourStage(this)
+        content.addView(stage, LinearLayout.LayoutParams(-1, dp(230), 1f))
+        val heading =
+            HomePrompt(this).apply {
+                typeface = font
+                fontVariationSettings = "'opsz' 32, 'wght' 620"
+                textSize = 29f
+                letterSpacing = -.03f
+                gravity = Gravity.CENTER_HORIZONTAL
+                includeFontPadding = false
+                setTextColor(fg)
+                accessibilityHeading()
+                add(this, gap = 8)
+            }
+        val line =
+            center("", 16, muted).apply {
+                minLines = 3
+                gravity = Gravity.CENTER_HORIZONTAL
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+        var began = 0L
+        lateinit var next: TextView
+        fun hush() {
+            endSpeech()
+            if (sky.session?.listening == true) sky.session?.silence()
+        }
+        fun open() {
+            hush()
+            val step = steps[tourStep]
+            began = SystemClock.elapsedRealtime()
+            marks.forEachIndexed { i, mark -> mark.progress = if (i < tourStep) 1000 else 0 }
+            stage.show(step)
+            heading.say(step.title)
+            line.text = step.line
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                line.animate().cancel()
+                line.alpha = 0f
+                line.translationY = dp(10).toFloat()
+                line.animate().alpha(1f).translationY(0f).setStartDelay(260).setDuration(420).start()
+            }
+            next.text = if (tourStep == steps.lastIndex) "Start using Freefall" else "Next"
+            lastNarrated = ""
+            if (sky.session?.listening == true) {
+                guidance = step.voice
+                if (prefs.getBoolean("setupSpeech", true)) sky.session?.talk(step.voice)
+            } else narrate(step.voice, 420L)
+        }
+        fun forward() {
+            if (tourStep == steps.lastIndex) endTour()
+            else {
+                tourStep++
+                open()
+            }
+        }
+        next = button("Next", true) { forward() }
+        val reader =
+            getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        var last = 0L
+        val tick =
+            object : Runnable {
+                override fun run() {
+                    if (page != "tour" || tourTick !== this) return
+                    val now = SystemClock.elapsedRealtime()
+                    val speaking = oneShot?.speaking == true || sky.session?.speaking == true
+                    // Away from the screen, or under a dialog, the current idea waits.
+                    if (sky.ui !== this@Main || !hasWindowFocus()) began += now - last
+                    last = now
+                    val spent = now - began
+                    val length = steps[tourStep].millis
+                    val part = (spent * 1000 / length).toInt()
+                    marks[tourStep].progress = part.coerceIn(0, if (speaking) 960 else 1000)
+                    // The last idea and screen readers wait for a tap.
+                    if (
+                        spent >= length &&
+                            (!speaking || spent > 30_000L) &&
+                            tourStep < steps.lastIndex &&
+                            reader?.isTouchExplorationEnabled != true
+                    )
+                        forward()
+                    main.postDelayed(this, 80L)
+                }
+            }
+        tourTick = tick
+        last = SystemClock.elapsedRealtime()
+        open()
+        main.postDelayed(tick, 80L)
+    }
+
+    private fun endTour() {
+        tourTick = null
+        if (sky.session?.listening == true) sky.session?.silence()
+        showPage("home")
+        if (sky.session?.listening != true) restoreVoice()
     }
 
     private fun connectedProvider() {
@@ -4446,6 +4608,10 @@ class Main : ComponentActivity() {
                 sky.generatedReply("I’m here. What would you like to do next?")
             }
             voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+            voice.setting(R.drawable.wave, "Take the tour", "Blu shows you the main features") {
+                tourStep = 0
+                showPage("tour")
+            }
             voiceLabel =
                 button("End session") {
                     if (sky.session?.listening == true) {
@@ -5180,6 +5346,8 @@ class Main : ComponentActivity() {
         }
         for ((name, example) in
             listOf(
+                "BLU’S POINTER" to
+                    "Click on Library then click on Albums • Click on Compose then type hello • Click on Photos on Phone 2",
                 "IN ANY APP" to
                     "Say the names of visible controls. Try “Select Library then open Albums” or “Fill Title with Weekend plans”.",
                 "CHATS" to

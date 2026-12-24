@@ -87,6 +87,7 @@ class FlowTest {
         ui.onBackPressedDispatcher.onBackPressed()
         find("Continue").performClick()
         find("Finish setup").performClick()
+        find("Skip").performClick()
         dev.mufasaxz.freefall.control.CloudVoice.disconnect()
         assertTrue(sky.prefs.getBoolean("setup", false))
         assertFalse(sky.prefs.getBoolean("handsFree", true))

@@ -1,6 +1,6 @@
 # Freefall for Android
 
-Freefall 1.0 (build 16) is a voice and screen assistant for one to three Android phones. It updates earlier installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
+Freefall 1.0 is a voice and screen assistant for one to three Android phones. It updates earlier installations in place using the same application ID and signing key. The minimum Android version is 10. The floating controller and ChatGPT sign-in require Android 12 or later.
 
 <p align="center"><img src="meet-blu.png" width="235" alt="Meet Blu on a violet halo"> <img src="home.png" width="235" alt="Freefall Home in Night mode"> <img src="day.png" width="235" alt="Home in Day mode"></p>
 
@@ -14,6 +14,8 @@ Tap **Continue** after meeting Blu. Setup has four steps.
 4. Tap a card to connect **Gemini**, **Muse**, **AgentRouter** or **ChatGPT**. New installations require one verified connection. Existing installations keep their setup.
 
 <p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
+
+After setup, Blu gives a short tour: asking, clicking, finding files, the blackboard, linking phones and using them together. It moves on when Blu finishes speaking. Tap **Next** to go faster, **Skip** to leave or **Mute** to read instead. Replay it from **Settings → Voice & listening → Take the tour**.
 
 **Home** has one request box with **Phones** above it. Type a request or tap the microphone. While Blu listens, your words appear as you say them. Tap the arrow to finish without waiting for a pause, the keyboard to type instead, or **Stop listening** to cancel. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Guide** and choose **Guide me** for instructions or **Do it for me** for actions. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
@@ -149,6 +151,8 @@ Try “Pair with Wave via Bluetooth”. A single matching discoverable device ca
 
 Say “Show numbers” and “Tap three”. “Hide numbers” dismisses the labels. Under **Settings → Android controls**, **Excluded apps** pauses screen control for chosen apps. **Recent actions** shows up to twenty action types, outcomes and durations and clears on lock.
 
+Say “Click on Library, then click on Albums” in any app or website. Floating Blu turns into a pointer, flies to each control, presses it and turns back. Add “scroll down”, “go back” or “type weekend plans” to the same request, or put “on Phone 2” at the end to do it on a linked phone. Blu scrolls to find a name and asks which one when several match. Payments, deletions, permissions and passwords always need your confirmation. If you only say “Click on this”, Blu numbers the controls so you can pick one.
+
 For unfamiliar apps, use visible labels. In a single ordered list, try “Highlight the second item” or “Dusra result kholo”. Try “In Gallery go to Library then choose Landscapes” or “Use Field Book to open Projects then fill Title with April then turn on Grid”. A local goal supports up to eight steps and fourteen navigation attempts. Freefall can scroll up to five times for a result. It pauses on repeated screens, missing controls or ambiguous recipients. Voice gestures such as “double tap at 210 450” use display pixels and require review.
 
 ## Link phones
@@ -172,13 +176,13 @@ Try “Click a picture on Phone 2”, then “Send that picture back”. Blu rem
 
 Part of a file’s name is enough. Say “Find field notes and share it with Maya on Signal”, “Find this file: budget” or “Search downloads for my resume”. Blu checks Downloads, Documents, Pictures, Music, Movies and the rest of shared storage. If one file clearly matches, Blu carries on. If several match, tap one or say “the second one”. Android asks for **All files access** the first time, because other apps’ documents are hidden without it. You can choose the file yourself instead. For apps, Blu looks for a single exact contact name and stops if two contacts share it. Finish in the destination app if the attachment can’t be verified.
 
-Files on a paired phone work the same way. Say “Find budget on Phone 2 and share it with Phone 3”, “…and share it here” or “…on both phones”. The other phone asks its owner before showing matches, unless quick commands are allowed. All phones need build 17.
+Files on a paired phone work the same way. Say “Find budget on Phone 2 and share it with Phone 3”, “…and share it here” or “…on both phones”. The other phone asks its owner before showing matches, unless quick commands are allowed. All phones need the current version.
 
 Attach a photo and say “Send similar pics from my gallery to Maya on Telegram”. Blu compares your newest photos on this phone, shows the closest and waits for you to check them and tap **Send**. No photo leaves the phone for this comparison.
 
 Attach a photo and say “Send this pic to Phone 3”. For videos and other files, try “Share a video on both phones” or “Send a file to Phone 2”. Blu uses the existing Wi-Fi or Nearby connection. In another app, open the file and say “Select this file and share it to Phone 3”. The app needs to expose the item and Share control and grant access to the original. Choose **Freefall** in Android’s share sheet if prompted. If the item is ambiguous or protected, use “Send a file” to open Android’s picker. WhatsApp and Messages can require a final selection or Send tap. Some SMS apps cannot attach every file type.
 
-Use build 14 or later on all connected phones for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown. Local pairing does not stream screens or relay commands over the internet.
+Use the current version on all connected phones for streamed transfers up to 512 MB per file. The receiver saves to **Downloads / Freefall** after checking the file length and SHA-256 digest. Enable **Receive files automatically** on a trusted link to skip the receiving prompt while routine reviews are off. Locking the device or disconnecting clears file and quick command permissions. Paired camera requests keep their visible countdown. Local pairing does not stream screens or relay commands over the internet.
 
 <p align="center"><img src="paired-Night.png" width="215" alt="Paired phone handoff in Night mode"> <img src="android-controls.png" width="215" alt="Android permissions and recent actions"> <img src="voice-settings.png" width="215" alt="Voice preferences and input level"></p>
 
@@ -192,11 +196,13 @@ App layouts, language, permissions and Android background restrictions affect re
 
 | Area | Main files |
 | --- | --- |
-| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Backdrop.kt`, `FrameMotion.kt`, `HomePrompt.kt`, `PromptCards.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
+| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Backdrop.kt`, `FrameMotion.kt`, `HomePrompt.kt`, `SetupStage.kt`, `Tour.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
 | Local planning and execution | `Engine.kt`, `TaskState.kt`, `Requests.kt`, `Routes.kt`, `Goal.kt`, `Workflows.kt` |
 | Calls and device controls | `PhoneCall.kt`, `DeviceControls.kt`, `DisplayRequest.kt`, `CallArt.kt` |
-| Screen, matching, gestures and overlays | `Screen.kt`, `ScreenFrame.kt`, `Navigation.kt`, `RowRequest.kt`, `Touch.kt`, `WakeBorder.kt` |
+| Screen, matching, gestures and overlays | `ClickTask.kt`, `BluCursor.kt`, `Screen.kt`, `ScreenFrame.kt`, `Navigation.kt`, `RowRequest.kt`, `Touch.kt`, `WakeBorder.kt` |
 | Circle to Search and shopping | `VisualSearch.kt`, `CircleSelection.kt`, `Shopping.kt`, `PriceCard.kt`, `Research.kt`, `ResearchPage.kt` |
+| Blackboard and doubts | `Study.kt`, `ChalkBoard.kt`, `BluScene.kt` |
+| Files and similar photos | `FileTask.kt`, `FileFinder.kt`, `FileDesk.kt`, `PhoneFiles.kt`, `SimilarPhotos.kt` |
 | Sketches and photos | `DotSketch.kt`, `PhotoSketch.kt`, `SketchReveal.kt`, `InkPlayback.kt`, `BluInk.kt`, `ImageStudio.kt`, `ImageRequests.kt` |
 | Camera, sharing and paired phones | `Photo.kt`, `Contact.kt`, `Main.kt`, `Mesh.kt`, `PhoneHistory.kt`, `GalleryBatch.kt`, `PairCode.kt`, `NearbyRadar.kt` |
 | Voice | `Sky.kt`, `VoiceInput.kt`, `WakeCommand.kt`, `VoiceTap.kt`, `Commands.kt`, `CommandModel.kt`, `LocalVoice.kt`, `CloudVoice.kt` |

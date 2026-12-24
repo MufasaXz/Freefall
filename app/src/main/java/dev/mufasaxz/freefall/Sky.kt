@@ -712,6 +712,9 @@ class Session : Service() {
             }
     }
 
+    internal val speaking
+        get() = replies.speaking
+
     internal fun silence() = replies.stop()
 
     fun talk(text: String, allowCloud: Boolean = false) {
