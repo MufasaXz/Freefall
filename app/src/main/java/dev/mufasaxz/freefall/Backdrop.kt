@@ -24,6 +24,7 @@ class Backdrop(c: Context) : View(c) {
     private var glow: Shader? = null
     private var plain: Shader? = null
     private var dawn: Shader? = null
+    private var lit = false
     private val source = Rect()
     private val target = RectF()
     private var rim = Stage.HOME.top
@@ -54,6 +55,7 @@ class Backdrop(c: Context) : View(c) {
     internal fun restart() {
         timer.reset()
         dawn = null
+        lit = false
         invalidate()
     }
 
@@ -130,6 +132,7 @@ class Backdrop(c: Context) : View(c) {
                 Shader.TileMode.CLAMP,
             )
         dawn = null
+        lit = false
         well?.recycle()
         // A small mask is enough. Its edge is far softer than one screen pixel.
         val s = MASK / width
@@ -184,7 +187,9 @@ class Backdrop(c: Context) : View(c) {
     private fun dawn(c: Canvas) {
         val t = seconds() + Arrival.LEAD
         val done = t >= Arrival.LIGHT_ENDS
-        if (!done || dawn == null) {
+        if (!lit) {
+            // Frames can jump past the end, so the last picture is always drawn from its own time.
+            lit = done
             val span = height * 1.35f
             for (i in LEVELS.indices) {
                 // Stops run outward from below the window, so the first one is the lowest.
