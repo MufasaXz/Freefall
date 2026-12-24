@@ -13,19 +13,39 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SpokenAudioTest {
     @Test
-    fun theButlerUsesDeepVoicesAndABritishManner() {
-        SpokenAudio.butler = true
+    fun everyCharacterHasItsOwnVoiceAndManner() {
         try {
-            for (p in Provider.entries) {
-                val raw = SpokenAudio.payload(p, "Where next?", true).toString()
-                assertTrue(raw.contains(if (p == Provider.GEMINI) "Charon" else "onyx"))
-                assertTrue(raw.contains("British"))
-                assertFalse(raw.contains("cartoon"))
+            for (who in SpokenAudio.Character.entries) {
+                SpokenAudio.character = who
+                for (p in Provider.entries) {
+                    val raw = SpokenAudio.payload(p, "Where next?", true).toString()
+                    assertTrue(raw.contains(if (p == Provider.GEMINI) who.gemini else who.openAI))
+                    assertEquals(who == SpokenAudio.Character.BUTLER, raw.contains("British"))
+                    assertEquals(who != SpokenAudio.Character.BUTLER, raw.contains("Indian English"))
+                }
+                assertTrue(SpokenAudio.compatible("Hello.", false).toString().contains(who.gemini))
+                val feelings =
+                    listOf("Sent it to Maya.", "I couldn’t find that.", "Ha ha! You got me!", "Where next?", "Good news!")
+                        .map { SpokenAudio.payload(Provider.OPENAI, it, false).getString("instructions") }
+                assertEquals(feelings.size, feelings.toSet().size)
             }
-            assertTrue(SpokenAudio.compatible("Hello.", false).toString().contains("Charon"))
+            assertEquals(3, SpokenAudio.Character.entries.map { it.gemini }.toSet().size)
+            assertEquals(SpokenAudio.Character.CUTE, SpokenAudio.Character.of("unknown"))
         } finally {
-            SpokenAudio.butler = false
+            SpokenAudio.character = SpokenAudio.Character.CUTE
         }
+    }
+
+    @Test
+    fun anEmptySpeechModelRestsWithoutBlamingTheKey() {
+        SpeechAllowance.clear()
+        assertFalse(SpeechAllowance.empty("one", "a"))
+        SpeechAllowance.rest("one", "a", 60_000L)
+        assertTrue(SpeechAllowance.empty("one", "a"))
+        assertFalse(SpeechAllowance.empty("one", "b"))
+        assertFalse(SpeechAllowance.empty("two", "a"))
+        android.os.SystemClock.sleep(60_001L)
+        assertFalse(SpeechAllowance.empty("one", "a"))
     }
 
     @Test

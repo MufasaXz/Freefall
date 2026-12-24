@@ -19,7 +19,7 @@ class VoiceChoiceTest {
     }
 
     @Test
-    fun settingsOffersTheTwoVoicesAndRemembersTheChoice() {
+    fun settingsOffersThreeVoicesAndRemembersTheChoice() {
         val sky = RuntimeEnvironment.getApplication() as Sky
         sky.prefs.edit().clear().putBoolean("metBlu9", true).putBoolean("setup", true).putBoolean("handsFree", false).commit()
         assertFalse(sky.butler)
@@ -32,9 +32,18 @@ class VoiceChoiceTest {
         }
         open()
         val list = (ShadowAlertDialog.getLatestAlertDialog()).listView
-        assertEquals(2, list.adapter.count)
-        list.performItemClick(list.adapter.getView(1, null, list), 1, 1)
+        assertEquals(3, list.adapter.count)
+        list.performItemClick(list.adapter.getView(2, null, list), 2, 2)
         assertTrue(sky.butler)
         assertTrue(all(ui.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == "Butler" })
+    }
+
+    @Test
+    fun everyFixedLineIsRecordedInEveryVoice() {
+        val sky = RuntimeEnvironment.getApplication() as Sky
+        val lines = Tour.entries.map { it.voice } + "I didn’t get that. Can you say it another way?"
+        for (voice in Recordings.voices) for (line in lines)
+            assertTrue("$voice: $line", Recordings.has(sky, voice, line))
+        assertFalse(Recordings.has(sky, "cute", "Something new"))
     }
 }

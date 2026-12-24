@@ -30,9 +30,11 @@ class Replies(private val sky: Sky) {
     val speaking
         get() = SystemClock.elapsedRealtime() < guardedUntil || tts?.isSpeaking == true || busy
 
+    private val male = Regex("en-(?:us-x-(?:iol|iom|tpd)|in-x-(?:end|ene)|gb-x-(?:rjs|gbb|gbd))")
     private val british = Regex("en-gb-x-(?:rjs|gbb|gbd)")
     private val deep = Regex("en-(?:us-x-(?:iol|iom|tpd)|in-x-(?:end|ene))")
-    private var worn: Pair<Boolean, Boolean>? = null
+    private var worn: Pair<String, Boolean>? = null
+    private val cache = SpokenCache()
 
     /** False when this phone has no British voice, so the butler borrows another accent. */
     var britishFound = true
@@ -41,6 +43,7 @@ class Replies(private val sky: Sky) {
     /** Picks the installed voice that suits the chosen character. */
     private fun dress(voice: TextToSpeech): Boolean {
         val butler = sky.butler
+        val boy = sky.voice == "boy"
         val preferred = if (butler) "GB" else if (sky.indianEnglish) "IN" else "US"
         val local =
             voice.voices.orEmpty().filter {
@@ -52,6 +55,7 @@ class Replies(private val sky: Sky) {
             local.maxByOrNull {
                 it.quality - it.latency / 4 +
                     (when {
+                        boy -> if (male.containsMatchIn(it.name)) 700 else 0
                         !butler -> if (light.containsMatchIn(it.name)) 150 else 0
                         british.containsMatchIn(it.name) -> 2000
                         deep.containsMatchIn(it.name) -> 1500
@@ -67,7 +71,7 @@ class Replies(private val sky: Sky) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )
-        worn = butler to sky.indianEnglish
+        worn = sky.voice to sky.indianEnglish
         return voice.setVoice(choice) == TextToSpeech.SUCCESS
     }
 
@@ -103,6 +107,33 @@ class Replies(private val sky: Sky) {
         stop()
         val words = text.trim().take(1500)
         if (words.isEmpty()) return
+        if (Recordings.has(sky, sky.voice, words)) return recorded(words, allowCloud)
+        fresh(words, allowCloud)
+    }
+
+    private fun recorded(words: String, allowCloud: Boolean) {
+        val id = turn
+        val voice = sky.voice
+        busy = true
+        worker.execute {
+            if (id != turn) return@execute
+            val played =
+                runCatching {
+                        val (samples, rate) = requireNotNull(Recordings.read(sky, voice, words))
+                        if (id == turn && sky.unlocked) play(id, samples, rate)
+                    }
+                    .isSuccess
+            sky.mainExecutor.execute {
+                if (id == turn) {
+                    busy = false
+                    guardedUntil = SystemClock.elapsedRealtime() + 250
+                    if (!played && sky.unlocked && !closed) fresh(words, allowCloud)
+                }
+            }
+        }
+    }
+
+    private fun fresh(words: String, allowCloud: Boolean) {
         if (
             Build.VERSION.SDK_INT < 31 ||
                 !allowCloud ||
@@ -113,6 +144,7 @@ class Replies(private val sky: Sky) {
         val id = turn
         val client = CloudVoice()
         val indian = sky.indianEnglish
+        val voice = sky.voice
         speech = client
         busy = true
         worker.execute {
@@ -120,12 +152,12 @@ class Replies(private val sky: Sky) {
             val played =
                 runCatching {
                         check(sky.unlocked)
-                        val samples = client.synthesize(words, indian)
-                        try {
+                        val key = "$voice|$indian|$words"
+                        val samples =
+                            cache[key] ?: client.synthesize(words, indian).also { cache[key] = it }
+                        run {
                             if (id == turn && client.validRecording() && sky.unlocked)
-                                play(id, samples, (CloudVoice.SPEECH_RATE_HZ * if (sky.butler) 1f else TINY).toInt(), client)
-                        } finally {
-                            samples.fill(0f)
+                                play(id, samples, (CloudVoice.SPEECH_RATE_HZ * if (voice == "cute") TINY else 1f).toInt(), client)
                         }
                     }
                     .isSuccess
@@ -148,12 +180,13 @@ class Replies(private val sky: Sky) {
         val butler = sky.butler
         val tone = ReplyTone.of(text)
         // The voice can change in Settings while this speaker is alive.
-        if (ready && worn != (butler to sky.indianEnglish)) tts?.let { ready = dress(it) }
-        val small = if (butler) LOW else SMALL
+        if (ready && worn != (sky.voice to sky.indianEnglish)) tts?.let { ready = dress(it) }
+        val boy = sky.voice == "boy"
+        val small = if (butler) LOW else if (boy) 1.06f else SMALL
         guardedUntil = SystemClock.elapsedRealtime() + 650
         if (ready) {
             tts?.setSpeechRate(if (butler) 1.02f else tone.rate)
-            tts?.setPitch(if (butler) .84f else tone.pitch)
+            tts?.setPitch(if (butler) .84f else if (boy) tone.pitch * .94f else tone.pitch)
         }
         if (
             ready &&
@@ -286,6 +319,7 @@ class Replies(private val sky: Sky) {
 
     fun shutdown() {
         closed = true
+        cache.clear()
         stop()
         tts?.shutdown()
         worker.execute { model?.release() }

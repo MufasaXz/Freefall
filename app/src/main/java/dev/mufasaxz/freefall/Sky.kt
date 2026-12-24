@@ -73,7 +73,7 @@ class Sky : Application() {
                 }
             }
             dev.mufasaxz.freefall.control.BluControl.setEnglish(indianEnglish)
-            dev.mufasaxz.freefall.control.BluControl.setButler(butler)
+            dev.mufasaxz.freefall.control.BluControl.setCharacter(voice)
             dev.mufasaxz.freefall.control.BluControl.privatePrompt = ConnectionRequest::sensitive
             dev.mufasaxz.freefall.control.BluControl.localRequest = { raw, spoken ->
                 val text = Commands.request(ChatIntent.words(raw))
@@ -169,9 +169,13 @@ class Sky : Application() {
     val reviews
         get() = prefs.getBoolean("review", false)
 
+    /** “cute”, “boy” or “butler”. */
+    val voice: String
+        get() = prefs.getString("voice", null).takeIf { it in Recordings.voices } ?: "cute"
+
     /** Blu speaks as a calm British butler instead of its own small voice. */
     val butler
-        get() = prefs.getString("voice", "cute") == "butler"
+        get() = voice == "butler"
 
     val indianEnglish
         get() =
