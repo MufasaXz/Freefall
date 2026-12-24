@@ -2276,19 +2276,28 @@ class Main : ComponentActivity() {
     private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
 
     private fun voiceSample() =
-        if (sky.butler) "Good day. Everything is ready. How may I help?"
-        else "I’m here. What would you like to do next?"
+        when (sky.voice) {
+            "butler" -> "Good day. Everything is ready. How may I help?"
+            "boy" -> "Hey, I’m ready! What are we doing first?"
+            else -> "I’m here. What would you like to do next?"
+        }
+
+    private val voiceNames = mapOf("cute" to "Cute girl", "boy" to "Cheerful boy", "butler" to "Butler")
 
     private fun chooseVoice() {
         AlertDialog.Builder(this)
             .setTitle("Blu’s voice")
             .setSingleChoiceItems(
-                arrayOf("Cute  ·  Small, bright and playful", "Butler  ·  Calm, deep and British"),
-                if (sky.butler) 1 else 0,
+                arrayOf(
+                    "Cute girl  ·  Small, sweet and giggly",
+                    "Cheerful boy  ·  Bright, warm and playful",
+                    "Butler  ·  Calm, deep and British",
+                ),
+                voiceNames.keys.indexOf(sky.voice),
             ) { dialog, choice ->
                 dialog.dismiss()
-                prefs.edit().putString("voice", if (choice == 1) "butler" else "cute").apply()
-                if (Build.VERSION.SDK_INT >= 31) BluControl.setButler(choice == 1)
+                prefs.edit().putString("voice", voiceNames.keys.elementAt(choice)).apply()
+                if (Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(sky.voice)
                 showPage(page)
                 // Let the person hear the choice straight away.
                 prepareSpeech()
@@ -2296,8 +2305,12 @@ class Main : ComponentActivity() {
                 sky.generatedReply(voiceSample())
                 main.postDelayed(
                     {
-                        if (sky.butler && oneShot?.britishFound == false && !CloudVoice.enabled)
-                            sky.show("For the British accent, add English (UK) in Android’s text-to-speech settings.")
+                        if (!CloudVoice.enabled)
+                            sky.show(
+                                if (sky.butler && oneShot?.britishFound == false)
+                                    "Connect Gemini to hear this voice in every reply. For a British accent without it, add English (UK) in Android’s text-to-speech settings."
+                                else "Connect Gemini to hear this voice in every reply. Until then, your phone’s own voice reads new answers."
+                            )
                     },
                     2500,
                 )
@@ -4714,7 +4727,7 @@ class Main : ComponentActivity() {
             ) {
                 showPage("names")
             }
-            voice.setting(R.drawable.bubble, "Blu’s voice", if (sky.butler) "Butler" else "Cute") { chooseVoice() }
+            voice.setting(R.drawable.bubble, "Blu’s voice", voiceNames.getValue(sky.voice)) { chooseVoice() }
             voice.setting(R.drawable.wave, "Test spoken replies") {
                 prepareSpeech()
                 spokenTurn = true

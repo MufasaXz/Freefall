@@ -513,9 +513,14 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         }
     }
 
-    internal fun speechRequest(token: String, text: String, indian: Boolean): Request {
+    internal fun speechRequest(
+        token: String,
+        text: String,
+        indian: Boolean,
+        model: String = SpokenAudio.geminiModels.first(),
+    ): Request {
         val path = if (service == Provider.GEMINI) "interactions" else "audio/speech"
-        val payload = SpokenAudio.payload(service, text, indian)
+        val payload = SpokenAudio.payload(service, text, indian, model)
         return endpoint(token, path)
             .apply { if (service == Provider.GEMINI) header("Api-Revision", "2026-05-20") }
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
@@ -526,39 +531,57 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     fun synthesize(text: String, indian: Boolean): FloatArray =
         withBackup(voice = true) { synthesizeOnce(text, indian) }
 
-    private fun synthesizeOnce(
-        text: String,
-        indian: Boolean,
-        compatibility: Boolean = false,
-    ): FloatArray {
+    /**
+     * Every speech model has its own small daily allowance. An empty one says nothing about the key,
+     * so move on to the next model instead of reporting the whole connection as used up.
+     */
+    private fun synthesizeOnce(text: String, indian: Boolean): FloatArray {
+        if (service != Provider.GEMINI) return speechFrom(text, indian, "")
+        val token = requireNotNull(original).config.token
+        val models =
+            (SpokenAudio.geminiModels + COMPATIBLE).filterNot { SpeechAllowance.empty(token, it) }
+        for (model in models) {
+            try {
+                return speechFrom(text, indian, model)
+            } catch (e: SpeechUnavailable) {
+                SpeechAllowance.rest(token, model, e.pause)
+            }
+            check(validRecording())
+        }
+        error("No speech allowance left")
+    }
+
+    private class SpeechUnavailable(val pause: Long) : Exception()
+
+    private fun speechFrom(text: String, indian: Boolean, model: String): FloatArray {
         check(validRecording())
         val token = requireNotNull(original).config.token
         val request =
-            if (compatibility)
-                endpoint(token, "models/gemini-2.5-flash-preview-tts:generateContent")
+            if (model == COMPATIBLE)
+                endpoint(token, "models/$COMPATIBLE:generateContent")
                     .post(
                         SpokenAudio.compatible(text, indian)
                             .toString()
                             .toRequestBody("application/json".toMediaType())
                     )
                     .build()
-            else speechRequest(token, text, indian)
+            else if (model.isEmpty()) speechRequest(token, text, indian)
+            else speechRequest(token, text, indian, model)
         val handle = speechClient.newCall(request)
         call = handle
         try {
             check(validRecording())
             return handle.execute().use { response ->
+                if (service == Provider.GEMINI && response.code in setOf(400, 403, 404, 422, 429, 500, 503))
+                    throw SpeechUnavailable(
+                        when {
+                            response.code == 429 && !Quota.exhausted(response) -> 60_000L
+                            response.code >= 500 -> 30_000L
+                            else -> 3_600_000L
+                        }
+                    )
                 if (!response.isSuccessful && Quota.exhausted(response))
                     throw exhausted(response.code)
-                if (
-                    !compatibility &&
-                        service == Provider.GEMINI &&
-                        response.code in setOf(400, 404, 422) &&
-                        validRecording()
-                ) {
-                    response.close()
-                    return synthesizeOnce(text, indian, true)
-                }
                 check(response.isSuccessful && validRecording())
                 if (service == Provider.OPENAI) {
                     val type = response.body.contentType()
@@ -766,6 +789,8 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 "gemini-2.5-flash-lite",
                 "gemini-2.5-flash",
             )
+
+        private const val COMPATIBLE = "gemini-2.5-flash-preview-tts"
 
         private fun geminiModel(model: String) = model in geminiPlanners
 

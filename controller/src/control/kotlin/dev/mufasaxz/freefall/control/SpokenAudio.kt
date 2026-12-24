@@ -9,38 +9,87 @@ import org.json.JSONObject
 /** Both providers are asked for mono signed 16-bit little-endian samples, never a media file. */
 internal object SpokenAudio {
     const val RATE = 24000
-    // A youthful voice suits a tiny character.
-    private const val CUTE = "Leda"
-    private const val DEEP = "Charon"
-    private val VOICE
-        get() = if (butler) DEEP else CUTE
 
-    /** The person's choice in Settings. False keeps Blu's small, sweet voice. */
-    @Volatile var butler = false
+    /** Who speaks. Each has a matching Gemini voice, OpenAI voice and manner. */
+    enum class Character(val id: String, val gemini: String, val openAI: String, val manner: String) {
+        CUTE(
+            "cute",
+            "Leda",
+            "coral",
+            "You are Blu, a tiny, cuddly cartoon companion. Use a small, high, sweet, girlish voice with a smile and a little bounce.",
+        ),
+        BOY(
+            "boy",
+            "Puck",
+            "ash",
+            "You are Blu, a cheerful young cartoon sidekick. Use a light, bright, boyish male voice with a grin, playful bounce and warm charm.",
+        ),
+        BUTLER(
+            "butler",
+            "Rasalgethi",
+            "onyx",
+            "You are a refined, unflappable personal assistant with the manner of an English butler. " +
+                "Use a deep, smooth, mature male voice and crisp British Received Pronunciation, with quiet confidence and dry wit.",
+        );
+
+        companion object {
+            fun of(id: String?) = entries.firstOrNull { it.id == id } ?: CUTE
+        }
+    }
+
+    /** The person’s choice in Settings. */
+    @Volatile var character = Character.CUTE
+
+    /** Tried in this order. Each has its own daily allowance, which is small on free keys. */
+    val geminiModels = listOf("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
     private const val MAX_PCM = 2 * RATE * 30
     const val MAX_WIRE = MAX_PCM * 4L / 3 + 65536
 
-    private fun style(words: String, indian: Boolean): String {
-        if (butler)
-            return "You are a composed, highly capable personal assistant with the manner of an English butler. " +
-                "Use a deep, smooth, mature male voice and refined British pronunciation. Speak calmly and precisely " +
-                "at a measured but efficient pace, with quiet confidence and a trace of dry warmth. Keep names and numbers clear."
-        val accent = if (indian) "Indian English" else "American English"
-        val tone =
-            when {
-                words.startsWith("Ha ha") || words.startsWith("Hee hee") ->
-                    "A brief natural giggle, then finish with a soft smile."
-                words.contains("getting angry") ->
-                    "Playfully pretend to pout. Keep it gentle and amused."
-                words.endsWith('?') -> "Friendly and curious, with a small lift on the question."
-                words.endsWith('!') -> "Bright and upbeat, with a smile."
-                else -> "Warm and conversational. Pause briefly between steps."
-            }
-        return "You are Blu, a tiny, cuddly cartoon companion. Use a small, high, sweet voice with a smile and a little bounce. " +
-            "Speak fluent $accent at an easy, brisk pace, linking words naturally. Vary the melody gently. Keep names and numbers clear. $tone"
+    /** How this particular line should feel. */
+    private fun expression(words: String): String {
+        val butler = character == Character.BUTLER
+        return when {
+            words.startsWith("Ha ha") || words.startsWith("Hee hee") ->
+                if (butler) "Give a brief, low chuckle, then recover your composure."
+                else "A brief natural giggle, then finish with a soft smile."
+            words.contains("getting angry") ->
+                if (butler) "Mock indignation, perfectly polite."
+                else "Playfully pretend to pout. Keep it gentle and amused."
+            Regex("""(?i)^(?:sorry|i couldn.t|i didn.t|i can.t|no .+ found)""").containsMatchIn(words) ->
+                if (butler) "Courteous and unruffled, with a trace of regret."
+                else "A little sheepish and apologetic, but hopeful."
+            words.endsWith('?') ->
+                if (butler) "Politely attentive, with a slight lift on the question."
+                else "Friendly and curious, with a small lift on the question."
+            Regex("""(?i)^(?:sent|done|saved|shared|found|opened|ready|all set)""").containsMatchIn(words) ->
+                if (butler) "Quietly satisfied with a job well done."
+                else "Proud and delighted, like finishing a little mission."
+            words.endsWith('!') ->
+                if (butler) "Warm, with restrained enthusiasm." else "Bright and upbeat, with a smile."
+            else ->
+                if (butler) "Calm and assured. Pause briefly between steps."
+                else "Warm and conversational. Pause briefly between steps."
+        }
     }
 
-    fun payload(provider: CloudVoice.Provider, words: String, indian: Boolean): JSONObject {
+    private fun style(words: String, indian: Boolean): String {
+        val accent =
+            when {
+                character == Character.BUTLER -> ""
+                indian -> "Speak fluent Indian English. "
+                else -> "Speak fluent American English. "
+            }
+        return character.manner +
+            " ${accent}Use an easy, brisk pace, linking words naturally, never robotic. " +
+            "Vary the melody. Keep names and numbers clear. ${expression(words)}"
+    }
+
+    fun payload(
+        provider: CloudVoice.Provider,
+        words: String,
+        indian: Boolean,
+        model: String = geminiModels.first(),
+    ): JSONObject {
         require(words.length in 1..300 && words.isNotBlank())
         val direction = style(words, indian)
         if (provider == CloudVoice.Provider.OPENAI)
@@ -48,7 +97,7 @@ internal object SpokenAudio {
                 .put("model", "gpt-4o-mini-tts")
                 .put("input", words)
                 .put("instructions", direction)
-                .put("voice", if (butler) "onyx" else "coral")
+                .put("voice", character.openAI)
                 .put("response_format", "pcm")
 
         val metadata = JSONObject().put("type", "speech_metadata").put("style", direction)
@@ -60,9 +109,9 @@ internal object SpokenAudio {
         val input = JSONObject().put("type", "user_input").put("content", JSONArray().put(text))
         val format =
             JSONObject().put("type", "audio").put("mime_type", "audio/l16").put("sample_rate", RATE)
-        val speakers = JSONArray().put(JSONObject().put("voice", VOICE))
+        val speakers = JSONArray().put(JSONObject().put("voice", character.gemini))
         return JSONObject()
-            .put("model", "gemini-3.8-flash-tts")
+            .put("model", model)
             .put("store", false)
             .put("input", JSONArray().put(input))
             .put("response_format", format)
@@ -76,7 +125,7 @@ internal object SpokenAudio {
             JSONObject()
                 .put(
                     "voiceConfig",
-                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE)),
+                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", character.gemini)),
                 )
         return JSONObject()
             .put(
