@@ -272,6 +272,18 @@ class ClickTaskTest {
         log.clear()
         assertEquals("Sent.", run("open message and type Are you free and send").getOrThrow())
         assertEquals(listOf("Message", "typed Are you free", "", "sent"), log)
+        // A name Blu can’t see becomes a question, and the answer finishes the same request.
+        log.clear()
+        page(listOf(node("Library", 200) { page(listOf(node("Done", 300) {})) }))
+        val asked = mutableListOf<String>()
+        val job = CoroutineScope(Dispatchers.Main).async {
+            Clicker(sky, screen) { asked += it; Reply.read("I said Library") }
+                .run(requireNotNull(ClickTask.parse("click on Archive then click on Done")))
+        }
+        repeat(250) { if (!job.isCompleted) clock.idleFor(Duration.ofMillis(200)) }
+        assertTrue(job.isCompleted)
+        assertEquals(listOf("Library", "Done"), log)
+        assertTrue(asked.single(), "Archive" in asked.single())
     }
 
     @Test

@@ -748,6 +748,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     open class Changed(msg: String) : Exception(msg)
 
+    /** Nothing here answers to [query], so the person can give another name. */
+    class Missing(val query: String, msg: String) : Changed(msg)
+
     private class BeforeTap : Changed("The control moved before I could use it.")
 
     private suspend fun waitFor(reason: String, find: (Page) -> Int): Pair<Page, Int> {
@@ -1194,7 +1197,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     .maxByOrNull { nodes[it].rect().height() } ?: break
             scroll(page, list, true)
         }
-        throw Changed("I couldn’t verify one result for $query. Check the results.")
+        throw Missing(query, "I couldn’t verify one result for $query. Check the results.")
     }
 
     internal suspend fun shareVisible(type: String, arm: () -> Unit) {

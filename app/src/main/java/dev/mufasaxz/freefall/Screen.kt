@@ -435,6 +435,45 @@ class Screen : AccessibilityService() {
         handler.postDelayed({ if (popup.isShowing) popup.dismiss() }, 40000)
     }
 
+    /** A small box for one answer, for people who type or keep the microphone off. */
+    internal fun askBox(title: String, answer: (String?) -> Unit) {
+        dismiss()
+        val style =
+            if (palette().dark) android.R.style.Theme_Material_Dialog_Alert
+            else android.R.style.Theme_Material_Light_Dialog_Alert
+        val field =
+            android.widget.EditText(android.view.ContextThemeWrapper(this, style)).apply {
+                hint = "Type the name"
+                isSingleLine = true
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            }
+        var words: String? = null
+        val popup =
+            AlertDialog.Builder(this, style)
+                .setTitle(title)
+                .setView(field)
+                .setPositiveButton("Continue") { _, _ -> words = field.text.toString().trim().ifEmpty { null } }
+                .setNegativeButton("Cancel", null)
+                .create()
+        field.setOnEditorActionListener { _, _, _ ->
+            popup.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            true
+        }
+        dialog = popup
+        popup.setOnDismissListener {
+            val current = dialog === popup
+            if (current) dialog = null
+            progress()
+            // Closed because the answer was spoken: nothing more to report.
+            if (current) handler.post { answer(words.takeIf { sky.unlocked }) }
+        }
+        popup.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+        popup.window?.setGravity(Gravity.BOTTOM)
+        popup.show()
+        progress()
+        handler.postDelayed({ if (popup.isShowing) popup.dismiss() }, 44_000)
+    }
+
     internal fun answerChoice(words: String): Boolean {
         val (labels, finish) = choices ?: return false
         if (!sky.unlocked || dialog?.isShowing != true) return false
@@ -453,8 +492,10 @@ class Screen : AccessibilityService() {
     }
 
     fun dismiss() {
-        dialog?.dismiss()
+        val old = dialog
         dialog = null
+        choices = null
+        old?.dismiss()
     }
 
     fun confirm(title: String, message: String, accept: () -> Unit) =
