@@ -31,6 +31,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Title, explanation, note and button, in seconds after the opening starts. */
+private val REVEALS = floatArrayOf(1.68f, 1.78f, 1.96f, 2.02f)
+
 class Main : ComponentActivity() {
     private val sky
         get() = application as Sky
@@ -113,10 +116,12 @@ class Main : ComponentActivity() {
         for (i in 1 until content.indexOfChild(composer)) {
             val child = content.getChildAt(i)
             child.visibility =
-                if (!working || child === transcript || child === connectShortcut) View.GONE
+                if (!working || child === transcript || child === connectShortcut || child === caption)
+                    View.GONE
                 else View.VISIBLE
         }
-        backdrop.dialogue(!working)
+        arrange()
+        backdrop.show(if (working) Backdrop.Stage.HOME else Backdrop.Stage.CHAT)
     }
 
     private fun endLookup() {
@@ -208,8 +213,9 @@ class Main : ComponentActivity() {
                         }
                         content.addView(pane, 0, LinearLayout.LayoutParams(-1, 0, 1f))
                         scroll.scrollTo(0, 0)
-                        backdrop.dialogue(true)
+                        backdrop.show(Backdrop.Stage.CHAT)
                         editor?.hint = "Message Blu"
+                        arrange()
                     }
         sky.recent.forget()
         pane.append(question)
@@ -236,13 +242,13 @@ class Main : ComponentActivity() {
         pane.dispose()
         chat = null
         content.removeView(pane)
-        backdrop.dialogue(false)
+        backdrop.show(Backdrop.Stage.HOME)
         for (i in 0 until content.indexOfChild(composer)) {
             val child = content.getChildAt(i)
             child.visibility =
-                if (child === transcript || child === phonesPill && attachment != null) View.GONE
-                else View.VISIBLE
+                if (child === transcript || child === caption) View.GONE else View.VISIBLE
         }
+        arrange()
         if (attachment == null) editor?.hint = "Ask Blu anything"
         refresh()
     }
@@ -255,7 +261,11 @@ class Main : ComponentActivity() {
     private var nanoLabel: TextView? = null
     private var voiceLabel: TextView? = null
     private var meter: MicMeter? = null
-    private var headline: TextView? = null
+    private var headline: HomePrompt? = null
+    private var caption: TextView? = null
+    private var cards: PromptCards? = null
+    private var brandRow: View? = null
+    private var stopPill: View? = null
     private var editor: EditText? = null
     private var composer: Composer? = null
     private val colors by lazy { palette() }
@@ -969,6 +979,18 @@ class Main : ComponentActivity() {
         )
     }
 
+    /** A light pane for controls that sit on Home's colour. */
+    private fun clear(radius: Int, night: Boolean = colors.dark): Drawable =
+        RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x30ffffff),
+            GradientDrawable().apply {
+                cornerRadius = dp(radius).toFloat()
+                setColor(if (night) 0x33170a3d else 0x80ffffff.toInt())
+                setStroke(dp(1), if (night) 0x33ffffff else 0x66ffffff)
+            },
+            null,
+        )
+
     private fun add(v: View, height: Int = -2, gap: Int = 12) {
         content.addView(
             v,
@@ -1218,6 +1240,20 @@ class Main : ComponentActivity() {
             }
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Remember the chosen appearance for the next launch, before any app code runs.
+            splashScreen.setSplashScreenTheme(
+                if (colors.dark) R.style.SkyDark else R.style.SkyTheme
+            )
+            splashScreen.setOnExitAnimationListener { splash ->
+                if (page == "welcome" && backdrop.seconds() < 1f) backdrop.restart()
+                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) splash.remove()
+                else {
+                    splash.iconView?.animate()?.scaleX(1.18f)?.scaleY(1.18f)?.setDuration(260)
+                    splash.animate().alpha(0f).setDuration(260).withEndAction(splash::remove)
+                }
+            }
+        }
         window.navigationBarColor = colors.base
         window.statusBarColor = colors.base
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -1244,6 +1280,8 @@ class Main : ComponentActivity() {
         picking = savedInstanceState?.getBoolean("picking") == true
         scroll =
             ScrollView(this).apply {
+                clipToPadding = false
+                clipChildren = false
                 isFillViewport = true
                 isVerticalScrollBarEnabled = false
             }
@@ -1257,7 +1295,12 @@ class Main : ComponentActivity() {
                             WindowInsets.Type.displayCutout()
                     )
                 v.setPadding(p.left, p.top, p.right, p.bottom)
-                if (ins.isVisible(WindowInsets.Type.ime()) && editor?.hasFocus() == true) {
+                val keyboard = ins.isVisible(WindowInsets.Type.ime())
+                if (keyboard != keyboardOpen) {
+                    keyboardOpen = keyboard
+                    v.post { arrange() }
+                }
+                if (keyboard && editor?.hasFocus() == true) {
                     v.post { if (editor?.hasFocus() == true) scroll.fullScroll(View.FOCUS_DOWN) }
                 }
                 ins
@@ -1269,11 +1312,11 @@ class Main : ComponentActivity() {
                         if (reveal.isNotEmpty()) {
                             val seconds = backdrop.seconds()
                             reveal.forEachIndexed { index, view ->
-                                val opacity = Arrival.ease((seconds - 1.52f - index * .112f) / .53f)
-                                view.alpha = opacity
-                                view.translationY = (1 - opacity) * dp(12)
+                                val u = Arrival.ease((seconds - REVEALS[index]) / .42f)
+                                // The button brightens in place. Text sharpens.
+                                if (index == REVEALS.lastIndex) view.alpha = u else view.focus(u)
                             }
-                            if (seconds < 2.94f) postInvalidateOnAnimation()
+                            if (seconds < REVEALS.last() + .5f) postInvalidateOnAnimation()
                             else reveal = emptyList()
                         }
                         super.dispatchDraw(canvas)
@@ -1529,32 +1572,33 @@ class Main : ComponentActivity() {
                 live -> "Getting ready…"
                 else -> "What can I\nhelp with?"
             }
-        headline?.let {
-            if (it.text != prompt) {
-                if (it.text.isNotEmpty() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                    it.alpha = .3f
-                    it.translationY = dp(8).toFloat()
-                    it.animate().alpha(1f).translationY(0f).setDuration(350).start()
-                }
-                it.text = prompt
-            }
-        }
+        val hears =
+            page == "home" && !chatting && !acting && (waiting || talking && !thinking)
+        arrange(hears)
+        val heardSoFar = sky.status.takeIf { hears && it != "Listening…" && it.isNotBlank() }
+        headline?.say(
+            if (hears) heardSoFar ?: "What would you like to do?" else prompt,
+            live = hears,
+        )
+        headline?.alpha = if (hears && heardSoFar == null) .55f else 1f
         status?.text =
             when {
                 page != "home" -> sky.status
                 stageDetail != null -> stageDetail
                 preparing -> download?.label
                 sky.engine.sketching || voiceTap?.transcribing == true -> ""
-                talking && sky.status != "Listening…" -> sky.status
-                waiting -> "What would you like to do?"
+                hears -> ""
                 sky.transfer != null -> sky.transfer?.detail
                 sky.status.isNotEmpty() -> sky.status
                 ready && sky.screen == null && !Settings.canDrawOverlays(this) ->
                     "Tap here to enable the listening wave over other apps."
                 ready && Commands.isDefaultWake(sky.wake) -> "You can also say “Hey Blu”."
                 ready -> "I’m here, even in other apps."
+                cards?.visibility == View.VISIBLE -> ""
                 else -> "Try “Draw a whale”"
             }
+        if (page == "home" && !chatting)
+            status?.visibility = if (status?.text.isNullOrBlank()) View.GONE else View.VISIBLE
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance is on" else "Open Accessibility settings"
         nanoLabel?.text = sky.engine.nanoState
@@ -1572,6 +1616,51 @@ class Main : ComponentActivity() {
 
     internal fun keepSketch() {
         if (page == "sketch" && sky.unlocked && !streamingInk) sky.recent.drawing(sheet?.snapshot())
+    }
+
+    private var keyboardOpen = false
+
+    /** Fits the request box, cards and headings to the current state of Home. */
+    private fun arrange(listening: Boolean = composer?.mode == Composer.Mode.LISTEN) {
+        val box = composer ?: return
+        val hears = listening && !chatting
+        val roomy = resources.configuration.screenHeightDp >= 620
+        val row = chatting || keyboardOpen || !roomy || attachment != null
+        phonesPill?.visibility =
+            if (chatting || attachment != null || keyboardOpen) View.GONE else View.VISIBLE
+        box.change(
+            when {
+                hears -> Composer.Mode.LISTEN
+                row -> Composer.Mode.ROW
+                else -> Composer.Mode.SHEET
+            }
+        )
+        cards?.apply {
+            val fits = !chatting && !keyboardOpen && attachment == null && stageTitle == null
+            if (fits) {
+                if (visibility == View.GONE) visibility = View.VISIBLE
+                dissolve(!hears)
+            } else visibility = View.GONE
+        }
+        if (chatting) return
+        connectShortcut?.let { if (it.visibility == View.VISIBLE) it.dissolve(!hears) }
+        backdrop.show(if (hears) Backdrop.Stage.LISTEN else Backdrop.Stage.HOME)
+        // One leaves before the other arrives, since they share the same place.
+        brandRow?.dissolve(!hears, if (hears) 0L else 170L)
+        stopPill?.dissolve(hears, if (hears) 170L else 0L)
+        caption?.visibility = if (hears) View.VISIBLE else View.GONE
+        headline?.apply {
+            val center = hears || resources.configuration.screenWidthDp >= 600
+            gravity = if (center) Gravity.CENTER_HORIZONTAL else Gravity.START
+            val size =
+                when {
+                    !roomy -> 27f
+                    hears -> 28f
+                    else -> 36f
+                }
+            if (textSize != size * resources.displayMetrics.scaledDensity) textSize = size
+        }
+        status?.gravity = headline?.gravity ?: Gravity.START
     }
 
     private fun showPage(next: String) {
@@ -1610,7 +1699,8 @@ class Main : ComponentActivity() {
         page = next
         val intro = next == "welcome"
         reveal = emptyList()
-        content.clipChildren = !intro
+        content.clipChildren = !intro && next != "home"
+        content.clipToPadding = next != "home"
         backdrop.intro = intro
         backdrop.home = next == "home"
         val drawingPage = next == "sketch"
@@ -1653,6 +1743,10 @@ class Main : ComponentActivity() {
         editor = null
         composer = null
         headline = null
+        caption = null
+        cards = null
+        brandRow = null
+        stopPill = null
         if (next == "home" && prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         when (next) {
             "welcome" -> welcome()
@@ -1726,6 +1820,8 @@ class Main : ComponentActivity() {
                     item is Space ||
                         item is BluIntro ||
                         item is HomePrompt ||
+                        item is Composer ||
+                        item is PromptCards ||
                         item.visibility == View.GONE
                 )
                     continue
@@ -2198,7 +2294,7 @@ class Main : ComponentActivity() {
 
     private fun icon(drawable: Int, desc: String, bright: Boolean = false, action: () -> Unit) =
         ImageButton(this).apply {
-            background = glass(30, bright)
+            background = glass(40, bright)
             setImageResource(drawable)
             setColorFilter(if (bright) night else fg)
             contentDescription = desc
@@ -2232,9 +2328,9 @@ class Main : ComponentActivity() {
         row.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
         if (page == "home") {
             val mode =
-                label("", 14, accent, true).apply {
+                label("", 14, fg, true).apply {
                     gravity = Gravity.CENTER
-                    background = glass(24)
+                    background = clear(24)
                     isFocusable = true
                     setOnClickListener { chooseMode() }
                 }
@@ -2242,8 +2338,39 @@ class Main : ComponentActivity() {
             row.addView(mode, LinearLayout.LayoutParams(dp(74), dp(48)).apply { marginEnd = dp(8) })
         }
         if (page == "home")
-            row.addView(icon(R.drawable.tune, "Settings") { showPage("settings") }, dp(48), dp(48))
-        add(row, 52, 0)
+            row.addView(
+                icon(R.drawable.tune, "Settings") { showPage("settings") }
+                    .apply { background = clear(24) },
+                dp(48),
+                dp(48),
+            )
+        if (page != "home") return add(row, 52, 0)
+        val stop =
+            label("×   Stop listening", 14, fg, true).apply {
+                contentDescription = "Stop listening"
+                gravity = Gravity.CENTER
+                setPadding(dp(18), 0, dp(18), 0)
+                background = clear(25)
+                isFocusable = true
+                setOnClickListener { endListening() }
+                visibility = View.INVISIBLE
+                setTag(R.id.dissolve, false)
+            }
+        brandRow = row
+        stopPill = stop
+        val top =
+            FrameLayout(this).apply {
+                addView(row, -1, -1)
+                addView(stop, FrameLayout.LayoutParams(-2, dp(46), Gravity.CENTER))
+            }
+        add(top, 52, 0)
+    }
+
+    private fun endListening() {
+        stopInput()
+        if (sky.active) sky.session?.pause()
+        sky.show("")
+        refresh()
     }
 
     private fun space() {
@@ -2714,7 +2841,7 @@ class Main : ComponentActivity() {
         attachment = null
         attachmentView?.let { content.removeView(it) }
         attachmentView = null
-        phonesPill?.visibility = if (chatting) View.GONE else View.VISIBLE
+        arrange()
         if (page == "home") {
             editor?.hint = if (chatting) "Message Blu" else "Ask Blu anything"
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -2726,7 +2853,7 @@ class Main : ComponentActivity() {
         attachment = Attachment(uri, bitmap)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         attachmentView?.let { content.removeView(it) }
-        phonesPill?.visibility = View.GONE
+        arrange()
         editor?.hint = "Ask about this photo"
         val tray =
             LinearLayout(this).apply {
@@ -3593,14 +3720,20 @@ class Main : ComponentActivity() {
                     setOnClickListener { showPage("providers") }
                 }
         art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
-        content.addView(art, LinearLayout.LayoutParams(-1, dp(188), 1f))
+        val tall = resources.configuration.screenHeightDp >= 780
+        content.addView(art, LinearLayout.LayoutParams(-1, dp(if (tall) 188 else 156), 1f))
+        caption =
+            center("Blu is listening…", 13, muted).apply {
+                visibility = View.GONE
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
         headline =
             HomePrompt(this).apply {
                 typeface = font
                 fontVariationSettings = "'opsz' 36, 'wght' 560"
                 if (resources.configuration.screenWidthDp >= 600)
                     gravity = Gravity.CENTER_HORIZONTAL
-                textSize = if (resources.configuration.screenHeightDp < 560) 29f else 38f
+                textSize = 36f
                 letterSpacing = -.048f
                 setLineSpacing(0f, .94f)
                 includeFontPadding = false
@@ -3675,26 +3808,12 @@ class Main : ComponentActivity() {
                 setOnClickListener { showPage("devices") }
             }
         phonesPill = phones
-        content.addView(
-            phones,
-            LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL },
-        )
-        val row =
-            Composer(this).apply {
-                composer = this
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(9), dp(11), dp(9))
-            }
-        row.addView(
-            icon(R.drawable.plus, "Attach image") {
-                    stopInput()
-                    runCatching { imagePicker.launch("image/*") }
-                        .onFailure { sky.show("No photo picker available.") }
-                }
-                .apply { background = null },
-            dp(48),
-            dp(48),
-        )
+        fun pickPhoto() {
+            stopInput()
+            runCatching { imagePicker.launch("image/*") }
+                .onFailure { sky.show("No photo picker available.") }
+        }
+        val row = Composer(this).apply { composer = this }
         val input =
             EditText(this).apply {
                 hint = "Ask Blu anything"
@@ -3781,10 +3900,83 @@ class Main : ComponentActivity() {
             art?.typing = !it.isNullOrBlank()
             refresh()
         }
-        row.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
-        mic = icon(R.drawable.mic, "Microphone", true) { go() }
-        row.addView(mic, dp(48), dp(48))
-        add(row, 70, 8)
+        val action = icon(R.drawable.mic, "Microphone", true) { go() }
+        mic = action
+        fun quiet(drawable: Int, words: String, click: () -> Unit) =
+            icon(drawable, words, action = click).apply {
+                background = null
+                setColorFilter(muted)
+            }
+        val margin = content.paddingLeft
+        row.apply {
+            plus = icon(R.drawable.plus, "Attach image") { pickPhoto() }
+            this.input = input
+            this.phones = phones
+            mic = action
+            keyboard =
+                quiet(R.drawable.keyboard, "Type instead") {
+                    endListening()
+                    input.requestFocus()
+                    getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
+                }
+            finish =
+                quiet(R.drawable.send, "Finish speaking") {
+                    voiceTap?.finish() ?: direct?.finish() ?: sky.show("Pause when you’re done.")
+                }
+            bleed = if (resources.configuration.screenWidthDp < 600) margin else 0
+            level = { sky.level }
+            place(plus, input, phones, keyboard, finish, action)
+        }
+        if (resources.configuration.screenHeightDp >= 700) {
+            val starts =
+                listOf(
+                    PromptCards.Card(R.drawable.paint, "Draw a\nwhale", "Draw a whale", true),
+                    PromptCards.Card(R.drawable.tag, "Compare\nprices", "Compare prices for ", false),
+                    PromptCards.Card(R.drawable.chat, "Message\nsomeone", "Send a message to ", false),
+                    PromptCards.Card(R.drawable.photo, "Ask about\na photo", "", false),
+                )
+            val strip =
+                PromptCards(this, starts, margin) { card ->
+                    when {
+                        card.runs -> {
+                            input.setText(card.request)
+                            go()
+                        }
+                        card.request.isEmpty() -> pickPhoto()
+                        else -> {
+                            input.setText(card.request)
+                            input.setSelection(input.length())
+                            input.requestFocus()
+                            getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
+                        }
+                    }
+                }
+            cards = strip
+            content.addView(
+                strip,
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(14)
+                    marginStart = -margin
+                    marginEnd = -margin
+                },
+            )
+        }
+        content.addView(
+            row,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (cards == null) 8 else 18) },
+        )
+        arrange(false)
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            // Words, then cards, then the sheet rising from the foot of the window.
+            cards?.arrive(620L)
+            row.translationY = dp(190).toFloat()
+            row.animate()
+                .translationY(0f)
+                .setStartDelay(560L)
+                .setDuration(720L)
+                .setInterpolator(settle)
+                .start()
+        }
     }
 
     fun borderPermission() {

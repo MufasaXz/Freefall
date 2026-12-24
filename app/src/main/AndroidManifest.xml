@@ -53,7 +53,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
     <application android:name=".Sky" android:allowBackup="false" android:icon="@drawable/icon" android:roundIcon="@drawable/icon"
-        android:label="Freefall" android:theme="@style/SkyTheme" android:usesCleartextTraffic="false">
+        android:label="Freefall" android:theme="@style/SkyDark" android:usesCleartextTraffic="false">
         <provider android:name=".ResultProvider" android:authorities="${applicationId}.results"
             android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".Main" android:windowSoftInputMode="adjustResize" android:launchMode="singleTop" android:exported="true">
