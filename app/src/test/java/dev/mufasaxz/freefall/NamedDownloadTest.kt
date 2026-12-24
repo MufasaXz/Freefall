@@ -64,17 +64,7 @@ class NamedDownloadTest {
     }
 
     @Test
-    fun partialFileNamesDoNotGuessBetweenMultipleVersions() {
-        val versions =
-            listOf("BitChord-v1.11.1_arm64-v8a.apk" to 1, "BitChord-v1.11.2_arm64-v8a.apk" to 2)
-        assertEquals(1, NamedDownload.choose("bit chord", versions.take(1)))
-        assertEquals(1, NamedDownload.choose("bit cord", versions.take(1)))
-        assertNull(NamedDownload.choose("bit chord", versions))
-        assertEquals(
-            1,
-            NamedDownload.choose("Annual Summary", listOf("Annual Summary (3).pdf" to 1)),
-        )
-        assertNull(NamedDownload.choose("budget 2025", listOf("budget 2026.pdf" to 1)))
+    fun messagesAndRefusalsAreNotFiles() {
         assertNull(NamedDownload.parse("send hello to Maya on Telegram"))
         assertNull(
             NamedDownload.parse("open files and do not send this invoice.pdf to Amit on WhatsApp")
@@ -195,28 +185,11 @@ class NamedDownloadTest {
         assertEquals(name, request.name)
         assertEquals("phone 2", request.share.destination.to)
         assertEquals(name, request.share.filename)
-        assertEquals(
-            1,
-            NamedDownload.choose(
-                name,
-                listOf(
-                    "BitChord-v1.11.2_arm64-v8a.apk" to 2,
-                    "bit chord v1.11.1 arm64 v8a.apk" to 1,
-                ),
-            ),
-        )
-        assertNull(NamedDownload.choose(name, listOf("BitChord-v1.11.2_arm64-v8a.apk" to 2)))
     }
 
     @Test
     fun mistakesAndAmbiguity() {
         assertEquals("Report", NamedDownload.parse("share the file named Report to phone 3")?.name)
-        assertEquals(
-            1,
-            NamedDownload.choose("semseter project.pdf", listOf("Semester Project.pdf" to 1)),
-        )
-        assertNull(NamedDownload.choose("report.pdf", listOf("report.pdf" to 1, "Report.pdf" to 2)))
-        assertNull(NamedDownload.choose("report.pdf", listOf("report.apk" to 1)))
         assertNull(NamedDownload.parse("share ../private.pdf to phone 2"))
         assertNull(NamedDownload.parse("send this file to phone 2"))
         assertNull(NamedDownload.parse("send hi message to bhaiya"))

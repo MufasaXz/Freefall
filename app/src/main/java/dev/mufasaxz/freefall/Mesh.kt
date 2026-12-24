@@ -18,6 +18,9 @@ import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.json.JSONObject
 
+/** How long a dropped phone keeps its place. */
+private const val WINDOW = 10 * 60 * 1000L
+
 private const val MAX_FILE = 8 * 1024 * 1024
 
 private fun bytes(s: String) = Base64.getDecoder().decode(s)
@@ -73,6 +76,40 @@ class Mesh(private val session: Session, private val sky: Sky) {
     }
 
     internal fun aliases() = peers.entries.associate { alias(it.value) to it.key }
+
+    /** True when words such as “main phone” or this phone's own name mean this phone. */
+    internal fun isSelf(value: String): Boolean {
+        if (peers.isEmpty()) return false
+        val key =
+            Commands.clean(value)
+                .removePrefix("my ")
+                .removePrefix("the ")
+                .replace("phone two", "phone 2")
+                .replace("phone three", "phone 3")
+                .replace("main device", "main phone")
+        if (key == Commands.clean(sky.name)) return true
+        return key == (if (localSlot == 1) "main phone" else "phone $localSlot")
+    }
+
+    /** Shows a request from another phone. False when there is nowhere to show it. */
+    internal fun approve(
+        link: Link,
+        title: String,
+        body: String,
+        reject: () -> Unit,
+        accept: () -> Unit,
+    ): Boolean {
+        val ui = sky.ui
+        if (ui != null) {
+            ui.confirmPhone(link, title, body, reject, accept)
+            return true
+        }
+        val screen = sky.screen ?: return false
+        screen.confirm(title, body, accept, reject)
+        return true
+    }
+
+    internal val search by lazy { PhoneFiles(sky, this, scope) }
 
     internal fun identify(value: String): String? = PhoneTask.peerName(value, peers.keys, aliases())
 
@@ -163,7 +200,20 @@ class Mesh(private val session: Session, private val sky: Sky) {
     val connecting
         get() = requested != null || pending.isNotEmpty()
 
+    @Suppress("DEPRECATION")
+    private val awake by lazy {
+        sky.getSystemService(android.net.wifi.WifiManager::class.java)
+            ?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "freefall:phones")
+            ?.apply { setReferenceCounted(false) }
+    }
+
+    /** Wi-Fi power saving is the usual cause of a paired phone dropping out. */
+    private fun holdWifi(on: Boolean) {
+        runCatching { if (on) awake?.acquire() else if (awake?.isHeld == true) awake?.release() }
+    }
+
     private fun refresh() {
+        holdWifi(peers.values.any { it.transport == "Wi-Fi" })
         if (sky.session === session) {
             session.notification()
             sky.ui?.devicesChanged()
@@ -446,49 +496,261 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
                 require(add(peer, link, localName))
             }
+            if (key == null) {
+                output.writeUTF(localName)
+                output.flush()
+                // Offer a way back in, so a brief Wi-Fi drop doesn't need a new code.
+                scope.launch { returns.offer(link) }
+            }
+            pump(socket, input, output, queue, link)
+        }
+
+    private suspend fun pump(
+        socket: SSLSocket,
+        input: DataInputStream,
+        output: DataOutputStream,
+        queue: Channel<String>,
+        link: Link,
+    ) {
+        try {
+            socket.soTimeout = 30000
+            val writer =
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        for (message in queue) {
+                            output.writeUTF(message)
+                            output.flush()
+                        }
+                    } catch (_: Exception) {
+                        runCatching { socket.close() }
+                    }
+                }
+            val heartbeat =
+                scope.launch {
+                    while (isActive) {
+                        delay(5000)
+                        queue.trySend("{}")
+                    }
+                }
             try {
-                if (key == null) {
-                    output.writeUTF(localName)
-                    output.flush()
+                while (scope.isActive) {
+                    val text = input.readUTF()
+                    withContext(Dispatchers.Main) {
+                        peers.entries
+                            .firstOrNull { it.value === link }
+                            ?.let { receive(it.key, text) }
+                    }
                 }
-                socket.soTimeout = 16000
-                val writer =
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            for (message in queue) {
-                                output.writeUTF(message)
-                                output.flush()
-                            }
-                        } catch (_: Exception) {
-                            runCatching { socket.close() }
-                        }
-                    }
-                val heartbeat =
-                    scope.launch {
-                        while (isActive) {
-                            delay(5000)
-                            queue.trySend("{}")
-                        }
-                    }
-                try {
-                    while (scope.isActive) {
-                        val text = input.readUTF()
-                        withContext(Dispatchers.Main) {
-                            peers.entries
-                                .firstOrNull { it.value === link }
-                                ?.let { receive(it.key, text) }
-                        }
-                    }
-                } finally {
-                    writer.cancel()
-                    heartbeat.cancel()
-                }
-            } catch (_: IOException) {
-                /* Closing either end ends the session link. */
             } finally {
-                withContext(NonCancellable + Dispatchers.Main) { remove(id) }
+                writer.cancel()
+                heartbeat.cancel()
+            }
+        } catch (_: IOException) {
+            /* Closing either end ends the session link. */
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) { remove(link.id, lost = true) }
+        }
+    }
+
+    internal val returns = PhoneReturn()
+
+    /** Keeps a paired Wi-Fi link's place while the network drops, for up to ten minutes. */
+    internal inner class PhoneReturn {
+        private inner class Seat(val token: String, val code: PairCode?, var link: Link) {
+            var name = ""
+            var slot = 0
+            var local = 1
+            var nickname: String? = null
+            var review = false
+            var lostAt = 0L
+            var job: Job? = null
+        }
+
+        private val seats = mutableListOf<Seat>()
+        private var door: SSLServerSocket? = null
+        private var certificate = ""
+
+        suspend fun offer(link: Link) {
+            val code =
+                runCatching {
+                        withContext(Dispatchers.IO) {
+                            val port = open().localPort
+                            PairCode(localAddresses(), port, certificate, token(), emptyList())
+                        }
+                    }
+                    .getOrNull() ?: return
+            if (code.addresses.isEmpty() || link !in peers.values) return
+            seats += Seat(code.key, null, link)
+            runCatching { link.send(packet("resume", code.encode())) }
+        }
+
+        fun learn(link: Link, raw: String) {
+            if (link.transport != "Wi-Fi" || seats.any { it.link === link }) return
+            val code = PairCode.parse(raw) ?: return
+            seats += Seat(code.key, code, link)
+        }
+
+        @Synchronized
+        private fun open(): SSLServerSocket {
+            door?.takeIf { !it.isClosed }?.let {
+                return it
+            }
+            val (ssl, cert) = hostContext()
+            certificate = cert
+            val listener = ssl.serverSocketFactory.createServerSocket(0, 3) as SSLServerSocket
+            door = listener
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    while (isActive && !listener.isClosed) {
+                        val socket = listener.accept() as SSLSocket
+                        if (!Commands.validInviteHost(socket.inetAddress.hostAddress.orEmpty()))
+                            socket.close()
+                        else scope.launch(Dispatchers.IO) { runCatching { welcome(socket) } }
+                    }
+                }
+            }
+            return listener
+        }
+
+        private suspend fun welcome(client: SSLSocket) =
+            client.use { socket ->
+                socket.soTimeout = 5000
+                socket.tcpNoDelay = true
+                socket.startHandshake()
+                val input = DataInputStream(socket.getInputStream().buffered())
+                val token = input.readUTF()
+                val seat =
+                    withContext(Dispatchers.Main) {
+                        seats.firstOrNull { it.code == null && it.token == token }
+                    } ?: return@use
+                serve(socket, input, seat, true)
+            }
+
+        private suspend fun serve(
+            socket: SSLSocket,
+            input: DataInputStream,
+            seat: Seat,
+            host: Boolean,
+        ) {
+            val output = DataOutputStream(socket.getOutputStream().buffered())
+            if (!host) {
+                output.writeUTF(seat.token)
+                output.flush()
+                check(input.readUTF() == "ok")
+            }
+            val queue = Channel<String>(600)
+            val link =
+                Link(
+                    token(),
+                    "Wi-Fi",
+                    { check(queue.trySend(it).isSuccess) },
+                    {
+                        queue.close()
+                        socket.close()
+                    },
+                )
+            val back =
+                withContext(Dispatchers.Main) {
+                    // This side may not have noticed the drop yet.
+                    if (seat.link in peers.values) remove(seat.link.id, lost = true)
+                    restore(seat, link)
+                }
+            check(back)
+            if (host) {
+                output.writeUTF("ok")
+                output.flush()
+            }
+            pump(socket, input, output, queue, link)
+        }
+
+        private fun restore(seat: Seat, link: Link): Boolean {
+            if (seat !in seats || peers.size >= 2 || !scope.isActive) return false
+            if (seat.name in peers || peers.values.any { it.slot == seat.slot }) return false
+            if (peers.isEmpty()) {
+                localSlot = seat.local
+                nickname = seat.nickname
+            }
+            link.slot = seat.slot
+            seat.link = link
+            seat.lostAt = 0
+            peers[seat.name] = link
+            if (seat.review) reviewOnly.add(link)
+            if (sky.unlocked) sky.show("${seat.name} is back")
+            update("Connected to ${seat.name}")
+            return true
+        }
+
+        /** Returns true when this link has a way back. */
+        fun lost(link: Link, name: String): Boolean {
+            val seat = seats.firstOrNull { it.link === link } ?: return false
+            seat.name = name
+            seat.slot = link.slot
+            seat.local = localSlot
+            seat.nickname = nickname
+            seat.review = link in reviewOnly
+            seat.lostAt = android.os.SystemClock.elapsedRealtime()
+            seat.job?.cancel()
+            seat.job =
+                scope.launch {
+                    if (seat.code != null) launch { rejoin(seat, seat.code) }
+                    delay(WINDOW)
+                    if (seat.lostAt != 0L) seats.remove(seat)
+                }
+            return true
+        }
+
+        private suspend fun rejoin(seat: Seat, code: PairCode) {
+            val ssl = runCatching { clientContext(code.certificate) }.getOrNull() ?: return
+            var pause = 500L
+            while (seat in seats && seat.lostAt != 0L) {
+                delay(pause)
+                pause = minOf(pause * 2, 8000L)
+                withContext(Dispatchers.IO) {
+                    val wifi = runCatching { localNetworks().firstOrNull() }.getOrNull()
+                    for (network in listOf(wifi, null).distinct()) for (ip in code.addresses) {
+                        if (seat.lostAt == 0L || seat !in seats) return@withContext
+                        val socket = ssl.socketFactory.createSocket() as SSLSocket
+                        val ready =
+                            runCatching {
+                                    network?.bindSocket(socket)
+                                    socket.connect(InetSocketAddress(ip, code.port), 1800)
+                                    socket.soTimeout = 5000
+                                    socket.tcpNoDelay = true
+                                    socket.startHandshake()
+                                }
+                                .isSuccess
+                        if (!ready) {
+                            runCatching { socket.close() }
+                            continue
+                        }
+                        // The link outlives this search for it.
+                        scope.launch(Dispatchers.IO) {
+                            runCatching {
+                                socket.use {
+                                    serve(it, DataInputStream(it.getInputStream().buffered()), seat, false)
+                                }
+                            }
+                        }
+                        delay(2500)
+                        if (seat.lostAt == 0L) return@withContext
+                    }
+                }
             }
         }
+
+        fun forget(link: Link) {
+            seats.filter { it.link === link }.forEach { it.job?.cancel() }
+            seats.removeAll { it.link === link }
+        }
+
+        fun close() {
+            seats.forEach { it.job?.cancel() }
+            seats.clear()
+            val listener = door
+            door = null
+            runCatching { listener?.close() }
+        }
+    }
 
     private fun add(raw: String, link: Link, localName: String): Boolean {
         val hello = PeerIntroduction.parse(raw)
@@ -532,13 +794,16 @@ class Mesh(private val session: Session, private val sky: Sky) {
         return true
     }
 
-    private fun remove(id: String) {
+    private fun remove(id: String, lost: Boolean = false) {
         val name = peers.entries.firstOrNull { it.value.id == id }?.key ?: return
+        val returning = lost && peers[name]?.let { returns.lost(it, name) } == true
+        if (!returning) peers[name]?.let(returns::forget)
         peers[name]?.let {
             sky.engine.dropPhone(it)
             sky.ui?.dismissPhone(it)
             history.drop(it)
             files.drop(it)
+            search.drop(it)
             quick.remove(it)
             reviewOnly.remove(it)
             outstanding.remove(it)
@@ -546,18 +811,32 @@ class Mesh(private val session: Session, private val sky: Sky) {
             if (reviewing?.first === it) reviewing = null
         }
         partial.remove(name)
-        peers.remove(name)?.let { runCatching { it.stop() } }
+        peers.remove(name)?.let { if (it !== leaving) runCatching { it.stop() } }
         if (peers.isEmpty() && mode == Mode.IDLE) {
             nickname = null
             localSlot = 1
             hosting = false
         }
-        sky.show("$name disconnected")
-        update("$name disconnected")
+        val note = if (returning) "Reconnecting to $name…" else "$name disconnected"
+        sky.show(note)
+        update(note)
     }
 
+    private var leaving: Link? = null
+
     fun disconnect(name: String) {
-        peers[name]?.let { remove(it.id) }
+        val link = peers[name] ?: return
+        // Say goodbye first, so the other phone doesn't try to come back.
+        val told = runCatching { link.send(packet("bye", "")) }.isSuccess
+        returns.forget(link)
+        if (!told || link.transport != "Wi-Fi") return remove(link.id)
+        leaving = link
+        remove(link.id)
+        leaving = null
+        scope.launch {
+            delay(300)
+            runCatching { link.stop() }
+        }
     }
 
     private fun nearby() =
@@ -812,6 +1091,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
         peers.values.forEach { sky.ui?.dismissPhone(it) }
         history.clear()
         files.clear()
+        search.clear()
         quick.clear()
         outstanding.clear()
         reviewing = null
@@ -1018,6 +1298,9 @@ class Mesh(private val session: Session, private val sky: Sky) {
                 }
                 "photoReady" -> history.ready(peers[peer] ?: return, obj.optString("id"))
                 "returnPhoto" -> history.sendBack(peers[peer] ?: return, obj.optString("id"))
+                "files" -> search.receive(peers[peer] ?: return, obj)
+                "resume" -> peers[peer]?.let { returns.learn(it, data) }
+                "bye" -> peers[peer]?.let { remove(it.id) }
                 "stream" -> files.receive(peer, peers[peer] ?: return, obj)
                 "action" -> incoming(peer, obj.optString("id"), data)
                 "receipt" -> receipt(peer, obj.optString("id"), data)
@@ -1094,10 +1377,12 @@ class Mesh(private val session: Session, private val sky: Sky) {
 
     fun close() {
         clearApprovals()
+        returns.close()
         received.clear()
         cancelPairing(notify = false)
         peers.values.toList().forEach { runCatching { it.stop() } }
         peers.clear()
+        holdWifi(false)
         partial.clear()
         pending.clear()
         nearbyClient?.apply {
