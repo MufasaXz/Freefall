@@ -304,6 +304,13 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         )
     internal var lesson = 0
     internal var tip = ""
+    private val stage = SetupStage(palette)
+
+    /** Rebuilding a setup page after a choice carries on from where [other] was. */
+    internal fun carryOn(other: BluIntro) {
+        start = other.start
+        stage.kick(elapsed())
+    }
 
     init {
         contentDescription = "Tap Blu for another move"
@@ -314,7 +321,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         size =
             min(
-                    w * (if (greeting) .555f else .51f),
+                    w * (if (greeting) .555f else if (lesson != 0) .42f else .51f),
                     h * (if (greeting) .53f else if (lesson != 0) .57f else .81f),
                 )
                 .coerceAtLeast(1f)
@@ -354,6 +361,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             fingerY = event.y
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 lastTouch = pressed
+                stage.kick(pressed, event.x / width.coerceAtLeast(1) * 2 - 1)
                 touchX = event.x
                 touchY = event.y
             }
@@ -541,7 +549,10 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             if (motion.visible) motion.pose(pose, age)
             if (chat || greeting) atmosphere(canvas, x, y, t, flight)
             if (animate && lesson != 0 && age < 1.7f) orbit(canvas, x, y, age)
+            val unit = size / 100
+            if (lesson != 0) stage.draw(canvas, lesson, if (animate) age else 6f, x, y, unit, false, width / 2f)
             figure.draw(canvas, x, y, size * scale * (1f - .075f * listening), flight)
+            if (lesson != 0) stage.draw(canvas, lesson, if (animate) age else 6f, x, y, unit, true, width / 2f)
             motion.draw(canvas, age, x, y, size * flight)
             if (!motion.visible && (listening > .01f || thought > .01f)) signals(canvas, t, x, y)
         }
