@@ -6,28 +6,23 @@ import android.graphics.*
 import android.view.View
 import kotlin.math.*
 
-/**
- * Colour fills the top of the window and runs down both sides of a dark, soft-edged well. The well
- * rises as Home becomes a conversation.
- */
+/** Violet dusk falls into black behind Blu, with a thin light down both edges. A chat dims it. */
 class Backdrop(c: Context) : View(c) {
-    internal enum class Stage(val top: Float) {
-        HOME(.53f),
-        LISTEN(.49f),
-        CHAT(.18f),
+    internal enum class Stage(val light: Float) {
+        HOME(1f),
+        LISTEN(1f),
+        CHAT(.52f),
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val colors = c.palette()
-    private var well: Bitmap? = null
+    private var edges: Shader? = null
     private var fill: Shader? = null
     private var glow: Shader? = null
     private var plain: Shader? = null
     private var dawn: Shader? = null
     private var lit = false
-    private val source = Rect()
-    private val target = RectF()
-    private var rim = Stage.HOME.top
+    private var light = Stage.HOME.light
     private var stage = Stage.HOME
     private var motion: ValueAnimator? = null
 
@@ -67,16 +62,16 @@ class Backdrop(c: Context) : View(c) {
         stage = next
         motion?.cancel()
         if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
-            rim = next.top
+            light = next.light
             invalidate()
             return
         }
         motion =
-            ValueAnimator.ofFloat(rim, next.top).apply {
+            ValueAnimator.ofFloat(light, next.light).apply {
                 duration = 640L
                 interpolator = settle
                 addUpdateListener {
-                    rim = it.animatedValue as Float
+                    light = it.animatedValue as Float
                     invalidate()
                 }
                 start()
@@ -94,32 +89,40 @@ class Backdrop(c: Context) : View(c) {
                 height,
                 if (colors.dark)
                     intArrayOf(
-                        0xff7f5bf0.toInt(),
-                        0xff7450e4.toInt(),
-                        0xff5530b8.toInt(),
-                        0xff351a7c.toInt(),
-                        0xff3a2085.toInt(),
-                        0xff563aa8.toInt(),
+                        0xff504096.toInt(),
+                        0xff5645ab.toInt(),
+                        0xff342359.toInt(),
+                        0xff120f21.toInt(),
+                        0xff07070c.toInt(),
                     )
                 else
                     intArrayOf(
-                        0xffb9a8ff.toInt(),
-                        0xffc4b5ff.toInt(),
-                        0xffdccbff.toInt(),
-                        0xfff4d7f6.toInt(),
-                        0xffe9dcff.toInt(),
-                        0xffd3c6ff.toInt(),
+                        0xffc7c0ff.toInt(),
+                        0xffd7cdff.toInt(),
+                        0xffffe8fb.toInt(),
+                        0xfff8f7fc.toInt(),
+                        0xfff8f7fc.toInt(),
                     ),
-                floatArrayOf(0f, .2f, .4f, .56f, .76f, 1f),
+                floatArrayOf(0f, .18f, .4f, .6f, .79f),
                 Shader.TileMode.CLAMP,
             )
         glow =
             RadialGradient(
-                width * .3f,
-                height * .16f,
-                max(width * .8f, height * .3f),
-                if (colors.dark) 0x66b49aff else 0x88fff4ff.toInt(),
-                0x00b49aff,
+                width * .46f,
+                height * .27f,
+                max(1f, max(width * .77f, height * .32f)),
+                if (colors.dark) 0xccb58bff.toInt() else 0xaafff7ff.toInt(),
+                if (colors.dark) 0x00b58bff else 0x00fff7ff,
+                Shader.TileMode.CLAMP,
+            )
+        edges =
+            LinearGradient(
+                0f,
+                0f,
+                width,
+                0f,
+                intArrayOf(0x49896aff, 0x009075fc, 0x009b7cff, 0x44b979ff),
+                floatArrayOf(0f, .09f, .91f, 1f),
                 Shader.TileMode.CLAMP,
             )
         plain =
@@ -133,22 +136,6 @@ class Backdrop(c: Context) : View(c) {
             )
         dawn = null
         lit = false
-        well?.recycle()
-        // A small mask is enough. Its edge is far softer than one screen pixel.
-        val s = MASK / width
-        val soft = MASK * .075f
-        well =
-            Bitmap.createBitmap(MASK, (MASK * 1.2f).toInt(), Bitmap.Config.ARGB_8888).also {
-                val c = Canvas(it)
-                val brush =
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (colors.dark) 0xff06050b.toInt() else colors.base
-                        maskFilter = BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL)
-                    }
-                val side = min(MASK * .085f, 40f * resources.displayMetrics.density * s)
-                val r = MASK * .2f
-                c.drawRoundRect(side, soft * 2, MASK - side, MASK * 3f, r, r, brush)
-            }
     }
 
     override fun onDraw(c: Canvas) {
@@ -165,22 +152,18 @@ class Backdrop(c: Context) : View(c) {
     }
 
     private fun home(c: Canvas) {
+        c.drawColor(colors.base)
         p.shader = fill
+        p.alpha = (255 * light).toInt()
         c.drawPaint(p)
         p.shader = glow
         c.drawPaint(p)
+        val open = ((light - Stage.CHAT.light) / (1 - Stage.CHAT.light)).coerceIn(0f, 1f)
+        p.shader = edges
+        p.alpha = ((if (colors.dark) 148 else 50) * open).toInt()
+        c.drawPaint(p)
         p.shader = null
-        val mask = well ?: return
-        // Draw the rounded cap once and stretch its last row to the bottom of the window.
-        val cap = width * mask.height / mask.width.toFloat()
-        val top = height * rim - width * .15f
-        target.set(0f, top, width.toFloat(), top + cap)
-        c.drawBitmap(mask, null, target, p)
-        if (top + cap < height) {
-            source.set(0, mask.height - 1, mask.width, mask.height)
-            target.set(0f, top + cap - 1, width.toFloat(), height.toFloat())
-            c.drawBitmap(mask, source, target, p)
-        }
+        p.alpha = 255
     }
 
     /** A wide band of light climbs the window, then settles around Blu. */
@@ -223,7 +206,6 @@ class Backdrop(c: Context) : View(c) {
     private val stops = FloatArray(LEVELS.size)
 
     private companion object {
-        const val MASK = 160
         val HEIGHTS = floatArrayOf(0f, .1f, .3f, .5f, .7f, .85f, 1f)
 
         // Brightness over time at each height.

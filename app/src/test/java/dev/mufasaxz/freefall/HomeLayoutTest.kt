@@ -100,8 +100,7 @@ class HomeLayoutTest {
             save("arriving")
             pass(1600)
             save("home")
-            assertEquals(Composer.Mode.SHEET, box.mode)
-            assertTrue(named("Compare prices").isShown)
+            assertEquals(Composer.Mode.ROW, box.mode)
 
             sky.active = true
             sky.show("Listening…")
@@ -119,21 +118,19 @@ class HomeLayoutTest {
             sky.active = false
             sky.show("")
             pass(1200)
-            assertEquals(Composer.Mode.SHEET, box.mode)
+            assertEquals(Composer.Mode.ROW, box.mode)
             assertTrue(input.isShown)
             assertTrue(named("Settings").isShown)
             assertFalse(named("Stop listening").isShown)
-            assertEquals(1f, named("Draw a whale").alpha, .01f)
 
             ui.chatWithBlu("hello")
             pass(1200)
             save("chat")
             assertEquals(Composer.Mode.ROW, box.mode)
-            assertFalse(named("Compare prices").isShown)
             assertFalse(views.first { it is TextView && it.text == "Phones" }.isShown)
             ui.closeChat()
             pass(900)
-            assertEquals(Composer.Mode.SHEET, box.mode)
+            assertEquals(Composer.Mode.ROW, box.mode)
             assertTrue(views.first { it is TextView && it.text == "Phones" }.isShown)
         }
     }
@@ -143,8 +140,8 @@ class HomeLayoutTest {
     fun narrowScreensKeepRoomToType() = home {
         pass(1600)
         save("narrow")
-        assertEquals(Composer.Mode.SHEET, box.mode)
-        assertTrue(input.width > box.width * .8f)
+        assertEquals(Composer.Mode.ROW, box.mode)
+        assertTrue(input.width > box.width * .5f)
     }
 
     @Test
@@ -235,7 +232,7 @@ class HomeLayoutTest {
         assertEquals(Composer.Mode.ROW, box.mode)
         keyboard(0)
         pass(900)
-        assertEquals(Composer.Mode.SHEET, box.mode)
+        assertEquals(Composer.Mode.ROW, box.mode)
         input.clearFocus()
         sky.show("Voice input timed out. Try again or type. Set up offline voice in Settings.")
         pass(900)
@@ -260,21 +257,10 @@ class HomeLayoutTest {
             pass(200)
             assertTrue("touch=$touch focus=${ui.currentFocus}", input.hasFocus())
             input.text.clear()
-            box.change(Composer.Mode.SHEET)
+            box.change(Composer.Mode.ROW)
             pass(700)
             assertTrue(input.hasFocus())
         }
-    }
-
-    @Test
-    fun unfinishedCardsWaitForTheRestOfTheRequest() = home {
-        pass(1600)
-        named("Message someone").performClick()
-        assertEquals("Send a message to ", input.text.toString())
-        assertEquals(input.length(), input.selectionStart)
-        assertFalse(sky.engine.working)
-        named("Ask about a photo").performClick()
-        assertEquals("image/*", shadowOf(ui).nextStartedActivity.type)
     }
 
     @Test

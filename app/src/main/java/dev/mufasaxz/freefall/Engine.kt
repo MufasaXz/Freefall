@@ -62,6 +62,58 @@ class Engine(private val sky: Sky) {
     val navigating
         get() = sequence?.isActive == true
 
+    internal val desk by lazy { FileDesk(sky) }
+
+    /** Hands a file the person asked for to the app and recipient they named. */
+    internal fun shareFound(request: NamedDownload, uri: android.net.Uri, name: String) {
+        if (request.appLabel == null) return media(request.share, uri to name)
+        sequence =
+            scope.launch {
+                val share =
+                    withContext(Dispatchers.IO) {
+                        runCatching { request.resolve(sky, readLaunchers()) }.getOrNull()
+                    }
+                if (!sky.unlocked || sky.guide) return@launch
+                if (share == null)
+                    status("I couldn’t find one app named ${request.appLabel} for sharing.")
+                else media(share, uri to name)
+            }
+    }
+
+    internal val photos by lazy { PhotoDesk(sky) }
+
+    /** The person has already ticked these photos and pressed Send in Freefall. */
+    internal fun sharePhotos(request: NamedDownload, uris: List<android.net.Uri>) {
+        sequence =
+            scope.launch {
+                val share =
+                    if (request.appLabel == null) request.share
+                    else
+                        withContext(Dispatchers.IO) {
+                            runCatching { request.resolve(sky, readLaunchers()) }.getOrNull()
+                        }
+                val pkg = share?.destination?.app
+                if (!sky.unlocked || sky.guide) return@launch
+                if (pkg == null)
+                    return@launch status("I couldn’t find one app with that name for sharing.")
+                val name = share.destination.to
+                val target =
+                    if (pkg == FollowUp.SMS) android.provider.Telephony.Sms.getDefaultSmsPackage(sky)
+                    else pkg
+                val send = attachments(uris).setPackage(target)
+                if (pkg == FollowUp.GMAIL && FollowUp.address(name))
+                    send.putExtra(Intent.EXTRA_EMAIL, arrayOf(name))
+                if (send.resolveActivity(sky.packageManager) == null)
+                    return@launch status("That app can’t receive these photos.")
+                launch(send, if (name.isBlank()) "Choose a recipient." else "Choose $name in the sharing app.")
+                if (name.isNotBlank() && screen != null && pkg != FollowUp.GMAIL && pkg != FollowUp.SMS)
+                    selectShareTarget(pkg, name, true)
+            }
+    }
+
+    internal fun confirmShare(title: String, body: String, send: () -> Unit) =
+        guard(title, body, send)
+
     private fun status(s: String) {
         sky.speak(s)
     }
@@ -90,6 +142,8 @@ class Engine(private val sky: Sky) {
         stop?.invoke()
         spokenChat?.stop()
         spokenChat = null
+        desk.cancel()
+        photos.cancel()
         cancelInk()
         screen?.closePrices()
         pendingDrawing = null
@@ -304,6 +358,7 @@ class Engine(private val sky: Sky) {
         val turn = ui?.chatTurn
         val literal = if (source == null) ChatIntent.words(input) else input.take(1500)
         if (source == null && screen?.answerMatch(literal) == true) return
+        if (source == null && screen?.answerChoice(literal) == true) return
         val repeat = source == null && !sky.guide && sky.recent.isRetry(literal)
         val words =
             if (repeat) sky.recent.retry() ?: return status("No recent task to retry.") else literal
@@ -331,6 +386,7 @@ class Engine(private val sky: Sky) {
         voiceFirst: String?,
         original: String,
         requestId: String?,
+        filesChecked: Boolean = false,
     ) {
         val fromPeer = source != null
         val text = Commands.request(input)
@@ -413,24 +469,28 @@ class Engine(private val sky: Sky) {
                     return sendToPhone(it, mesh)
                 }
             }
-            NamedDownload.parse(input)?.let { download ->
+            SimilarPhotos.parse(input)?.let { request ->
+                val ui = sky.ui
                 cancel()
-                if (download.appLabel == null) return media(download.share)
-                sequence =
-                    scope.launch {
-                        val share =
-                            withContext(Dispatchers.IO) {
-                                runCatching { download.resolve(sky, readLaunchers()) }.getOrNull()
-                            }
-                        if (!sky.unlocked || sky.guide) return@launch
-                        if (share == null)
-                            return@launch status(
-                                "I couldn’t find one app named ${download.appLabel} for sharing."
-                            )
-                        media(share)
-                    }
+                if (ui == null || !ui.findSimilar(request))
+                    status("Tap + on Home and attach a photo first. Then ask for similar ones.")
                 return
             }
+            if (!filesChecked)
+                FileTask.parse(input) { mesh?.identify(it) != null }
+                    ?.takeIf { it.sure || it.action != FileTask.Action.FIND || sky.ui?.canChat == true }
+                    ?.takeIf {
+                        it.sure || Shopping.parse(text) == null && Research.parse(text) == null
+                    }
+                    ?.let { file ->
+                        cancel()
+                        val step = generation
+                        val again = {
+                            if (step == generation && sky.unlocked)
+                                dispatch(input, source, voiceFirst, original, requestId, true)
+                        }
+                        if (desk.start(file, again)) return
+                    }
             MediaShare.parse(text)?.let { request ->
                 cancel()
                 return media(request)
@@ -480,6 +540,7 @@ class Engine(private val sky: Sky) {
         )
             return
         val prices = screen?.visiblePrices()
+        val idle = !working
         cancel()
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
@@ -624,6 +685,26 @@ class Engine(private val sky: Sky) {
                 )
         }
         if (numbering != null) return numbered(numbering)
+        if (s == "pause" && idle && !sky.active) {
+            // With nothing of Blu's to stop, “pause” belongs to whatever is playing.
+            val audio = sky.getSystemService(android.media.AudioManager::class.java)
+            if (audio.isMusicActive)
+                return DeviceControls.perform(
+                    sky,
+                    DeviceControls.Playback(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE),
+                    ::launch,
+                )
+        }
+        if (
+            s in setOf("mute", "unmute") &&
+                sky.getSystemService(android.media.AudioManager::class.java).mode ==
+                    android.media.AudioManager.MODE_NORMAL
+        )
+            return DeviceControls.perform(
+                sky,
+                DeviceControls.Percent("volume", if (s == "mute") 0 else 40),
+                ::launch,
+            )
         if (s in Commands.stop) {
             sky.ui?.clearAttachment()
             if (android.os.Build.VERSION.SDK_INT >= 31)
@@ -682,6 +763,11 @@ class Engine(private val sky: Sky) {
         }
         if (!sky.guide)
             FollowUp.parse(text)?.let { if (!fromPeer || it.app != null) return handoff(it) }
+        // Hands-free questions at the board are about what is on it.
+        if (!fromPeer && sky.ui?.teaching == true && ChatIntent.first(input, text)) {
+            sky.ui?.askDoubt(original)
+            return
+        }
         if (sky.ui?.canChat == true && ChatIntent.first(input, text))
             return converse(original, voiceFirst != null)
         if (!sky.guide && !fromPeer) sky.recent.rememberAction(text)
@@ -1676,7 +1762,7 @@ class Engine(private val sky: Sky) {
             )
         if (service == null && sky.ui == null)
             return status("Open Freefall or enable screen assistance.")
-        val intents = request.sites.map { it.tab(pkg) }
+        val intents = request.tabs(pkg)
         if (intents.any { it.resolveActivity(sky.packageManager) == null })
             return status("Chrome can’t open those links.")
         sequence =
@@ -2181,13 +2267,20 @@ class Engine(private val sky: Sky) {
         return Intent.makeMainActivity(ComponentName(app.pkg, app.activity))
     }
 
-    private fun navigate(pkg: String, app: String, task: suspend Navigation.() -> Unit) {
+    private fun navigate(
+        pkg: String,
+        app: String,
+        entry: (() -> Intent?)? = null,
+        task: suspend Navigation.() -> Unit,
+    ) {
         val service =
             screen
                 ?: return status(
                     "Enable screen assistance in Freefall settings to navigate inside apps."
                 )
-        if (root?.packageName?.toString() != pkg) {
+        val direct = runCatching { entry?.invoke() }.getOrNull()
+        if (direct != null) launch(direct, "Opening $app.")
+        else if (root?.packageName?.toString() != pkg) {
             val intent =
                 sky.packageManager.getLaunchIntentForPackage(pkg)
                     ?: return status("$app isn’t installed.")
@@ -2405,7 +2498,6 @@ class Engine(private val sky: Sky) {
         val destination: FollowUp,
         val links: Map<String, Mesh.Link>,
         val address: String?,
-        val filename: String? = null,
     ) {
         val id = java.util.UUID.randomUUID().toString()
         var owner: String? = null
@@ -2465,7 +2557,7 @@ class Engine(private val sky: Sky) {
         return mapOf(name to (mesh.peers[name] ?: return null))
     }
 
-    private fun media(request: MediaShare) {
+    private fun media(request: MediaShare, found: Pair<android.net.Uri, String>? = null) {
         val destination = request.destination
         val links =
             targets(destination)
@@ -2478,32 +2570,8 @@ class Engine(private val sky: Sky) {
             return status("Name one recipient.")
         fun prepare(number: String?) {
             if (!sky.unlocked) return
-            val file = PendingFile(request.type, destination, links, number, request.filename)
-            request.filename?.let { wanted ->
-                pendingFile = file
-                sky.show("Looking for $wanted in Downloads…")
-                sequence =
-                    scope.launch {
-                        val found =
-                            withContext(Dispatchers.IO) {
-                                NamedDownload.find(sky.contentResolver, wanted)
-                            }
-                        if (
-                            pendingFile !== file ||
-                                !sky.unlocked ||
-                                sky.guide ||
-                                targets(destination) != links
-                        )
-                            return@launch
-                        if (found != null) picked(file.id, found)
-                        else {
-                            sky.picker =
-                                Sky.Picker(null, "*/*", null, shareId = file.id, download = wanted)
-                            sky.ui?.checkPicker() ?: sky.bringUp()
-                        }
-                    }
-                return
-            }
+            val file = PendingFile(request.type, destination, links, number)
+            if (found != null) return deliver(file, found.first, found.second)
             if (request.visible && request.type == "image/*" && sky.ui != null) {
                 sky.ui?.keepSketch()
                 val selected = sky.ui?.selectedImage
@@ -2632,24 +2700,8 @@ class Engine(private val sky: Sky) {
             pendingFile = null
             return
         }
-        val wanted = file.filename
-        if (wanted == null) {
-            pendingFile = null
-            return deliver(file, uri)
-        }
-        sequence =
-            scope.launch {
-                val matched =
-                    withContext(Dispatchers.IO) {
-                        NamedDownload.matchedName(sky.contentResolver, wanted, uri)
-                    }
-                if (pendingFile !== file) return@launch
-                pendingFile = null
-                if (matched == null)
-                    return@launch status("That file doesn’t match $wanted. Nothing sent.")
-                if (sky.unlocked && !sky.guide && targets(file.destination) == file.links)
-                    deliver(file, uri, matched)
-            }
+        pendingFile = null
+        deliver(file, uri)
     }
 
     private fun deliver(file: PendingFile, uri: android.net.Uri, documentName: String? = null) {
@@ -2890,7 +2942,11 @@ class Engine(private val sky: Sky) {
             if (deep.resolveActivity(sky.packageManager) != null)
                 return launch(deep, "Opening ${requested.recipient} in Telegram.")
         }
-        navigate(requested.pkg, app) {
+        // A saved contact opens its chat straight away, with no searching inside the app.
+        val saved =
+            if (current) null
+            else ({ ChatContact.open(sky, requested.pkg, requested.recipient) })
+        navigate(requested.pkg, app, saved) {
             lastDraft = null
             lastConversation = null
             val (window, matchedName) = chat(requested, current)
@@ -2947,21 +3003,8 @@ class Engine(private val sky: Sky) {
                 val channel = request.channel
                 recentSearch = request.query
                 searchedAt = android.os.SystemClock.elapsedRealtime()
-                val pw =
-                    channel != null &&
-                        Apps.key(channel) in
-                            setOf(
-                                "pw",
-                                "pwlecture",
-                                "pwlectures",
-                                "physicswallah",
-                                "physicswallahlectures",
-                            )
                 val url =
                     when {
-                        pw ->
-                            "https://www.youtube.com/@PhysicsWallah" +
-                                if (request.videos) "/videos" else ""
                         channel != null && channel.matches(Regex("@[A-Za-z0-9_.-]{3,30}")) ->
                             "https://www.youtube.com/$channel" +
                                 if (request.videos) "/videos" else ""
@@ -2974,16 +3017,24 @@ class Engine(private val sky: Sky) {
                 if (installed) intent.setPackage(Apps.YOUTUBE)
                 launch(
                     intent,
-                    if (pw) "Opening Physics Wallah on YouTube."
-                    else "Opening YouTube for ${request.query}.",
+                    "Opening YouTube for ${request.query}.",
                 )
                 val service = screen
-                if (installed && service != null && channel != null && url.contains("/results?")) {
+                val opens = channel != null && url.contains("/results?")
+                if (installed && service != null && (opens || request.play)) {
+                    // Give the player the audio before asking it to start.
+                    if (request.play) {
+                        sky.session?.pause()
+                        sky.ui?.endSpeech()
+                    }
+                    val audio = sky.getSystemService(android.media.AudioManager::class.java)
                     sequence =
                         scope.launch {
                             try {
-                                Navigation(service, Apps.YOUTUBE).channel(channel, request.videos)
-                                status("Opened $channel.")
+                                val app = Navigation(service, Apps.YOUTUBE)
+                                if (opens) app.channel(channel!!, request.videos)
+                                if (request.play) sky.show(app.playVideo { audio.isMusicActive })
+                                else status("Opened $channel.")
                             } catch (e: Navigation.Changed) {
                                 status(e.message.orEmpty())
                             }
@@ -3289,7 +3340,8 @@ class Engine(private val sky: Sky) {
             return
         }
         val detailed = DrawingArt.needsDetail(idea)
-        if (paper && detailed && android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected) {
+        // A connected image model draws far more than a short list of pen strokes can.
+        if (paper && android.os.Build.VERSION.SDK_INT >= 31 && CloudVoice.connected) {
             sky.ui?.study(idea, drawing = true)
             return
         }
