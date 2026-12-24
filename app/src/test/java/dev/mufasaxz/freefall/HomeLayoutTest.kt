@@ -129,6 +129,15 @@ class HomeLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "w274dp-h590dp-xhdpi")
+    fun narrowScreensKeepRoomToType() = home {
+        pass(1600)
+        save("narrow")
+        assertEquals(Composer.Mode.SHEET, box.mode)
+        assertTrue(input.width > box.width * .8f)
+    }
+
+    @Test
     fun unfinishedCardsWaitForTheRestOfTheRequest() = home {
         pass(1600)
         named("Message someone").performClick()

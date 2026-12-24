@@ -1625,7 +1625,9 @@ class Main : ComponentActivity() {
         val box = composer ?: return
         val hears = listening && !chatting
         val roomy = resources.configuration.screenHeightDp >= 620
-        val row = chatting || keyboardOpen || !roomy || attachment != null
+        // One row needs width for Phones beside the text field, so narrow windows keep two.
+        val wide = resources.configuration.screenWidthDp >= 480
+        val row = chatting || keyboardOpen || !roomy && wide || attachment != null
         phonesPill?.visibility =
             if (chatting || attachment != null || keyboardOpen) View.GONE else View.VISIBLE
         box.change(
