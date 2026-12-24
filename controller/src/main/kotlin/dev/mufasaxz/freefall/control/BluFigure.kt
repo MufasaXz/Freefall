@@ -53,15 +53,14 @@ class BluFigure(private val context: Context) {
     private val shadow = RadialGradient(0f, 0f, 24f, 0x59310d52, 0x00310d52, Shader.TileMode.CLAMP)
     private val blush = RadialGradient(0f, 0f, 12f, 0x68ff88bc, 0x00ff8ac4, Shader.TileMode.CLAMP)
 
-    fun draw(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Float = 1f) {
+    /** [held] draws over the body and under the hands, in the caller's coordinates. */
+    fun draw(
+        canvas: Canvas, x: Float, y: Float, size: Float, alpha: Float = 1f,
+        held: ((Canvas) -> Unit)? = null
+    ) {
         if (size <= 0f || alpha <= 0f) return
         val saved = canvas.save()
-        canvas.translate(x, y)
-        canvas.scale(size / 160, size / 160)
-        canvas.translate(pose.lean, -pose.lift)
-        canvas.rotate(pose.roll)
-        canvas.scale(1 - pose.stretch * .65f, 1 + pose.stretch)
-        canvas.translate(-80f, -80f)
+        place(canvas, x, y, size)
         if (alpha < 1f) canvas.saveLayerAlpha(-40f, -16f, 200f, 176f, (alpha * 255).roundToInt())
         part(canvas, body)
         canvas.save()
@@ -115,9 +114,24 @@ class BluFigure(private val context: Context) {
             canvas.restore()
         }
         canvas.restore()
+        if (held != null) {
+            canvas.restoreToCount(saved)
+            held(canvas)
+            canvas.save()
+            place(canvas, x, y, size)
+        }
         hand(canvas, pose.leftX, pose.leftY, 20f, 29f)
         hand(canvas, pose.rightX, pose.rightY, 140f, 131f)
         canvas.restoreToCount(saved)
+    }
+
+    private fun place(canvas: Canvas, x: Float, y: Float, size: Float) {
+        canvas.translate(x, y)
+        canvas.scale(size / 160, size / 160)
+        canvas.translate(pose.lean, -pose.lift)
+        canvas.rotate(pose.roll)
+        canvas.scale(1 - pose.stretch * .65f, 1 + pose.stretch)
+        canvas.translate(-80f, -80f)
     }
 
     private fun drawEyes(c: Canvas, amount: Float) {

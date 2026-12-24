@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 /** Title, explanation, note and button, in seconds after the opening starts. */
 private val REVEALS = floatArrayOf(1.68f, 1.78f, 1.96f, 2.02f)
 
+private val SHOPPING = Regex("""(?i)\b(?:pric|shop|store|product|compar|match|buy|deal)""")
+
 class Main : ComponentActivity() {
     private val sky
         get() = application as Sky
@@ -1511,7 +1513,9 @@ class Main : ComponentActivity() {
         val painting = sky.engine.sketching || sky.status == "Drawing…"
         val scene =
             when {
-                stageTitle != null -> ActivityArt.LOOK
+                stageTitle != null ->
+                    if (SHOPPING.containsMatchIn("$stageTitle $stageDetail")) ActivityArt.SHOP
+                    else ActivityArt.LOOK
                 sky.fileArt != null -> sky.fileArt
                 painting -> ActivityArt.PAINT
                 download != null -> ActivityArt.DOWNLOAD
@@ -3100,14 +3104,14 @@ class Main : ComponentActivity() {
             }
             return
         }
-        val useNetwork =
-            BluControl.accountName in setOf("AgentRouter", "OpenRouter", "ChatGPT") &&
-                prefs.getBoolean("androidSpeech", true)
+        // The phone's full speech service follows accents better than the small wake model.
+        val online = prefs.getBoolean("androidSpeech", true)
+        val useNetwork = online && android.speech.SpeechRecognizer.isRecognitionAvailable(this)
         if (!useNetwork && sky.session?.ready == true) {
             endSpeech()
             return voice(true)
         }
-        val voice = dev.mufasaxz.freefall.control.LocalVoice(this, useNetwork)
+        val voice = dev.mufasaxz.freefall.control.LocalVoice(this, useNetwork, backup = online)
         if (!voice.isAvailable()) {
             if (!prefs.getBoolean("handsFree", false)) showPage("access") else voice(true)
             return
@@ -4305,13 +4309,12 @@ class Main : ComponentActivity() {
             val behavior = section("SPEECH")
             val voice = behavior
             voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
-            if (BluControl.accountName in setOf("AgentRouter", "OpenRouter", "ChatGPT"))
-                voice.setting(
-                    R.drawable.wave,
-                    "Online English speech",
-                    "Use Android’s speech service for mic taps.",
-                    "androidSpeech",
-                )
+            voice.setting(
+                R.drawable.wave,
+                "Online English speech",
+                "Use Android’s speech service for mic taps. It may process audio online.",
+                "androidSpeech",
+            )
             behavior.setting(
                 R.drawable.mic,
                 "Continue listening",

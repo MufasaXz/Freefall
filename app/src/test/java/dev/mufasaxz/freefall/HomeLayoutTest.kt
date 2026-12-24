@@ -138,6 +138,82 @@ class HomeLayoutTest {
     }
 
     @Test
+    fun activityScenesMoveThroughTheirWholeStory() {
+        val context = RuntimeEnvironment.getApplication()
+        val stories =
+            mapOf(
+                ActivityArt.SHOP to BluScene.SHOP_LOOP,
+                ActivityArt.PAINT to BluScene.PAINT_LOOP,
+                ActivityArt.SEND to BluScene.SHARE_LOOP,
+            )
+        for ((art, seconds) in stories) {
+            val sheet = Bitmap.createBitmap(1360, 844, Bitmap.Config.ARGB_8888)
+            sheet.eraseColor(android.graphics.Color.WHITE)
+            var before: IntArray? = null
+            for (i in 0 until 16) {
+                val now = seconds * i / 16f
+                val hero = BluIntro(context, false).apply { timeline = { now } }
+                hero.layout(0, 0, 680, 422)
+                hero.draw(Canvas(Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)))
+                hero.timeline = { 0f }
+                hero.work(art, 1)
+                hero.timeline = { now }
+                val frame = Bitmap.createBitmap(680, 422, Bitmap.Config.ARGB_8888)
+                hero.draw(Canvas(frame))
+                val pixels = IntArray(680 * 422)
+                frame.getPixels(pixels, 0, 680, 0, 0, 680, 422)
+                before?.let { assertFalse("$art stopped at $i", it.contentEquals(pixels)) }
+                before = pixels
+                val c = Canvas(sheet)
+                c.scale(.5f, .5f)
+                c.drawBitmap(frame, (i % 4) * 680f, (i / 4) * 422f, null)
+            }
+            System.getenv("SKY_RENDER_DIR")?.let { dir ->
+                File(dir, "story-$art.png").outputStream().use {
+                    sheet.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aFingerSquishesBluAndLiftingItSettles() {
+        val view = BluIntro(RuntimeEnvironment.getApplication(), false)
+        var now = 5f
+        view.timeline = { now }
+        view.layout(0, 0, 680, 680)
+        fun shot(): IntArray {
+            val image = Bitmap.createBitmap(680, 680, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            return IntArray(680 * 680).also { image.getPixels(it, 0, 680, 0, 0, 680, 680) }
+        }
+        shot()
+        fun send(action: Int) {
+            val event = android.view.MotionEvent.obtain(0, 0, action, 420f, 300f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(android.view.MotionEvent.ACTION_DOWN)
+        repeat(12) {
+            now += .03f
+            shot()
+        }
+        val pressed = shot()
+        System.getenv("SKY_RENDER_DIR")?.let { dir ->
+            File(dir, "touch.png").outputStream().use {
+                Bitmap.createBitmap(pressed, 680, 680, Bitmap.Config.ARGB_8888)
+                    .compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        send(android.view.MotionEvent.ACTION_CANCEL)
+        repeat(6) {
+            now += .03f
+            shot()
+        }
+        assertFalse(pressed.contentEquals(shot()))
+    }
+
+    @Test
     fun unfinishedCardsWaitForTheRestOfTheRequest() = home {
         pass(1600)
         named("Message someone").performClick()
