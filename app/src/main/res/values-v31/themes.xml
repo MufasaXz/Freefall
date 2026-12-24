@@ -1,0 +1,16 @@
+<resources>
+    <style name="SkyTheme" parent="Theme.Material3Expressive.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F7FC</item>
+        <item name="colorPrimary">#5B419A</item>
+        <item name="android:colorAccent">#5B419A</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">#C4B5FF</item>
+    </style>
+    <style name="SkyDark" parent="Theme.Material3Expressive.Dark.NoActionBar">
+        <item name="android:windowBackground">#090A10</item>
+        <item name="colorPrimary">#D0BAFF</item>
+        <item name="android:colorAccent">#D0BAFF</item>
+        <item name="android:windowSplashScreenBackground">#07060C</item>
+    </style>
+</resources>

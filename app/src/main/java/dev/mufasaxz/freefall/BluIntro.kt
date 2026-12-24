@@ -3,7 +3,6 @@ package dev.mufasaxz.freefall
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import dev.mufasaxz.freefall.control.BluFigure
@@ -23,6 +22,31 @@ internal object Arrival {
         return (1 - (1 - u) * (1 - u)) * 1.125f - .145f * ease((t - 1.958f) / .367f) +
             .02f * ease((t - 2.325f) / .233f)
     }
+
+    /** Seconds of the opening that pass before anything is visible. */
+    const val LEAD = .78f
+    const val LIGHT_ENDS = 3.2f
+
+    // Measured at 60 frames a second. Height is a fraction of the window above the resting place.
+    private val height =
+        Track(
+            1.3f, -.43f, 1.4f, -.385f, 1.5f, -.252f, 1.55f, -.22f, 1.6f, -.154f, 1.65f, -.092f,
+            1.7f, -.034f, 1.75f, .015f, 1.8f, .047f, 1.85f, .069f, 1.92f, .079f, 2f, .08f,
+            2.07f, .074f, 2.13f, .065f, 2.2f, .049f, 2.27f, .024f, 2.33f, -.003f, 2.43f, -.009f,
+            2.53f, -.005f, 2.65f, 0f,
+        )
+    private val girth =
+        Track(1.3f, .42f, 1.5f, .45f, 1.6f, .46f, 1.65f, .5f, 1.7f, .62f, 1.75f, .77f, 1.8f, .88f,
+            1.85f, .94f, 1.93f, .97f, 2.2f, .98f, 2.65f, 1f)
+    private val stretch =
+        Track(1.5f, -.05f, 1.6f, -.07f, 1.65f, 0f, 1.71f, .13f, 1.79f, .17f, 1.88f, .11f, 1.96f, 0f,
+            2.05f, .05f, 2.25f, .02f, 2.4f, -.085f, 2.52f, -.035f, 2.65f, .01f, 2.85f, 0f)
+
+    fun climb(t: Float) = height.at(t)
+
+    fun girth(t: Float) = girth.at(t)
+
+    fun stretch(t: Float) = stretch.at(t)
 
     fun blink(t: Float): Float {
         val cycle = t % 13.4f
@@ -127,6 +151,17 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             null,
         )
 
+    private val drift = Matrix()
+    private val gleam =
+        RadialGradient(
+            0f,
+            0f,
+            .72f,
+            intArrayOf(0xd9fff4ff.toInt(), 0x80d3b4ff.toInt(), 0x00b48cff),
+            floatArrayOf(0f, .42f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
     private fun atmosphere(c: Canvas, x: Float, y: Float, t: Float, flight: Float) {
         val pulse = if (ValueAnimator.areAnimatorsEnabled()) sin(t * 2.3f) else 0f
         val emphasis = max(listening, thought * .57f)
@@ -147,6 +182,15 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             paint.shader = lens
             paint.alpha = (emphasis * flight * 224).toInt()
             c.drawCircle(0f, 0f, 1f, paint)
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                // A soft light drifts inside the sphere and brightens with the voice.
+                drift.setTranslate(.42f * sin(t * .83f), -.12f + .3f * cos(t * .61f))
+                gleam.setLocalMatrix(drift)
+                paint.shader = gleam
+                paint.alpha = (emphasis * flight * (120 + 120 * level)).toInt()
+                c.drawCircle(0f, 0f, 1f, paint)
+                paint.alpha = (emphasis * flight * 224).toInt()
+            }
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = .009f
             paint.shader = rim
@@ -234,35 +278,6 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     internal var lesson = 0
     internal var tip = ""
 
-    // A handful of glints gathers into the sphere, then disperses on the first landing.
-    private fun entrance(c: Canvas, age: Float) {
-        if (age >= 2.2f) return
-        val rise = Arrival.ease(age / 1.24f)
-        val burst = Arrival.ease((age - .97f) / .79f)
-        val alpha = Arrival.ease(age / .32f) * Arrival.ease((2.2f - age) / .84f)
-        val cy = height * (.96f - .26f * rise)
-        val cx = width * .5f
-        paint.style = Paint.Style.FILL
-        repeat(16) { i ->
-            val a = 2 * PI.toFloat() * i / 16f + rise * 2.2f + burst * .48f
-            val radius = size * (.53f + .07f * (i % 3)) * (1 - rise + .98f * burst)
-            val x = cx + cos(a) * radius
-            val y =
-                cy +
-                    sin(a) * radius * (.45f + .52f * burst) +
-                    size * .13f * (1 - rise) * cos(i * 2f)
-            paint.color = if (i % 3 == 0) 0xfff9dcff.toInt() else 0xffc5bfff.toInt()
-            paint.alpha = (alpha * (.48f + .45f * sin(a * 2.4f + age * 4)) * 235f).toInt()
-            val r = size * (.005f + .0025f * (i % 4))
-            c.drawCircle(x, y, r, paint)
-            if (i % 4 == 0) {
-                c.drawOval(x - r * .44f, y - r * 3, x + r * .44f, y + r * 3, paint)
-                c.drawOval(x - r * 2.5f, y - r * .35f, x + r * 2.5f, y + r * .35f, paint)
-            }
-        }
-        paint.alpha = 255
-    }
-
     init {
         contentDescription = "Tap Blu for another move"
         isFocusable = true
@@ -279,11 +294,11 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         figure.resize(size)
     }
 
-    private fun elapsed() = timeline?.invoke() ?: ((SystemClock.uptimeMillis() - start) / 1000f)
+    private fun elapsed() = timeline?.invoke() ?: ((frameTime() - start) / 1000f)
 
     override fun performClick(): Boolean {
         super.performClick()
-        if (start < 0) start = SystemClock.uptimeMillis()
+        if (start < 0) start = frameTime()
         val now = elapsed()
         motion.signal(null, now)
         if (!live && !thinking && !typing && tickle.tap(now, line != null)) {
@@ -365,7 +380,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (start < 0) start = SystemClock.uptimeMillis()
+        if (start < 0) start = frameTime()
         val animate = ValueAnimator.areAnimatorsEnabled()
         if (line != null && (live || thinking || typing)) endPlay()
         val reaction = line
@@ -373,7 +388,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         val age = if (animate) elapsed() else 3.7f
         val t =
             when {
-                greeting -> age + .78f
+                greeting -> age + Arrival.LEAD
                 chat -> 1.34f + age + .52f * minOf(age, 1f)
                 else -> age + 3.66f
             }
@@ -397,11 +412,11 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             canvas.restore()
             return
         }
-        if (greeting && animate) entrance(canvas, age)
-        if (t < 1.325f) return
+        if (t < (if (greeting) 1.34f else 1.325f)) return
         val travel = Arrival.rise(t)
-        val flight = Arrival.ease((t - 1.56f) / .246f)
-        val emerge = Arrival.ease((t - 1.35f) / .088f)
+        val flight =
+            if (greeting) Arrival.ease((t - 1.62f) / .13f) else Arrival.ease((t - 1.56f) / .246f)
+        val emerge = Arrival.ease((t - 1.35f) / (if (greeting) .13f else .088f))
         val spring = exp(-((t - 1.675f) * 12).pow(2))
         val dip = exp(-((t - 2.33f) * 10).pow(2))
         val step = if (lastFrame < 0) 1f else (age - lastFrame).coerceIn(0f, .1f)
@@ -415,17 +430,25 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         val x = width * .5f + size * (.009f * sin(t * .94f) + motion.shift)
         val y =
             height * (if (greeting) .695f else if (lesson != 0) .649f else .504f) +
-                (1 - travel) * (if (greeting) height * .72f + size * .82f else height * .51f) +
+                (if (greeting) -Arrival.climb(t) * rootView.height.coerceAtLeast(height)
+                else (1 - travel) * height * .51f) +
                 size * .014f * sin(t * 1.68f)
-        val scale = (.43f + .57f * flight + level * .035f) * motion.scale
+        val scale =
+            ((if (greeting) Arrival.girth(t) else .43f + .57f * flight) + level * .035f) *
+                motion.scale
         if (flight < 1) {
             canvas.save()
             canvas.translate(x, y)
-            val orbSize = size * (.395f + .48f * flight)
-            val squash = .15f * exp(-((t - 1.52f) * 15).pow(2)) - .15f * spring
+            val orbSize =
+                if (greeting) size * .87f * Arrival.girth(t) * (1 - .3f * flight) else size * (.395f + .48f * flight)
+            val squash =
+                if (greeting) -Arrival.stretch(t)
+                else .15f * exp(-((t - 1.52f) * 15).pow(2)) - .15f * spring
             canvas.scale(orbSize * (1 + squash * .6f), orbSize * (1 - squash))
             paint.shader = orb
-            paint.alpha = ((1 - flight) * emerge * 255).toInt()
+            // Stay solid beneath Blu until the body covers the sphere.
+            val cover = if (greeting) 1 - Arrival.ease((flight - .8f) / .2f) else 1 - flight
+            paint.alpha = (cover * emerge * 255).toInt()
             canvas.drawCircle(0f, 0f, .46f, paint)
             paint.shader = null
             canvas.restore()
@@ -449,7 +472,9 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 pose.gazeX = turn * 14f
                 pose.gazeY = sin(t * 1.5f) * 1.25f
                 pose.roll = -turn * 4.6f + 1.25f * sin(t * 1.32f)
-                pose.stretch = .16f * spring - .09f * dip + .012f * sin(t * 1.68f)
+                pose.stretch =
+                    (if (greeting) Arrival.stretch(t) else .16f * spring - .09f * dip) +
+                        .012f * sin(t * 1.68f)
                 pose.openLeft = Arrival.blink(t) * Arrival.ease((flight - .28f) / .63f)
                 pose.openRight = pose.openLeft
                 pose.leftY -= 1.7f * sin(t * 1.68f - .53f)
@@ -483,7 +508,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         }
         if (animate && age - lastTouch in 0f..0.82f) touchRipple(canvas, age - lastTouch)
         if (reaction != null) bubble(canvas, reactionAge, x, y - size * .53f, reaction)
-        else if (greeting && t >= 2.72f) bubble(canvas, t, x, y - size * .57f)
+        else if (greeting && t >= BUBBLE) speech(canvas, t - BUBBLE, x, y - size * .57f)
         else if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
     }
 
@@ -561,33 +586,73 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         canvas.restore()
     }
 
+    private val soft = SoftText(density)
+
+    /** One bubble opens from a dot, then changes width as each line gives way to the next. */
+    private fun speech(c: Canvas, t: Float, x: Float, y: Float) {
+        val round = t / LINE
+        val i = round.toInt() % captions.size
+        val beat = t % LINE
+        paint.textSize = 14f * density
+        fun wide(text: String) =
+            min(paint.measureText(text) + 28 * density, width - 24 * density)
+        val h = 36 * density
+        val before = if (round < 1f) h * .5f else wide(captions[(i + captions.size - 1) % captions.size])
+        val u = ((beat - if (round < 1f) .13f else 0f) / .5f).coerceIn(0f, 1f)
+        val w = before + (wide(captions[i]) - before) * settle.getInterpolation(u)
+        val pop = if (round < 1f) settle.getInterpolation((t / .3f).coerceIn(0f, 1f)) else 1f
+        val tall = h * (if (round < 1f) .5f + .5f * settle.getInterpolation(u) else 1f)
+        val left = x - size * .2f
+        val cx = left.coerceIn(w / 2 + 6 * density, max(w / 2 + 6 * density, width - w / 2 - 6 * density))
+        val cy = maxOf(h * .55f, y - h * .67f)
+        c.save()
+        c.translate(cx, cy)
+        c.scale(pop, pop)
+        paint.color = 0xff808edb.toInt()
+        paint.alpha = 66
+        c.drawCircle(left - cx, h * .72f, density * 3.2f * u, paint)
+        c.drawRoundRect(-w / 2, -tall / 2, w / 2, tall / 2, tall * .47f, tall * .47f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = density * .9f
+        paint.color = 0xffdbdbff.toInt()
+        paint.alpha = 52
+        c.drawRoundRect(-w / 2, -tall / 2, w / 2, tall / 2, tall * .47f, tall * .47f, paint)
+        paint.style = Paint.Style.FILL
+        val clear =
+            Arrival.ease((beat - if (round < 1f) .34f else .2f) / .32f) *
+                Arrival.ease((LINE - beat) / .24f)
+        if (clear > 0f) {
+            paint.color = Color.WHITE
+            paint.alpha = (255 * clear).toInt()
+            paint.maskFilter = soft.filter(clear)
+            c.drawText(captions[i], 0f, -(paint.ascent() + paint.descent()) * .5f, paint)
+            paint.maskFilter = null
+        }
+        c.restore()
+    }
+
+    private companion object {
+        // The bubble opens once the title is readable.
+        const val BUBBLE = 3.12f
+        const val LINE = 4.2f
+    }
+
     private fun bubble(c: Canvas, t: Float, x: Float, y: Float, reaction: Tickle.Line? = null) {
-        val beat =
-            if (reaction != null) t
-            else if (greeting) (t - 2.72f) % (captions.size * 4.5f)
-            else (t - .22f).coerceAtLeast(0f)
-        val i = (beat / 4.5f).toInt().coerceIn(captions.indices)
-        val begin = if (greeting) i * 4.5f else 0f
-        val words = reaction?.words ?: if (greeting) captions[i] else tip
+        val words = reaction?.words ?: tip
+        val beat = if (reaction != null) t else (t - .22f).coerceAtLeast(0f)
         val a =
             if (reaction != null)
                 Arrival.ease(t / .15f) * Arrival.ease((reaction.millis / 1000f - t) / .18f)
-            else
-                Arrival.ease((beat - begin) / .36f) *
-                    (if (greeting) Arrival.ease((begin + 4.5f - beat) / .28f) else 1f)
+            else Arrival.ease(beat / .36f)
         paint.textSize = 13.5f * density
         val available = width - 32 * density
         if (paint.measureText(words) > available)
             paint.textSize *= available.coerceAtLeast(1f) / paint.measureText(words)
         val w = paint.measureText(words) + density * 27
         val h = 34 * density
-        val cx =
-            if (reaction == null && greeting && w < width)
-                (x - size * .22f).coerceIn(w / 2, width - w / 2f)
-            else width * .5f
         c.save()
-        c.translate(cx, maxOf(h * .55f, y - h * .67f))
-        val pop = .87f + .13f * a + .033f * exp(-((beat - begin - .39f) * 14).pow(2))
+        c.translate(width * .5f, maxOf(h * .55f, y - h * .67f))
+        val pop = .87f + .13f * a + .033f * exp(-((beat - .39f) * 14).pow(2))
         c.scale(pop, pop)
         paint.color = 0xff808edb.toInt()
         paint.alpha = (a * 60).toInt()

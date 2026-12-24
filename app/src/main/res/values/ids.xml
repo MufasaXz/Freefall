@@ -1,0 +1,4 @@
+<resources>
+    <item name="dissolve" type="id" />
+    <item name="dissolve_motion" type="id" />
+</resources>

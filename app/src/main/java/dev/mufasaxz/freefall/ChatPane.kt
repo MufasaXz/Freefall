@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -32,7 +31,7 @@ internal class ChatPane(
             overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(entries, -1, -2)
         }
-    private val began = SystemClock.uptimeMillis()
+    private val began = frameTime()
     private var pending: ReplyView? = null
     private var active: ChatBlu? = null
     private var arrived = !ValueAnimator.areAnimatorsEnabled() || startSize < 1f
@@ -195,7 +194,7 @@ internal class ChatPane(
         pending = null
         answer.reveal(
             words,
-            if (!arrived) (began + 480 - SystemClock.uptimeMillis()).coerceAtLeast(0) else 0,
+            if (!arrived) (began + 480 - frameTime()).coerceAtLeast(0) else 0,
         )
         active?.apply {
             answering()
@@ -368,7 +367,7 @@ internal class ChatPane(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        val t = ((SystemClock.uptimeMillis() - began) / 530f).coerceIn(0f, 1f)
+        val t = ((frameTime() - began) / 530f).coerceIn(0f, 1f)
         if (!arrived && t >= 1f) {
             arrived = true
             active?.visibility = VISIBLE
@@ -394,7 +393,7 @@ internal class ChatPane(
 /** Keep older avatars still. Only the most recent one blinks and responds. */
 private class ChatBlu(context: Context) : View(context) {
     private val blu = BluFigure(context)
-    private var start = SystemClock.uptimeMillis()
+    private var start = frameTime()
     private var thinking = true
     private var live = true
 
@@ -404,14 +403,14 @@ private class ChatBlu(context: Context) : View(context) {
     }
 
     fun answering() {
-        start = SystemClock.uptimeMillis()
+        start = frameTime()
         thinking = false
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val moving = live && ValueAnimator.areAnimatorsEnabled()
-        val seconds = if (moving) (SystemClock.uptimeMillis() - start) / 1000f else 0f
+        val seconds = if (moving) (frameTime() - start) / 1000f else 0f
         val pose = blu.pose
         pose.reset()
         if (moving) {
@@ -451,7 +450,7 @@ private class ReplyView(context: Context, private val palette: Palette) :
 
     fun reveal(answer: String, delay: Long) {
         contentDescription = null
-        started = SystemClock.uptimeMillis() + delay
+        started = frameTime() + delay
         duration = (answer.length * 14L).coerceIn(270, 1900)
         text = answer
         setTextIsSelectable(true)
@@ -459,7 +458,7 @@ private class ReplyView(context: Context, private val palette: Palette) :
     }
 
     override fun onDraw(canvas: Canvas) {
-        val now = SystemClock.uptimeMillis()
+        val now = frameTime()
         val animate = ValueAnimator.areAnimatorsEnabled()
         if (started < 0) {
             val t = if (animate) (now % 1200) / 1200f else 0f
