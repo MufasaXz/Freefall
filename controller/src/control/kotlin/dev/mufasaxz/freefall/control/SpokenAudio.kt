@@ -10,11 +10,21 @@ import org.json.JSONObject
 internal object SpokenAudio {
     const val RATE = 24000
     // A youthful voice suits a tiny character.
-    private const val VOICE = "Leda"
+    private const val CUTE = "Leda"
+    private const val DEEP = "Charon"
+    private val VOICE
+        get() = if (butler) DEEP else CUTE
+
+    /** The person's choice in Settings. False keeps Blu's small, sweet voice. */
+    @Volatile var butler = false
     private const val MAX_PCM = 2 * RATE * 30
     const val MAX_WIRE = MAX_PCM * 4L / 3 + 65536
 
     private fun style(words: String, indian: Boolean): String {
+        if (butler)
+            return "You are a composed, highly capable personal assistant with the manner of an English butler. " +
+                "Use a deep, smooth, mature male voice and refined British pronunciation. Speak calmly and precisely " +
+                "at a measured but efficient pace, with quiet confidence and a trace of dry warmth. Keep names and numbers clear."
         val accent = if (indian) "Indian English" else "American English"
         val tone =
             when {
@@ -38,7 +48,7 @@ internal object SpokenAudio {
                 .put("model", "gpt-4o-mini-tts")
                 .put("input", words)
                 .put("instructions", direction)
-                .put("voice", "coral")
+                .put("voice", if (butler) "onyx" else "coral")
                 .put("response_format", "pcm")
 
         val metadata = JSONObject().put("type", "speech_metadata").put("style", direction)

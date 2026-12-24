@@ -28,6 +28,8 @@ object BluControl {
         if (wasActive != usingMicrophone) microphoneChanged?.invoke(usingMicrophone)
     }
 
+    fun setButler(on: Boolean) { SpokenAudio.butler = on }
+
     fun setEnglish(indian: Boolean) {
         VoicePreference.language = if (indian) requireNotNull(SpeechLanguage.parse("en-IN"))
             else SpeechLanguage.ENGLISH

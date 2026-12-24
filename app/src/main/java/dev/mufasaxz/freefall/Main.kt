@@ -2027,14 +2027,14 @@ class Main : ComponentActivity() {
         }
         val hint =
             when (index) {
-                1 -> "Choose your English accent"
+                1 -> "Where do you live?"
                 2 -> "Talk or type. You decide."
                 else -> "Want help in other apps?"
             }
         narrate(
             when (index) {
                 1 ->
-                    "Choose your English accent and country so I can understand you and find local prices."
+                    "Tell me where you live, so I can understand your accent and show local prices."
                 2 -> "Talk or type. To wake me by voice, turn on hands-free."
                 else ->
                     "Screen assistance lets me read and tap controls when you ask. You can skip it or watch the setup guide."
@@ -2152,9 +2152,8 @@ class Main : ComponentActivity() {
                 if (query.isEmpty()) list.setSelection(current)
             }
             list.setOnItemClickListener { _, _, index, _ ->
-                prefs.edit().putString("country", choices[index]).apply()
                 dialog.dismiss()
-                showPage(page)
+                region(choices[index])
             }
         }
         input.doAfterTextChanged { showCountries(it.toString()) }
@@ -2165,32 +2164,37 @@ class Main : ComponentActivity() {
     private fun languageStep() {
         step(
             1,
-            "Language & region",
-            "Your country sets the stores and currency for shopping.",
+            "Where are you?",
+            "This sets your accent, stores and currency.",
             "welcome",
         )
         space()
-        for (india in listOf(true, false)) {
+        val now = Regions.selected(sky)
+        val common = listOf(Regions.suggested(), "IN", "US", "GB").distinct().take(2)
+        // A country picked from the full list takes the second place here.
+        for (code in if (now in common) common else common.take(1) + now)
             choice(
-                R.drawable.wave,
-                if (india) "English (India)" else "English (US)",
-                if (india) "Indian pronunciation" else "US pronunciation",
-                sky.indianEnglish == india,
+                R.drawable.globe,
+                Regions.name(code),
+                if (code == "IN") "Indian English and Hinglish" else "English",
+                code == now,
             ) {
-                if (sky.indianEnglish != india) {
-                    setAccent(india)
-                    showPage("setup")
-                }
+                if (code != now) region(code)
             }
-        }
-        choice(R.drawable.globe, "Country", Regions.name(Regions.selected(sky))) { chooseCountry() }
+        choice(R.drawable.globe, "Another country", "Search the full list") { chooseCountry() }
         space()
         center("Change your accent later in Settings.", 14, muted)
         button("Continue", true) {
-            setAccent(sky.indianEnglish)
-            prefs.edit().putString("country", Regions.selected(sky)).apply()
+            setAccent(now == "IN")
+            prefs.edit().putString("country", now).apply()
             showPage("access")
         }
+    }
+
+    private fun region(code: String) {
+        prefs.edit().putString("country", code).apply()
+        setAccent(code == "IN")
+        showPage("setup")
     }
 
     private fun voiceStep() {
@@ -2270,6 +2274,37 @@ class Main : ComponentActivity() {
     }
 
     private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
+
+    private fun voiceSample() =
+        if (sky.butler) "Good day. Everything is ready. How may I help?"
+        else "I’m here. What would you like to do next?"
+
+    private fun chooseVoice() {
+        AlertDialog.Builder(this)
+            .setTitle("Blu’s voice")
+            .setSingleChoiceItems(
+                arrayOf("Cute  ·  Small, bright and playful", "Butler  ·  Calm, deep and British"),
+                if (sky.butler) 1 else 0,
+            ) { dialog, choice ->
+                dialog.dismiss()
+                prefs.edit().putString("voice", if (choice == 1) "butler" else "cute").apply()
+                if (Build.VERSION.SDK_INT >= 31) BluControl.setButler(choice == 1)
+                showPage(page)
+                // Let the person hear the choice straight away.
+                prepareSpeech()
+                spokenTurn = true
+                sky.generatedReply(voiceSample())
+                main.postDelayed(
+                    {
+                        if (sky.butler && oneShot?.britishFound == false && !CloudVoice.enabled)
+                            sky.show("For the British accent, add English (UK) in Android’s text-to-speech settings.")
+                    },
+                    2500,
+                )
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun chooseAccent() {
         AlertDialog.Builder(this)
@@ -4679,10 +4714,11 @@ class Main : ComponentActivity() {
             ) {
                 showPage("names")
             }
+            voice.setting(R.drawable.bubble, "Blu’s voice", if (sky.butler) "Butler" else "Cute") { chooseVoice() }
             voice.setting(R.drawable.wave, "Test spoken replies") {
                 prepareSpeech()
                 spokenTurn = true
-                sky.generatedReply("I’m here. What would you like to do next?")
+                sky.generatedReply(voiceSample())
             }
             voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
             behavior.setting(R.drawable.tune, "Who taps", if (sky.guide) "Blu points, you tap" else "Blu taps for you") {

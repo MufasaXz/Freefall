@@ -44,10 +44,10 @@ class FlowTest {
             }
         find("Continue").performClick()
         assertNotNull(find("Step 1 of 4"))
-        assertNotNull(find("Country"))
+        assertNotNull(find("Another country"))
         find("Mute").performClick()
         assertFalse(sky.prefs.getBoolean("setupSpeech", true))
-        (find("English (India)").parent.parent as View).performClick()
+        (find("India").parent.parent as View).performClick()
         assertTrue(sky.indianEnglish)
         find("Continue").performClick()
         assertNotNull(find("Step 2 of 4"))

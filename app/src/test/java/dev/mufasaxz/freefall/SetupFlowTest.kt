@@ -54,12 +54,15 @@ class SetupFlowTest {
         if (all(root).filterIsInstance<TextView>().any { it.text == "Meet Blu" }) tap("Continue")
         frame(0, 2000)
         val was = sky.indianEnglish
-        tap(if (was) "English (US)" else "English (India)")
+        tap(if (was) "United States" else "India")
         assertNotEquals(was, sky.indianEnglish)
         // The page keeps its place instead of arriving again.
-        val rows = all(root).filterIsInstance<TextView>().first { it.text.toString() == "Country" }
+        val rows = all(root).filterIsInstance<TextView>().first { it.text.toString() == "Another country" }
         assertEquals(1f, (rows.parent.parent as View).alpha)
         frame(0, 2500)
+        val go = all(root).filterIsInstance<TextView>().first { it.text.toString() == "Continue" }
+        val spot = IntArray(2).also(go::getLocationInWindow)
+        assertTrue("Continue ends at ${spot[1] + go.height}", spot[1] + go.height <= 1536)
         tap("Continue")
         frame(1, 20)
         frame(1, 3000)
