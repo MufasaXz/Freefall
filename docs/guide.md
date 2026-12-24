@@ -8,12 +8,12 @@ Freefall 1.0 is a voice and screen assistant for one to three Android phones. It
 
 Tap **Continue** after meeting Blu. Setup has four steps.
 
-1. Pick **English (India)** for Indian English and Hinglish or **English (US)**. Choose your country for local stores and currency during setup. The country picker appears only here. You can change speech recognition in **Settings → Voice & listening**.
+1. Pick your country. It sets local stores, currency and your English accent: India uses Indian English and Hinglish. You can change speech recognition in **Settings → Voice & listening**, along with **Blu’s voice**: Cute, or Butler for a calm British voice.
 2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
 3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or skip these permissions.
 4. Tap a card to connect **Gemini**, **Muse**, **AgentRouter** or **ChatGPT**. New installations require one verified connection. Existing installations keep their setup.
 
-<p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
+<p align="center"><img src="step1.png" width="215" alt="Choose your country"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
 
 After setup, Blu gives a short tour: asking, clicking, finding files, the blackboard, linking phones and using them together. It moves on when Blu finishes speaking. Tap **Next** to go faster, **Skip** to leave or **Mute** to read instead. If you skip it, **Guide** stays on Home so you can watch it later. Once you have watched it all, replay it from **Settings → Voice & listening → Take the tour**.
 
