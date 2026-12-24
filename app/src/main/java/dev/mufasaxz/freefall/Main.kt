@@ -1347,7 +1347,6 @@ class Main : ComponentActivity() {
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
                         "models",
                         "listening",
-                        "tools",
                         "android",
                         "names",
                         "help" -> showPage("settings")
@@ -1390,10 +1389,11 @@ class Main : ComponentActivity() {
     }
 
     private fun startPage(intent: Intent) =
-        intent.getStringExtra("page")?.takeIf { it in setOf("home", "access", "devices", "help", "files") }
+        intent.getStringExtra("page")?.takeIf { it in setOf("home", "access", "devices", "help", "files", "tour") }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (startPage(intent) == "tour") tourStep = 0
         if (prefs.getBoolean("setup", false)) showPage(startPage(intent) ?: "home")
         if (sky.ui === this && hasWindowFocus()) checkPicker()
     }
@@ -1798,7 +1798,6 @@ class Main : ComponentActivity() {
             "lesson" -> lessonPage()
             "models",
             "listening",
-            "tools",
             "android",
             "settings" -> settings()
             else -> home()
@@ -2283,6 +2282,16 @@ class Main : ComponentActivity() {
         }
 
     private val voiceNames = mapOf("cute" to "Cute girl", "boy" to "Cheerful boy", "butler" to "Butler")
+
+    /** “Use the butler voice”, said or typed. */
+    internal fun wearVoice(id: String) {
+        prefs.edit().putString("voice", id).apply()
+        if (Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(sky.voice)
+        if (page == "listening") showPage(page)
+        prepareSpeech()
+        spokenTurn = true
+        sky.generatedReply(voiceSample())
+    }
 
     private fun chooseVoice() {
         AlertDialog.Builder(this)
@@ -4629,8 +4638,8 @@ class Main : ComponentActivity() {
                 "Show a preview for routine actions on this phone and paired phones. Blu still checks unclear targets.",
                 "review",
             )
-            behavior.setting(R.drawable.phones, "Phone tools", "Pairing and screen tools") {
-                showPage("tools")
+            behavior.setting(R.drawable.phones, "Phone tools", sky.connections) {
+                showPage("devices")
             }
             behavior.setting(
                 R.drawable.assistant,
@@ -4728,19 +4737,6 @@ class Main : ComponentActivity() {
                 showPage("names")
             }
             voice.setting(R.drawable.bubble, "Blu’s voice", voiceNames.getValue(sky.voice)) { chooseVoice() }
-            voice.setting(R.drawable.wave, "Test spoken replies") {
-                prepareSpeech()
-                spokenTurn = true
-                sky.generatedReply(voiceSample())
-            }
-            voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
-            behavior.setting(R.drawable.tune, "Who taps", if (sky.guide) "Blu points, you tap" else "Blu taps for you") {
-                chooseMode()
-            }
-            voice.setting(R.drawable.wave, "Take the tour", "Blu shows you the main features") {
-                tourStep = 0
-                showPage("tour")
-            }
             voiceLabel =
                 button("End session") {
                     if (sky.session?.listening == true) {
@@ -4748,23 +4744,6 @@ class Main : ComponentActivity() {
                         showPage("home")
                     } else voice()
                 }
-            return
-        }
-        if (page == "tools") {
-            title("Phone tools")
-            val behavior = section("DEVICES")
-            val voice = behavior
-            voice.setting(R.drawable.phones, "Local devices", sky.connections) {
-                showPage("devices")
-            }
-            if (aiAvailable) {
-                behavior.setting(R.drawable.phones, "Device shortcuts") {
-                    startActivity(BluControl.tools(this))
-                }
-            }
-            behavior.setting(R.drawable.paint, "Circle to Search") {
-                VisualSearch.open(sky, Shopping(visual = true), null)
-            }
             return
         }
         title("Android controls")
@@ -5445,7 +5424,7 @@ class Main : ComponentActivity() {
         if (Commands.isDefaultWake(sky.wake)) text("You can also say “Hey Blu”.")
         tag("DRIVE & GUIDE")
         text(
-            "Open Settings, then Who taps, to choose who taps. Say “Highlight Search” to see a target. Say “stop” to take over."
+            "Say “Guide mode” to have Blu point while you tap, or “Drive mode” to let Blu tap. Say “Highlight Search” to see a target. Say “stop” to take over."
         )
         text("Say “Show numbers”, then “Tap three”. Use “Hide numbers” to clear them.")
         text("Open Telegram, search for Study, open it, and read the latest post.")

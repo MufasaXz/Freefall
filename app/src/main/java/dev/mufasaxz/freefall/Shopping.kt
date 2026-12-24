@@ -51,7 +51,7 @@ internal data class Shopping(
             )
         private val visualPrefix =
             Regex(
-                """(?i)^(?:(?:take (?:a )?(?:screenshot|ss) (?:and |then )?)?circle (?:to |and )?search|search (?:this|the) (?:photo|screenshot|image)|visual search|cts)(?: for)?(?: |$)"""
+                """(?i)^(?:(?:take (?:a )?(?:screenshot|ss) (?:and |then )?)?circle (?:to |and )?search|circle (?:this|that|it)(?: and search)?|(?:search|identify) (?:this |that )?(?:on |from |what.s on |what is on )?(?:my |the |this )screen|identify (?:this|that)(?: item| product| thing)?(?=$)|search (?:this|the) (?:photo|screenshot|image)|visual search|cts)(?: for)?(?: |$)"""
             )
         private val veto =
             Regex(
