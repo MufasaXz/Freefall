@@ -117,7 +117,7 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
         from.set(at)
         to.set(x, y)
         left = clock()
-        length = (150 + hypot(to.x - from.x, to.y - from.y) / u * .22f).toLong().coerceAtMost(330)
+        length = (100 + hypot(to.x - from.x, to.y - from.y) / u * .16f).toLong().coerceAtMost(220)
         invalidate()
     }
 

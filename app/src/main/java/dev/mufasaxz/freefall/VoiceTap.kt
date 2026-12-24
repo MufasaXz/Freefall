@@ -141,6 +141,7 @@ internal class VoiceTap(
         var size = 0
         val gate = SpeechBoundary()
         var frames = SpeechFrames.open(sky.assets)
+        var quiet = 0
         try {
             mic.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
@@ -185,7 +186,19 @@ internal class VoiceTap(
                 size += n
                 if (client.repeatable) {
                     val paused = frames?.paused ?: gate.paused
-                    if (!paused) early.drop()
+                    if (!paused) {
+                        early.drop()
+                        quiet = 0
+                    } else {
+                        // Pauses count from their first 300 ms.
+                        quiet += n / 16
+                        val enough = early.peek()?.let(QuickEnd::wait)
+                        if (enough != null && 300 + quiet >= enough) {
+                            check(frames?.speech == true || gate.speech)
+                            return data.copyOf(size)
+                        }
+                    }
+                    if (!paused) Unit
                     else if (early.ready) {
                         // A route of its own, so dropping this leaves the main request usable.
                         val route = VoiceRoute(sky)
@@ -232,6 +245,11 @@ internal class HeadStart(private val limit: Int = 2) {
         running.cancel()
         abort()
     }
+
+    /** The answer if it has already arrived. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun peek(): String? =
+        attempt?.takeIf { it.isCompleted && it.getCompletionExceptionOrNull() == null }?.getCompleted()
 
     /** Null when there was no attempt or it failed, so the caller sends the full recording. */
     suspend fun result(): String? {

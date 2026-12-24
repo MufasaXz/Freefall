@@ -330,7 +330,8 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
             for ((i, step) in task.steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 check()
-                if (i > 0) screen.awaitUpdate(260)
+                // The last step already waited for its page, so only let it settle.
+                if (i > 0) screen.awaitUpdate(70)
                 when (step) {
                     is ClickTask.Click -> click(step)
                     is ClickTask.Scroll ->
@@ -412,7 +413,7 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
         }
         write(query, box() ?: throw Stop("I can’t find the search box here."))
         submit(true)
-        screen.awaitUpdate(600)
+        screen.awaitUpdate(250)
     }
 
     /** Returns false when the account was followed before Blu got there. */
@@ -540,7 +541,7 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
                 }
             }
             if (found.isNotEmpty()) return pick(step, found)
-            screen.awaitUpdate(if (tries < 2) 160 else 320)
+            screen.awaitUpdate(if (tries < 2) 120 else 260)
         }
         throw Stop("I can’t see ${step.name} here.")
     }
@@ -678,7 +679,7 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
             }
         if (!node.performAction(Node.ACTION_SET_TEXT, args)) throw Stop("This box didn’t accept typing.")
         typed = text
-        screen.awaitUpdate(300)
+        screen.awaitUpdate(90)
     }
 
     private fun CharSequence?.text() = this?.toString() ?: ""

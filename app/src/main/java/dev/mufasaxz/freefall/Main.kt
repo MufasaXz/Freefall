@@ -3247,6 +3247,7 @@ class Main : ComponentActivity() {
         sky.engine.run(command, voiceFirst = command)
     }
 
+    private val quickEnd = Any()
     private val talkPages = setOf("home", "lesson")
 
     private fun listenOnce() {
@@ -3303,8 +3304,16 @@ class Main : ComponentActivity() {
 
                     override fun processing() = sky.show("Understanding…")
                 },
-                { sky.show(it) },
+                { words ->
+                    sky.show(words)
+                    // A finished command starts now instead of after the service’s own long pause.
+                    main.removeCallbacksAndMessages(quickEnd)
+                    QuickEnd.wait(words)?.let { pause ->
+                        main.postDelayed({ if (direct === voice) voice.finish() }, quickEnd, pause)
+                    }
+                },
                 { request ->
+                    main.removeCallbacksAndMessages(quickEnd)
                     direct = null
                     sky.level = 0f
                     submitVoice(request)
