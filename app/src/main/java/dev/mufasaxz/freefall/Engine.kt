@@ -1539,9 +1539,11 @@ class Engine(private val sky: Sky) {
                             !service.inject(touch, window, pkg)
                     )
                         return@launch status("The target changed or the gesture was unavailable.")
-                    delay(780)
                     val changed =
-                        root?.windowId != window || items.map { it.label() to it.rect() } != state
+                        service.settle(780) {
+                            service.root()?.windowId != window ||
+                                items.map { it.label() to it.rect() } != state
+                        }
                     task?.remember(touch.kind, "gesture", changed)
                     status(
                         if (changed) "Gesture completed. Check the result."
@@ -2296,7 +2298,7 @@ class Engine(private val sky: Sky) {
         sequence =
             scope.launch {
                 try {
-                    delay(720)
+                    service.settle(720) { service.root()?.packageName?.toString() == pkg }
                     status(Navigation(service, pkg).prices(request))
                 } catch (e: Exception) {
                     ensureActive()
@@ -3423,7 +3425,7 @@ class Engine(private val sky: Sky) {
         }
         sequence =
             scope.launch {
-                delay(480)
+                screen?.settle(480) { root?.packageName?.toString() == expected } ?: delay(480)
                 repeat(18) {
                     if (!sky.unlocked) return@launch
                     if (

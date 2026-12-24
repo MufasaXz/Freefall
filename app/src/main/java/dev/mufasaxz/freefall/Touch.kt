@@ -28,7 +28,7 @@ internal data class Touch(val kind: String, val points: List<Int>, val ms: Long)
                         "swipe",
                         "pinch in",
                         "pinch out" -> 420L
-                        else -> 70L
+                        else -> 50L
                     }
             if (
                 time !in 40L..3000L ||
