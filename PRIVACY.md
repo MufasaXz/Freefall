@@ -1,0 +1,37 @@
+# Privacy
+
+Freefall has no account, no ads and no analytics of its own. There is no Freefall server.
+
+## What stays on your phone
+
+- Hands-free wake words and offline speech recognition.
+- File search, the similar photo comparison and reading text on the screen.
+- Offline drawings and the built-in worked examples.
+- Your settings. Android backup is turned off for the app.
+
+## What leaves it, and when
+
+| When you | This is sent | To |
+| --- | --- | --- |
+| Connect an AI and ask something | Your request, photos you attach and any screen content you chose to share | The provider you connected |
+| Use the mic with **Online English speech** on | Your voice while you speak | Android’s speech service or your connected provider |
+| Compare prices or ask online | The search words | The search engine, shop or site |
+| Ask Blu to message, call or share | What you asked it to send | The app and person you named |
+| Use a linked phone | Commands and files you request | That phone, over your own Wi-Fi or Nearby link |
+| Turn on offline voice | A download request | The host of the voice files |
+
+Provider keys stay in memory for the session. Muse pairing details are protected with Android Keystore. Google’s Nearby and on-device text recognition libraries can send Google their own diagnostics under Google’s privacy policy. Each AI provider handles your requests under its own policy.
+
+## Permissions
+
+Freefall asks when a feature needs one, and works without the rest.
+
+- **Accessibility** lets Blu read visible controls and tap them when you ask. It works only while the phone is unlocked, and skips password fields.
+- **All files access** lets Blu find a file by part of its name. Files are not uploaded to search them.
+- **Microphone, camera, contacts, phone, notifications and Nearby** serve the feature of the same name.
+
+## Your control
+
+Say “stop” or tap **Stop** at any time. Payments, deletions, permissions and passwords always need you. Turn off access in Android Settings, or uninstall Freefall to remove everything it stored in the app. Files saved to Downloads and Pictures stay.
+
+Questions: open an issue in this repository.
