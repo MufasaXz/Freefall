@@ -107,6 +107,40 @@ class LocalVoiceTest {
         }
     }
 
+    @Test fun aMissingLanguagePackMovesToTheOtherRecognizerOnce() {
+        val second = FakeInput()
+        val paired = LocalVoice(english, { true }, { second }) { first }
+        paired.language = SpeechLanguage.ENGLISH
+        paired.start(partials::add, finals::add, errors::add)
+        first.events.error(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+        first.assertReleased()
+        assertTrue(errors.isEmpty())
+        assertTrue(paired.isListening)
+        assertEquals("en-US", second.languageTag)
+        second.events.result("open Telegram")
+        assertEquals(listOf("open Telegram"), finals)
+        second.assertReleased()
+    }
+
+    @Test fun theSecondFailureIsReported() {
+        val second = FakeInput()
+        val paired = LocalVoice(english, { true }, { second }) { first }
+        paired.start(partials::add, finals::add, errors::add)
+        first.events.error(SpeechRecognizer.ERROR_NO_MATCH)
+        second.events.error(SpeechRecognizer.ERROR_NO_MATCH)
+        assertEquals(1, errors.size)
+        assertFalse(paired.isListening)
+    }
+
+    @Test fun wordsAlreadyShownSurviveAnEmptyResult() {
+        start()
+        first.events.partial("play some music")
+        first.events.processing()
+        first.events.error(SpeechRecognizer.ERROR_NO_MATCH)
+        assertEquals(listOf("play some music"), finals)
+        assertTrue(errors.isEmpty())
+    }
+
     @Test fun chineseUiExplainsMissingSpeechSupport() {
         val localized = LocalVoice(chinese) { first }
         localized.language = SpeechLanguage.MANDARIN
