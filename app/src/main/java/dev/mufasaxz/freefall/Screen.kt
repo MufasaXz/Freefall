@@ -387,6 +387,59 @@ class Screen : AccessibilityService() {
         return true
     }
 
+    private var choices: Pair<List<String>, (Int) -> Unit>? = null
+
+    /** Lets the person pick one of several real matches by tapping a row or saying it. */
+    internal fun choose(title: String, labels: List<String>, answer: (Int) -> Unit) {
+        dismiss()
+        var picked = -1
+        val session = sky.session
+        lateinit var popup: AlertDialog
+        val finish = { n: Int ->
+            picked = n
+            popup.dismiss()
+        }
+        popup =
+            AlertDialog.Builder(
+                    this,
+                    if (palette().dark) android.R.style.Theme_Material_Dialog_Alert
+                    else android.R.style.Theme_Material_Light_Dialog_Alert,
+                )
+                .setTitle(title)
+                .setItems(labels.toTypedArray()) { _, n -> picked = n }
+                .setNegativeButton("Cancel", null)
+                .create()
+        dialog = popup
+        choices = labels to finish
+        popup.setOnDismissListener {
+            if (dialog === popup) {
+                dialog = null
+                choices = null
+            }
+            progress()
+            handler.postDelayed(
+                { answer(if (sky.unlocked && sky.session === session) picked else -1) },
+                if (picked < 0) 0 else 300,
+            )
+        }
+        popup.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+        popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        popup.window?.setGravity(Gravity.BOTTOM)
+        popup.show()
+        progress()
+        popup.listView.filterTouchesWhenObscured = true
+        sky.session?.talk("I found more than one. Which one do you mean?")
+        handler.postDelayed({ if (popup.isShowing) popup.dismiss() }, 40000)
+    }
+
+    internal fun answerChoice(words: String): Boolean {
+        val (labels, finish) = choices ?: return false
+        if (!sky.unlocked || dialog?.isShowing != true) return false
+        val n = Choice.spoken(words, labels) ?: return false
+        finish(n)
+        return true
+    }
+
     internal fun matchPrompt() {
         val d = dialog ?: return
         suggestion = d

@@ -289,6 +289,7 @@ sealed interface Request {
         val query: String,
         val channel: String? = null,
         val videos: Boolean = false,
+        val play: Boolean = false,
     ) : Request
 
     data class Photo(val share: Boolean) : Request
@@ -366,7 +367,32 @@ object Requests {
         return parse("$app $text") as? Request.Chat
     }
 
+    private val lookedUp = Regex("""(?i)\b(?:search|find|look up|look for)\b""")
+    private val pronoun =
+        Regex("""(?i) (?:to|for) (?:him|her|them|it|this (?:person|user|contact)|that (?:person|user|contact)|the same (?:person|user))[.!]*$""")
+    private val pointed =
+        Regex("""(?i)^(?:(?:this|that|the|a|my) )?(?:user ?name|user|profile|person|contact|friend|id|handle)(?: (?:named|called|with (?:the )?name))? (?=\S)""")
+    private val personFirst =
+        Regex("""(?i)^(?:message|msg|text|dm|ping) (.{1,48}?) (?:on|in|via|using) ($chatApp)(?: app)?(?:[,:]| saying| that|) (.{1,480})$""")
+
+    /** In “search X and send hi to him”, the pronoun points at X and is not part of the text. */
     fun parse(raw: String): Request? {
+        personFirst.matchEntire(raw.trim())?.groupValues?.let { (_, to, app, body) ->
+            val pkg = Apps.messenger(app)
+            if (pkg != null && !Regex("""(?i)\b(?:and|then)\b""").containsMatchIn(to))
+                return Request.Chat(pkg, to.trim(), body.trim(), true)
+        }
+        val chat = parseRequest(raw)
+        if (chat !is Request.Chat) return chat
+        val to = chat.recipient.replaceFirst(pointed, "").ifBlank { chat.recipient }
+        val body =
+            if (lookedUp.containsMatchIn(raw.substringBefore(chat.body.ifEmpty { "\u0000" })))
+                chat.body.replace(pronoun, "").trim()
+            else chat.body
+        return chat.copy(recipient = to, body = body)
+    }
+
+    private fun parseRequest(raw: String): Request? {
         val s =
             raw.trim()
                 .replace(Regex("""\s+"""), " ")
@@ -423,6 +449,34 @@ object Requests {
             ) != null
         )
             return Request.QuickFile
+        val playing =
+            match("""play (.{1,200}?) (?:on|in|from|using) $yt(?: app)?""", s)?.get(1)
+                ?: match(
+                        """(?:(?:open|go to|in|on) )?$yt(?: app)?(?:,? $join|,)? (?:search(?: for)? .{1,120}? $join )?play (.{1,200})""",
+                        s,
+                    )
+                    ?.takeIf { !Regex("""(?i) (?:search|find) """).containsMatchIn(s) }
+                    ?.get(1)
+        if (playing != null) {
+            val thing = playing.trim()
+            val latest =
+                match(
+                    """(?:me )?(?:the |a |any )?(?:(?:latest|newest|last|recent|most recent|new) )(?:video|upload|vlog|episode)s? (?:of|from|by|on|in) (?:the )?(.{1,80}?)(?: channel)?""",
+                    thing,
+                ) ?: match("""(.{1,80}?)(?:['’]s)? (?:latest|newest|last|most recent|new) (?:video|upload|vlog|episode)""", thing)
+            if (latest != null) return Request.Youtube(latest[1], latest[1], true, true)
+            // “Play it” or “play the video” is about what is already on screen.
+            if (
+                match(
+                    """(?:it|this|that|(?:the |this |that )?(?:(?:first|top|1st) )?(?:video|song|music|one|result))""",
+                    thing,
+                ) == null
+            )
+                return Request.Youtube(
+                    thing.replaceFirst(Regex("""(?i)^(?:me |a |the )?(?:video|song)s? (?:of|called|named|about) """), ""),
+                    play = true,
+                )
+        }
         val video =
             match(
                     """(?:open )?$yt(?: app)?(?: $join)? (?:search(?: for)?|find|look up|open) (.{1,200})""",
@@ -445,6 +499,12 @@ object Requests {
                     follow[3].isNotEmpty(),
                 )
             if (direct != null) return Request.Youtube(direct[1], direct[1], direct[2].isNotEmpty())
+            val start =
+                match(
+                    """(.+?) $join (?:play|open|start) (?:it|(?:the |a )?(?:(?:first|top|1st|any) )?(?:video|one|result|song))""",
+                    video,
+                )
+            if (start != null) return Request.Youtube(start[1], play = true)
             return Request.Youtube(video)
         }
         val (pkg, action) =

@@ -157,6 +157,19 @@ data class Control(
 }
 
 class Page(val window: Int, val controls: List<Control>) {
+    /** Search results list matching messages below the chats. Those rows repeat a chat's title. */
+    private val messagesAt =
+        controls
+            .indexOfFirst { !it.clickable && !it.editable && it.name in setOf("messages", "message results") }
+            .let { if (it < 0) Int.MAX_VALUE else it }
+
+    private fun uniqueChat(predicate: (Control) -> Boolean): Int? {
+        fun rows(range: IntRange) =
+            range.filter { predicate(controls[it]) }.distinctBy { controls[it].row ?: it }
+        val chats = rows(0 until minOf(messagesAt, controls.size))
+        return (chats.ifEmpty { rows(controls.indices) }).singleOrNull()
+    }
+
     fun inChat(name: String) =
         controls.none { it.search || (it.editable && it.top && !it.composer) } &&
             uniqueRow { it.title(name) } != null
@@ -174,12 +187,12 @@ class Page(val window: Int, val controls: List<Control>) {
 
     fun resultIndex(query: String): Int? {
         if (queryField(query) == null) return null
-        return uniqueRow { it.result(query) }
+        return uniqueChat { it.result(query) }
     }
 
     fun chatRow(query: String): Int? {
         if (queryField(query) == null) return null
-        return uniqueRow { c ->
+        return uniqueChat { c ->
             c.result(query) ||
                 (!c.clickable &&
                     !c.editable &&
@@ -198,12 +211,17 @@ class Page(val window: Int, val controls: List<Control>) {
     internal data class ChatMatch(val index: Int, val title: String, val exact: Boolean)
 
     /** Only consider chat titles, never message previews. Similar names are suggestions. */
-    internal fun suggestChat(query: String, searching: Boolean): ChatMatch? {
+    internal fun suggestChat(query: String, searching: Boolean): ChatMatch? =
+        chatChoices(query, searching).let { all ->
+            all.filter { it.exact }.ifEmpty { all }.singleOrNull()
+        }
+
+    internal fun chatChoices(query: String, searching: Boolean): List<ChatMatch> {
         if (
             searching && queryField(query) == null ||
                 !searching && controls.any { it.search && it.value.isNotBlank() || it.composer }
         )
-            return null
+            return emptyList()
         val typed = Commands.clean(query)
         val known =
             setOf(
@@ -232,7 +250,8 @@ class Page(val window: Int, val controls: List<Control>) {
             controls
                 .mapIndexedNotNull { index, c ->
                     if (
-                        (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
+                        index > messagesAt ||
+                            (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
                             c.editable ||
                             !c.clickable ||
                             c.checked == true ||
@@ -257,16 +276,13 @@ class Page(val window: Int, val controls: List<Control>) {
                                 (Apps.similarity(typed, spoken) < 80 &&
                                     !(Apps.key(typed).length >= 3 &&
                                         Apps.key(typed) == Apps.key(spoken)) &&
-                                    !(typed.length >= 4 &&
-                                        spoken in setOf("$typed channel", "$typed group")) &&
-                                    !(typed == "bhai" &&
-                                        spoken in setOf("bhaiya", "bhaiyya", "bhaiya ji"))))
+                                    !Names.partOf(typed, spoken)))
                     )
                         return@mapIndexedNotNull null
                     ChatMatch(index, title, exact)
                 }
                 .distinctBy { controls[it.index].row ?: it.index }
-        return matches.filter { it.exact }.ifEmpty { matches }.singleOrNull()
+        return matches
     }
 
     private companion object {
@@ -608,6 +624,33 @@ class Page(val window: Int, val controls: List<Control>) {
         controls.indices.singleOrNull { predicate(controls[it]) }
 }
 
+internal object Names {
+    /** A first name, a nickname or the start of a longer saved name. Always confirmed first. */
+    fun partOf(typed: String, saved: String): Boolean {
+        if (typed.length < 3 || saved.length <= typed.length) return false
+        val words = saved.split(Regex("""[^\p{L}\p{M}\p{N}]+""")).filter { it.isNotEmpty() }
+        val asked = typed.split(' ').filter { it.isNotEmpty() }
+        return asked.isNotEmpty() &&
+            asked.all { part ->
+                words.any { it.equals(part, true) || part.length >= 4 && it.startsWith(part, true) }
+            }
+    }
+}
+
+/** Tells the words an empty search box shows from something a person typed into it. */
+internal object SearchPrompt {
+    private val prompt =
+        Regex(
+            """^(?:ask (?:meta )?ai|ask .{2,30} or search|search (?:or|for|in|your|all|across|chats?|people|contacts?|messages?|conversations?|friends?|channels?|groups?|names?|accounts?|users?|direct|everywhere|telegram|whatsapp|instagram|messenger|signal|discord|slack|snapchat|teams|viber|linkedin|reddit|facebook|x)\b.{0,48})$"""
+        )
+
+    fun matches(raw: String, caretAtStart: Boolean): Boolean {
+        val text = Commands.clean(raw).trimEnd('…', '.')
+        // One plain word could be a real query, so it also needs an untouched caret.
+        return prompt.matches(text) || text == "search" && caretAtStart
+    }
+}
+
 class Navigation(private val screen: Screen, private val pkg: String) {
     private var nodes = emptyList<Node>()
     private var entered = false
@@ -635,41 +678,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val raw = text?.toString().orEmpty()
         if (raw.isEmpty() || !isEditable) return raw
         if (ChatEditor.isEmpty(this, pkg, screen.dp(120))) return ""
-        // WhatsApp sometimes puts the search prompt in text without setting the hint flag.
-        // A zero-length cursor and a known search field distinguish it from a real query.
+        // Messengers can show the search prompt as ordinary text, with no hint flag and no
+        // caret position. Wording changes between versions, so match its shape, not one phrase.
         if (
-            pkg in setOf(Apps.WA, Apps.BUSINESS) &&
-                isEditable &&
-                textSelectionStart == 0 &&
-                textSelectionEnd == 0 &&
+            (pkg in SocialApps.chats || pkg in SocialApps.profiles) &&
                 (viewIdResourceName.orEmpty().contains("search", true) ||
-                    isFocused && rect().centerY() <= screen.dp(140)) &&
-                Commands.clean(raw).trimEnd('…', '.') in
-                    setOf(
-                        "ask meta ai or search",
-                        "search or ask meta ai",
-                        "search contacts",
-                        "search in slack",
-                        "search discord",
-                        "search people",
-                        "search for people",
-                        "search conversations",
-                        "search signal",
-                        "search linkedin",
-                        "search reddit",
-                        "search x",
-                        "search facebook",
-                        "search friends",
-                        "search or start a new chat",
-                        "search for a conversation",
-                        "search chats and channels",
-                        "search direct messages",
-                        "search everywhere",
-                        "search for people and groups",
-                        "search name or number",
-                        "search",
-                    ) &&
-                (hintText.isNullOrEmpty() || raw.contentEquals(hintText))
+                    rect().centerY() <= screen.dp(140)) &&
+                (hintText.isNullOrEmpty() || raw.contentEquals(hintText)) &&
+                SearchPrompt.matches(raw, textSelectionStart <= 0 && textSelectionEnd <= 0)
         )
             return ""
         if (
@@ -758,6 +774,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         index: Int,
         text: String? = null,
         recover: Boolean = false,
+        replace: Boolean = false,
         beforeTap: () -> Unit = {},
     ) {
         currentCoroutineContext().ensureActive()
@@ -794,7 +811,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 if (
                     !node.isEditable ||
                         secretInput(node.inputType) ||
-                        node.editorValue().isNotEmpty()
+                        !replace && node.editorValue().isNotEmpty()
                 )
                     throw Changed("The field isn’t empty or available.")
                 node.setTextAction(text)
@@ -982,6 +999,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         reason: String,
         text: String? = null,
         recover: Boolean = false,
+        replace: Boolean = false,
         beforeTap: () -> Unit = {},
         alreadyFilled: ((Page) -> Boolean)? = null,
         select: (Page) -> Int?,
@@ -1001,7 +1019,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             val bounds = nodes[row].rect()
             if (prior == bounds && !bounds.isEmpty) {
                 try {
-                    act(page, row, text, recover, beforeTap)
+                    act(page, row, text, recover, replace, beforeTap)
                     return
                 } catch (_: BeforeTap) {
                     prior = null
@@ -1084,13 +1102,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     ?: -1
             }
         if (!input.controls[field].value.equals(query, true)) {
-            if (input.controls[field].value.isNotEmpty())
-                throw Changed("Clear the existing search first. I left it unchanged.")
-            stableAction(input.window, "The search box changed.", text = query) { p ->
+            // An old search is safe to replace. A message draft never reaches this point.
+            stableAction(
+                input.window,
+                "The search box changed.",
+                text = query,
+                replace = true,
+                alreadyFilled = { it.queryField(query) != null },
+            ) { p ->
                 p.unique {
                     it.editable &&
                         !it.composer &&
-                        it.value.isEmpty() &&
                         (it.search || it.top && page.controls[i].searchButton)
                 }
             }
@@ -1110,6 +1132,24 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return input.window
     }
 
+    /** Several people can share a name. The person choosing sees the rows as the app shows them. */
+    private suspend fun pick(query: String, page: Page, rows: List<Page.ChatMatch>): Int {
+        val choices = rows.take(6)
+        val labels =
+            choices.map { page.controls[it.index].label.replace('\n', ' ').take(70) }
+        val answer = CompletableDeferred<Int>()
+        screen.choose("Which $query?", labels) { answer.complete(it) }
+        val n = withTimeoutOrNull(45000L) { answer.await() } ?: -1
+        if (n !in choices.indices) {
+            screen.dismiss()
+            throw Changed("Stopped. Tell me which $query you mean.")
+        }
+        chosenRow = choices[n]
+        return choices[n].index
+    }
+
+    private var chosenRow: Page.ChatMatch? = null
+
     private suspend fun findRow(query: String, w: Int, picker: Boolean): Pair<Page, Int> {
         val visited = mutableSetOf<Int>()
         for (attempt in 0..5) {
@@ -1118,15 +1158,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 if (attempt == 0 && it == 0) screen.awaitUpdate(45) else delay(210)
                 val page = snapshot() ?: return@repeat
                 if (page.window != w || page.queryField(query) == null) return@repeat
-                val matches =
-                    page.controls
-                        .withIndex()
-                        .filter { it.value.result(query) }
-                        .distinctBy { it.value.row ?: it.index }
-                if (matches.size > 1)
-                    throw Changed("More than one result matches $query. Choose one yourself.")
                 val i = if (picker) page.recipientIndex(query) else page.chatRow(query)
                 if (i != null) return page to i
+                val rows =
+                    page.chatChoices(query, true).let { all ->
+                        all.filter { c -> c.exact }.ifEmpty { all }
+                    }
+                // Give late results time to arrive before asking which one is meant.
+                if (rows.size > 1 && (attempt > 0 || it >= 5) && !picker)
+                    return page to pick(query, page, rows)
                 // A local near match must not pre-empt a delayed exact server result.
                 if ((attempt > 0 || it == 12) && (!picker || page.canSelectRecipient()))
                     page.suggestChat(query, true)?.let { choice ->
@@ -1501,12 +1541,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     sky.show("Checking the search results…")
                     findRow(query, searchWindow, false)
                 }
+            val chosen = chosenRow.also { chosenRow = null }
             val picked =
-                visible ?: if (list.chatRow(query) == null) list.suggestChat(query, true) else null
+                chosen
+                    ?: visible
+                    ?: if (list.chatRow(query) == null) list.suggestChat(query, true) else null
             val bounds = nodes[i].rect()
             if (picked != null) {
                 name = picked.title
-                if (!picked.exact) {
+                if (!picked.exact && chosen == null) {
                     screen.glow(bounds, name)
                     review(
                         "Did you mean $name?",
@@ -1521,7 +1564,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 "I couldn’t verify one conversation for $name.",
                 recover = true,
             ) { fresh ->
-                if (picked != null) {
+                if (chosen != null) {
+                    // The row was picked by eye, so it must still be the same row.
+                    chosen.index.takeIf {
+                        fresh.controls.getOrNull(it)?.label == list.controls[it].label
+                    }
+                } else if (picked != null) {
                     fresh
                         .suggestChat(query, visible == null)
                         ?.takeIf { it.title.equals(picked.title, true) && it.exact == picked.exact }
@@ -2109,25 +2157,60 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     }
 
     suspend fun channel(title: String, videos: Boolean) {
+        fun Control.isChannel() =
+            clickable &&
+                !editable &&
+                (id.contains("channel") ||
+                    Regex("""\bsubscribers?\b|\bchannel\b""").containsMatchIn(name)) &&
+                !Regex("""\bplay video\b|\bviews\b""").containsMatchIn(name)
+        val wanted = Apps.key(title.removePrefix("@"))
+        var name = title
         val (results, i) =
-            waitFor("Search results are open. I couldn’t verify a unique channel named $title.") { p
-                ->
-                p.unique {
-                    it.result(title) &&
-                        (it.id.contains("channel") ||
-                            it.name.contains("subscribers") ||
-                            it.name.contains("channel,"))
-                } ?: -1
+            waitFor("Search results are open. I couldn’t find a channel named $title.") { p ->
+                p.unique { it.result(title) && it.isChannel() }
+                    ?: p.controls.indices.firstOrNull { index ->
+                        val c = p.controls[index]
+                        // Results are ranked, so the first close match is the best one.
+                        c.isChannel() &&
+                            (Apps.key(c.rowTitle).startsWith(wanted) ||
+                                wanted.length >= 4 && wanted in Apps.key(c.label) ||
+                                Apps.similarity(wanted, c.rowTitle) >= 80)
+                    }
+                    ?: -1
             }
+        name = results.controls[i].rowTitle.ifBlank { title }
         act(results, i)
         if (videos) {
             val (channel, j) =
                 waitFor("I couldn’t verify the channel’s Videos tab.") { p ->
-                    if (p.controls.none { it.top && it.name == Commands.clean(title) }) -1
-                    else p.unique { it.clickable && it.name == "videos" } ?: -1
+                    if (p.window == results.window && p.controls.any { it.isChannel() && it.result(name) }) -1
+                    else p.uniqueRow { it.clickable && it.name.removeSuffix(" tab") == "videos" } ?: -1
                 }
             act(channel, j)
         }
+    }
+
+    /** Opens the first real video. Ads, Shorts, playlists and live chat rows are skipped. */
+    suspend fun playVideo(playing: () -> Boolean): String {
+        val skip =
+            Regex("""\b(?:sponsored|ad|shorts?|playlist|mix|subscribe|premium|premieres|upcoming)\b""")
+        val length = Regex("""\b\d+ (?:hours?|minutes?|seconds?)\b|\b\d{1,2}:\d{2}\b""")
+        val (page, i) =
+            waitFor("The results are open. Choose a video to play.") { p ->
+                p.controls.indices.firstOrNull { index ->
+                    val c = p.controls[index]
+                    c.clickable &&
+                        !c.editable &&
+                        c.name.length > 12 &&
+                        !skip.containsMatchIn(c.name) &&
+                        (c.name.endsWith("play video") ||
+                            length.containsMatchIn(c.name) && "view" in c.name)
+                } ?: -1
+            }
+        val label = page.controls[i].label.substringBefore(" - ").take(70)
+        act(page, i, recover = true)
+        screen.settle(1500) { playing() }
+        return "Playing $label."
     }
 
     private suspend fun review(title: String, body: String, match: Boolean = false) {
