@@ -32,7 +32,10 @@ internal class VoiceTap(
         finishing = true
     }
 
+    private val early = HeadStart()
+
     fun stop() {
+        early.drop()
         client.cancel()
         job?.cancel()
         sky.level = 0f
@@ -47,6 +50,7 @@ internal class VoiceTap(
                 var detail = ""
                 try {
                     focus.acquire()
+                    client.warm()
                     if (sky.session?.listening == true) delay(90)
                     val audio =
                         withContext(Dispatchers.IO) {
@@ -63,7 +67,7 @@ internal class VoiceTap(
                     words =
                         try {
                             withContext(Dispatchers.IO) {
-                                client.transcribe(audio, sky.indianEnglish)
+                                early.result() ?: client.transcribe(audio, sky.indianEnglish)
                             }
                         } catch (e: Exception) {
                             ensureActive()
@@ -91,6 +95,7 @@ internal class VoiceTap(
                         (e as? CloudVoice.Failure)?.detail
                             ?: "No clear speech. Check microphone access and try again."
                 } finally {
+                    early.drop()
                     focus.close()
                     clip?.fill(0)
                     sky.level = 0f
@@ -100,6 +105,16 @@ internal class VoiceTap(
                 if (sky.unlocked && client.validRecording()) done(words, detail)
                 else done(null, "Voice request cancelled.")
             }
+    }
+
+    private suspend fun transcribe(route: VoiceRoute, said: ShortArray): String {
+        val audio = SpeechClip.prepare(said)
+        try {
+            return route.transcribe(audio, sky.indianEnglish)
+        } finally {
+            said.fill(0)
+            audio.fill(0)
+        }
     }
 
     private suspend fun record(): ShortArray {
@@ -168,6 +183,16 @@ internal class VoiceTap(
                         fallback
                     }
                 size += n
+                if (client.repeatable) {
+                    val paused = frames?.paused ?: gate.paused
+                    if (!paused) early.drop()
+                    else if (early.ready) {
+                        // A route of its own, so dropping this leaves the main request usable.
+                        val route = VoiceRoute(sky)
+                        val said = data.copyOf(size)
+                        early.begin(route::cancel) { transcribe(route, said) }
+                    }
+                }
                 if (end) {
                     check(frames?.speech ?: gate.speech)
                     return data.copyOf(size)
@@ -182,6 +207,44 @@ internal class VoiceTap(
     }
 }
 
+/**
+ * Starts recognition at the first pause while the recorder keeps listening. If speech resumes, the
+ * attempt is dropped. If the pause was the end, its answer is already on the way.
+ */
+internal class HeadStart(private val limit: Int = 2) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var attempt: Deferred<String>? = null
+    @Volatile private var abort: () -> Unit = {}
+    private var used = 0
+
+    val ready
+        get() = attempt == null && used < limit
+
+    fun begin(cancel: () -> Unit, work: suspend () -> String) {
+        used++
+        abort = cancel
+        attempt = scope.async { work() }
+    }
+
+    fun drop() {
+        val running = attempt ?: return
+        attempt = null
+        running.cancel()
+        abort()
+    }
+
+    /** Null when there was no attempt or it failed, so the caller sends the full recording. */
+    suspend fun result(): String? {
+        val running = attempt ?: return null
+        return try {
+            running.await().takeIf(String::isNotBlank)
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+}
+
 /** Time in samples at 16 kHz. Ignore a steady noise floor and brief transients. */
 internal class SpeechBoundary {
     private var elapsed = 0
@@ -192,6 +255,9 @@ internal class SpeechBoundary {
     private var silenceRun = 0
     val speech
         get() = voiced >= 2560 && peak >= maxOf(105.0, floor * 2.1)
+
+    val paused
+        get() = speech && elapsed - last >= 4800
 
     fun end(rms: Double, samples: Int): Boolean {
         elapsed += samples

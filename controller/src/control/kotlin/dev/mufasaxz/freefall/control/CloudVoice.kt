@@ -47,6 +47,19 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         replacement?.cancel()
     }
 
+    /** Opens the secure connection while someone is still speaking. Sends no key and no content. */
+    fun warm() {
+        client
+            .newCall(Request.Builder().url(service.url).head().build())
+            .enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: java.io.IOException) = Unit
+
+                    override fun onResponse(call: Call, response: Response) = response.close()
+                }
+            )
+    }
+
     private fun endpoint(key: String, path: String): Request.Builder {
         require(service.accepts(key))
         val request = Request.Builder().url(service.url + path)
