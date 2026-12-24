@@ -1284,6 +1284,12 @@ class Main : ComponentActivity() {
             ScrollView(this).apply {
                 clipToPadding = false
                 clipChildren = false
+                setOnScrollChangeListener { view, _, y, _, _ ->
+                    // Scrolled content stops below the status bar instead of passing under it.
+                    view.clipBounds =
+                        if (y > 0) android.graphics.Rect(0, view.paddingTop, view.width, view.height)
+                        else null
+                }
                 isFillViewport = true
                 isVerticalScrollBarEnabled = false
             }
@@ -1300,7 +1306,10 @@ class Main : ComponentActivity() {
                 val keyboard = ins.isVisible(WindowInsets.Type.ime())
                 if (keyboard != keyboardOpen) {
                     keyboardOpen = keyboard
-                    v.post { arrange() }
+                    v.post {
+                        arrange()
+                        refresh()
+                    }
                 }
                 if (keyboard && editor?.hasFocus() == true) {
                     v.post { if (editor?.hasFocus() == true) scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1602,7 +1611,9 @@ class Main : ComponentActivity() {
                 else -> "Try “Draw a whale”"
             }
         if (page == "home" && !chatting)
-            status?.visibility = if (status?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            status?.visibility =
+                if (status?.text.isNullOrBlank() || keyboardOpen && sky.status.isBlank()) View.GONE
+                else View.VISIBLE
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance is on" else "Open Accessibility settings"
         nanoLabel?.text = sky.engine.nanoState
@@ -1647,6 +1658,19 @@ class Main : ComponentActivity() {
                 if (visibility == View.GONE) visibility = View.VISIBLE
                 dissolve(!hears)
             } else visibility = View.GONE
+        }
+        // Blu makes room for the keyboard, so the heading and the whole text box stay in view.
+        val room =
+            when {
+                keyboardOpen -> 104
+                resources.configuration.screenHeightDp >= 780 -> 188
+                else -> 156
+            }
+        art?.layoutParams?.let {
+            if (it.height != dp(room)) {
+                it.height = dp(room)
+                art?.requestLayout()
+            }
         }
         if (chatting) return
         connectShortcut?.let { if (it.visibility == View.VISIBLE) it.dissolve(!hears) }
