@@ -164,57 +164,141 @@ internal class SketchLayers(val ink: Bitmap, val color: Bitmap, val complexity: 
     }
 }
 
-/** Photos have no vector paths. Lay them down with alternating sweeps of the brush. */
+/**
+ * Draws a finished picture the way a hand would. The pencil wanders along the lines that are really
+ * there, uncovering them as it goes, and a wider brush follows the same route with the colour.
+ */
 internal class SketchReveal(private val layers: SketchLayers) {
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val mask = Path()
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val over =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        }
+    private val nib =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = Color.WHITE
+        }
+    private val hand = BluHand()
+    private val segment = Path()
+    private val spot = FloatArray(2)
+    private val cell = max(layers.width, layers.height) / 17f
+    private val route = route()
+    private val measure = PathMeasure(route, false)
 
-    fun draw(c: Canvas, outline: Float, fill: Float, seconds: Float, filter: ColorFilter?) {
+    /** Visits every patch that holds a line, always moving to the closest one left. */
+    private fun route(): Path {
+        class Patch(var x: Float = 0f, var y: Float = 0f, var n: Int = 0)
+        val patches = LinkedHashMap<Int, Patch>()
+        val points = layers.points
+        for (i in 0 until points.size / 3) {
+            val x = points[i * 3]
+            val y = points[i * 3 + 1]
+            val key = (y / cell).toInt() * 1000 + (x / cell).toInt()
+            patches.getOrPut(key) { Patch() }.apply {
+                this.x += x
+                this.y += y
+                n++
+            }
+        }
+        val left = patches.values.onEach { it.x /= it.n; it.y /= it.n }.toMutableList()
+        val path = Path()
+        if (left.isEmpty()) {
+            path.moveTo(0f, 0f)
+            path.lineTo(layers.width.toFloat(), layers.height.toFloat())
+            return path
+        }
+        var x = layers.focusX
+        var y = layers.focusY
+        var turnX = 0f
+        var turnY = 0f
+        var first = true
+        while (left.isNotEmpty()) {
+            // Prefer carrying on in the same direction, so the hand doesn't jitter.
+            val next =
+                left.minBy {
+                    val dx = it.x - x
+                    val dy = it.y - y
+                    val d = hypot(dx, dy)
+                    d - .32f * (dx * turnX + dy * turnY)
+                }
+            left.remove(next)
+            if (first) path.moveTo(next.x, next.y)
+            else path.quadTo(x, y, (x + next.x) / 2, (y + next.y) / 2)
+            val d = hypot(next.x - x, next.y - y).coerceAtLeast(.01f)
+            turnX = (next.x - x) / d
+            turnY = (next.y - y) / d
+            x = next.x
+            y = next.y
+            first = false
+        }
+        path.lineTo(x, y)
+        return path
+    }
+
+    private fun uncover(c: Canvas, image: Bitmap, amount: Float, wide: Float, filter: ColorFilter?) {
+        if (amount <= 0f) return
+        plate.colorFilter = filter
+        plate.alpha = 255
+        if (amount >= 1f) {
+            c.drawBitmap(image, 0f, 0f, plate)
+            return
+        }
         val w = layers.width.toFloat()
         val h = layers.height.toFloat()
-        val bands = 24
-        val progress = outline * bands
-        val band = progress.toInt()
-        val depth = h / bands
-        val direction = if (band % 2 == 0) 1 else -1
-        val local = Arrival.ease(progress - band)
-        val x = w * (if (direction == 1) local else 1 - local)
-        val y = depth * band
-        if (fill < 1f) {
-            c.save()
-            if (outline < 1f) {
-                mask.rewind()
-                mask.addRect(0f, 0f, w, y, Path.Direction.CW)
-                mask.addRect(
-                    if (direction > 0) 0f else x,
-                    y,
-                    if (direction > 0) x else w,
-                    y + depth,
-                    Path.Direction.CW,
-                )
-                c.clipPath(mask)
-            }
-            brush.colorFilter = filter
-            brush.alpha = 255
-            c.drawBitmap(layers.ink, 0f, 0f, brush)
-            c.restore()
+        c.saveLayer(0f, 0f, w, h, null)
+        segment.rewind()
+        measure.getSegment(0f, measure.length * (amount / DONE).coerceAtMost(1f), segment, true)
+        // A few narrowing passes give the uncovered edge the softness of shading.
+        for (i in 0..3) {
+            nib.strokeWidth = wide * (1.12f - .14f * i)
+            nib.alpha = if (i == 3) 255 else 80
+            c.drawPath(segment, nib)
         }
-        brush.colorFilter = null
+        // Quiet areas between the lines arrive together at the end.
+        val rest = (amount - DONE) / (1 - DONE)
+        if (rest > 0f) {
+            nib.style = Paint.Style.FILL
+            nib.alpha = (255 * Arrival.ease(rest)).roundToInt()
+            c.drawRect(0f, 0f, w, h, nib)
+            nib.style = Paint.Style.STROKE
+        }
+        over.colorFilter = filter
+        c.drawBitmap(image, 0f, 0f, over)
+        c.restore()
+    }
+
+    fun draw(c: Canvas, outline: Float, fill: Float, seconds: Float, filter: ColorFilter?, painting: Boolean) {
+        val unit = max(layers.width, layers.height) / 430f
+        if (fill < 1f) uncover(c, layers.ink, outline, cell * 1.7f, filter)
         if (fill > 0f) {
-            brush.alpha = (255 * Arrival.ease(fill)).roundToInt()
-            c.drawBitmap(layers.color, 0f, 0f, brush)
+            if (painting) uncover(c, layers.color, fill, cell * 3.1f, null)
+            else {
+                // Switching between the two finished plates is a plain dissolve.
+                plate.colorFilter = null
+                plate.alpha = (255 * Arrival.ease(fill)).roundToInt()
+                c.drawBitmap(layers.color, 0f, 0f, plate)
+            }
         }
-        if (outline <= 0f || outline >= 1f) return
-        val unit = max(w, h) / 530f
-        brush.color = Color.WHITE
-        for (i in 0..11) {
-            brush.alpha = 220 - i * 18
-            c.drawCircle(
-                x - i * direction * 2.1f * unit,
-                y + depth * (.49f + .24f * sin(i * 2.82f + seconds * 8)),
-                unit * (2.5f - .17f * i),
-                brush,
-            )
-        }
+        val amount = if (outline < 1f) outline else if (painting && fill > 0f) fill else return
+        if (amount <= 0f || amount >= DONE) return
+        if (!measure.getPosTan(measure.length * amount / DONE, spot, null)) return
+        val wobble = cell * .42f
+        val x = spot[0] + wobble * sin(seconds * 17f)
+        val y = spot[1] + wobble * cos(seconds * 13f)
+        hand.draw(
+            c,
+            x,
+            y,
+            unit * 1.35f,
+            if (outline < 1f) BluHand.Tool.PENCIL else BluHand.Tool.BRUSH,
+            SketchLayers.spectrum[(seconds * .8f).toInt() % SketchLayers.spectrum.size],
+        )
+    }
+
+    private companion object {
+        const val DONE = .93f
     }
 }

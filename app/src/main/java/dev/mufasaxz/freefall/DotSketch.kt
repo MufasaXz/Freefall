@@ -256,14 +256,14 @@ class DotSketch(c: Context) : View(c) {
             if (reveal == null) reveal = SketchReveal(layers)
             val age = (now - started).coerceAtLeast(0L)
             val duration =
-                if (streaming) 6200f else (1150f + layers.complexity * 104f).coerceAtMost(6840f)
+                if (streaming) 6200f else (1150f + layers.complexity * 74f).coerceAtMost(7200f)
             val outline = if (!animate || complete) 1f else min(1f, age / duration)
             val seconds = age / 1000f
             val delay = max(duration * .976f, (colorAt - started).toFloat() + 80f)
             val wash =
                 if (streaming) 0f
                 else if (!animate || complete) 1f
-                else ((age - delay) / (duration * .48f + 385f)).coerceIn(0f, 1f)
+                else ((age - delay) / (duration * .55f + 385f)).coerceIn(0f, 1f)
             val toggle = if (toggleAt < 0 || !animate) 1f else Arrival.ease((now - toggleAt) / 990f)
             val fill =
                 when {
@@ -275,7 +275,14 @@ class DotSketch(c: Context) : View(c) {
             lastFill = fill
             canvas.save()
             place(canvas, width.toFloat(), height.toFloat(), layers)
-            reveal!!.draw(canvas, outline, fill, seconds, if (monochrome) gray else null)
+            reveal!!.draw(
+                canvas,
+                outline,
+                fill,
+                seconds,
+                if (monochrome) gray else null,
+                painting = animate && !complete && toggleAt < 0,
+            )
             canvas.restore()
             if (
                 isShown &&
