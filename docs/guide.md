@@ -8,7 +8,7 @@ Freefall 1.0 is a voice and screen assistant for one to three Android phones. It
 
 Tap **Continue** after meeting Blu. Setup has four steps.
 
-1. Pick your country. It sets local stores, currency and your English accent: India uses Indian English and Hinglish. You can change speech recognition in **Settings → Voice & listening**, along with **Blu’s voice**: Cute, or Butler for a calm British voice.
+1. Pick your country. It sets local stores, currency and your English accent: India uses Indian English and Hinglish. You can change speech recognition in **Settings → Voice & listening**, along with **Blu’s voice**: Cute girl, Cheerful boy, or Butler for a calm British voice.
 2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
 3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or skip these permissions.
 4. Tap a card to connect **Gemini**, **Muse**, **AgentRouter** or **ChatGPT**. New installations require one verified connection. Existing installations keep their setup.
@@ -17,7 +17,7 @@ Tap **Continue** after meeting Blu. Setup has four steps.
 
 After setup, Blu gives a short tour: asking, clicking, finding files, the blackboard, linking phones and using them together. It moves on when Blu finishes speaking. Tap **Next** to go faster, **Skip** to leave or **Mute** to read instead. If you skip it, **Guide** stays on Home so you can watch it later. Once you have watched it all, replay it from **Settings → Voice & listening → Take the tour**.
 
-If Blu can’t hear you clearly or can’t find an app, chat, contact, file or button, it asks. Answer with the name, “try again”, “skip” or “stop”, by voice or in the small box. Blu puts your answer into the same request and continues from that step.
+If Blu can’t hear you clearly or can’t find an app, chat, contact, file or button, it asks. Answer with the name, “try again”, “skip” or “stop”, by voice or in the small box. Blu puts your answer into the same request and continues from that step. When a page is slow or changes, Blu starts that part again once by itself. It never presses Send a second time.
 
 **Home** has one request box with **Phones** above it. Type a request or tap the microphone. While Blu listens, your words appear as you say them. Tap the arrow to finish without waiting for a pause, the keyboard to type instead, or **Stop listening** to cancel. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Open **Settings → Who taps** and choose **Guide me** for instructions or **Do it for me** for actions. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
@@ -34,6 +34,8 @@ Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conver
 ## Speech and AI
 
 **Online speech** prioritizes a paired Muse when enabled. Blu sends a voice note and uses the transcript tied to that note. A connected Gemini or OpenAI key with voice enabled can handle recognition if Muse is unavailable. Without a speech provider, mic taps use Android’s speech service, which may process audio online. Turn off **Settings → Voice & listening → Online English speech** to keep mic taps on the phone. Select **English (India)** for Indian English. A supported service can also understand Hindi or mixed Hindi and English. Availability varies by account, Android version and speech service. The meter in **Voice & listening** shows the input level.
+
+**Spoken replies** use Gemini 3.8 speech in the voice you chose when a Gemini key with voice enabled is connected. Google gives free keys a small number of spoken replies a day for each speech model. Blu moves to the lighter speech models when one runs out, then to your phone’s own voice. The tour and a few common lines are recorded, so they sound the same without a key.
 
 **Muse** accepts a Muse Pair QR or a pairing file. For Bluetooth setup, get a Muse SDK token from [Muse Gadgets](https://gadgets.muse.ai/settings/sdk-tokens), then add Freefall from Devices in Muse on the other phone. Freefall protects pairing details using Android Keystore. Pair separately in **Phones** to transfer files or request actions on another phone. Muse gets the first try at voice, chat and supported tasks. Sharing visible controls is optional. Muse receives no screenshots from this integration.
 

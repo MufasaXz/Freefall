@@ -21,7 +21,8 @@
 - **A teacher with a blackboard.** Blu writes the solution in chalk, line by line. Replay it, or ask a doubt about any step.
 - **Half a file name is enough.** Blu looks through Downloads, Documents, Pictures and the rest, then opens or shares the file. If several match, you pick.
 - **Similar photos, found on the phone.** Attach a picture and say “Send similar pics from my gallery”. The comparison never leaves your device.
-- **Two voices.** Keep Blu small and cute, or switch to Butler, calm, deep and British.
+- **Three voices.** Cute girl, cheerful boy, or Butler, calm, deep and British. Each one laughs, wonders and celebrates with the words.
+- **Blu asks instead of stopping.** If a name, button or page isn’t there, Blu tries again, then asks you and carries on from your answer.
 - **Drawings you watch being made.** Blu’s hand follows every line, in ink or color.
 
 ## Also handy
