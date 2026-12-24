@@ -1659,19 +1659,6 @@ class Main : ComponentActivity() {
                 dissolve(!hears)
             } else visibility = View.GONE
         }
-        // Blu makes room for the keyboard, so the heading and the whole text box stay in view.
-        val room =
-            when {
-                keyboardOpen -> 104
-                resources.configuration.screenHeightDp >= 780 -> 188
-                else -> 156
-            }
-        art?.layoutParams?.let {
-            if (it.height != dp(room)) {
-                it.height = dp(room)
-                art?.requestLayout()
-            }
-        }
         if (chatting) return
         connectShortcut?.let { if (it.visibility == View.VISIBLE) it.dissolve(!hears) }
         backdrop.show(if (hears) Backdrop.Stage.LISTEN else Backdrop.Stage.HOME)
@@ -3750,8 +3737,8 @@ class Main : ComponentActivity() {
                     setOnClickListener { showPage("providers") }
                 }
         art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
-        val tall = resources.configuration.screenHeightDp >= 780
-        content.addView(art, LinearLayout.LayoutParams(-1, dp(if (tall) 188 else 156), 1f))
+        // Blu fills the spare height, and gives it up for the keyboard or a longer message.
+        content.addView(art, LinearLayout.LayoutParams(-1, dp(104), 1f))
         caption =
             center("Blu is listening…", 13, muted).apply {
                 visibility = View.GONE

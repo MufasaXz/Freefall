@@ -236,6 +236,11 @@ class HomeLayoutTest {
         keyboard(0)
         pass(900)
         assertEquals(Composer.Mode.SHEET, box.mode)
+        input.clearFocus()
+        sky.show("Voice input timed out. Try again or type. Set up offline voice in Settings.")
+        pass(900)
+        save("message")
+        assertFalse(scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
     }
 
     @Test
