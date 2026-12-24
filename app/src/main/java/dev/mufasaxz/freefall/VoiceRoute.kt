@@ -3,6 +3,7 @@ package dev.mufasaxz.freefall
 import android.content.res.AssetManager
 import com.k2fsa.sherpa.onnx.*
 import dev.mufasaxz.freefall.control.CloudVoice
+import kotlin.math.abs
 import kotlinx.coroutines.*
 
 /** A microphone lease cannot silently move to a newly connected account. */
@@ -147,6 +148,7 @@ internal class SpeechFrames(
     private var run = 0
     private var quiet = 0
     private var elapsed = 0
+    private var peak = 300
     var speech = false
         private set
 
@@ -154,8 +156,11 @@ internal class SpeechFrames(
         get() = speech && quiet >= 9
 
     fun end(pcm: ShortArray, start: Int, count: Int): Boolean {
+        for (i in start until start + count) peak = maxOf(peak, abs(pcm[i].toInt()))
+        // Some phones record very quietly. Lift soft speech to the level the detector expects.
+        val gain = (5000f / peak).coerceIn(1f, 6f)
         for (i in start until start + count) {
-            input[offset++] = pcm[i] / 32768f
+            input[offset++] = (pcm[i] * gain / 32768f).coerceIn(-1f, 1f)
             if (offset != input.size) continue
             val p = score(input)
             check(p in 0f..1f)

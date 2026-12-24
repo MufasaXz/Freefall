@@ -48,4 +48,13 @@ class HeadStartTest {
         frames.end(loud, 0, 512)
         assertFalse(frames.paused)
     }
+
+    @Test
+    fun quietPhonesStillReachTheSpeechDetector() {
+        // This detector needs a normal level. The recording peaks at a tenth of one.
+        val frames = SpeechFrames({ pcm -> if (pcm.max() > .12f) .9f else .01f })
+        val soft = ShortArray(512) { 1100 }
+        repeat(6) { frames.end(soft, 0, 512) }
+        assertTrue(frames.speech)
+    }
 }

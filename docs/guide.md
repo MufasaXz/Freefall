@@ -29,7 +29,7 @@ Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conver
 
 ## Speech and AI
 
-**Online speech** prioritizes a paired Muse when enabled. Blu sends a voice note and uses the transcript tied to that note. A connected Gemini or OpenAI key with voice enabled can handle recognition if Muse is unavailable. With AgentRouter or ChatGPT sign-in, mic taps can use Android’s online speech service. Select **English (India)** for Indian English. A supported service can also understand Hindi or mixed Hindi and English. Availability varies by account, Android version and speech service. The meter in **Voice & listening** shows the input level.
+**Online speech** prioritizes a paired Muse when enabled. Blu sends a voice note and uses the transcript tied to that note. A connected Gemini or OpenAI key with voice enabled can handle recognition if Muse is unavailable. Without a speech provider, mic taps use Android’s speech service, which may process audio online. Turn off **Settings → Voice & listening → Online English speech** to keep mic taps on the phone. Select **English (India)** for Indian English. A supported service can also understand Hindi or mixed Hindi and English. Availability varies by account, Android version and speech service. The meter in **Voice & listening** shows the input level.
 
 **Muse** accepts a Muse Pair QR or a pairing file. For Bluetooth setup, get a Muse SDK token from [Muse Gadgets](https://gadgets.muse.ai/settings/sdk-tokens), then add Freefall from Devices in Muse on the other phone. Freefall protects pairing details using Android Keystore. Pair separately in **Phones** to transfer files or request actions on another phone. Muse gets the first try at voice, chat and supported tasks. Sharing visible controls is optional. Muse receives no screenshots from this integration.
 
@@ -37,7 +37,7 @@ Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conver
 
 <p align="center"><img src="providers-day.png" width="225" alt="Provider choices in Day mode"> <img src="muse-setup.png" width="225" alt="QR, file and Bluetooth setup for Muse"> <img src="agentrouter-setup.png" width="225" alt="AgentRouter setup"></p>
 
-**Local voice** works independently of a Google account. When available, the Android on-device recognizer shows partial results, allows a pause between words and retries a timeout or empty result once. Android 13 and later may offer a missing language pack. Tap a transcript on Home to correct it.
+**Local voice** works independently of a Google account. When available, the Android on-device recognizer shows partial results, allows a pause between words and tries the phone’s other recognizer once if a language pack is missing or nothing was heard. The other recognizer is only used while **Online English speech** is on. Android 13 and later may offer a missing language pack. Tap a transcript on Home to correct it.
 
 **Hands-free voice** needs microphone access and a visible foreground service. Allow notifications for session controls. The first setup downloads up to 168 MB of dependencies, including Vosk, Whisper Base English and, when needed, Piper. Allow about 300 MB of free space during installation. The app checks download digests and reuses completed packs. On-device Whisper can check activated requests when online speech is unavailable. Wake detection and the rolling audio buffer stay on the phone. Offline spoken replies prefer an installed offline Google voice with the selected accent, then another local Android voice or Piper.
 

@@ -149,7 +149,7 @@ internal class VoiceTap(
             while (size < data.size) {
                 currentCoroutineContext().ensureActive()
                 if (finishing && size > 0) {
-                    check(frames?.speech ?: gate.speech)
+                    check(frames?.speech == true || gate.speech)
                     return data.copyOf(size)
                 }
                 val n =
@@ -194,7 +194,7 @@ internal class VoiceTap(
                     }
                 }
                 if (end) {
-                    check(frames?.speech ?: gate.speech)
+                    check(frames?.speech == true || gate.speech)
                     return data.copyOf(size)
                 }
             }

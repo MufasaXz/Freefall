@@ -21,7 +21,9 @@ internal fun speechIntent(languageTag: String?, network: Boolean = false) = Inte
         val allowed = arrayListOf(languageTag, "hi-IN")
         putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
         putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed)
-        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, 
+            // Accented English should not turn into Hindi. Switch only when the engine is sure.
+            RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
         putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, allowed)
     }
     if (languageTag?.startsWith("en-", ignoreCase = true) == true) {
@@ -129,19 +131,27 @@ internal interface VoiceInput {
 class LocalVoice internal constructor(
     private val message: (Int) -> String,
     private val hasEngine: () -> Boolean = { true },
+    private val openBackup: () -> VoiceInput? = { null },
     private val openInput: () -> VoiceInput?
 ) {
-    constructor(context: Context, network: Boolean = false) : this(
+    /** With [backup], a recognizer that cannot help hands over to the phone's other one, once. */
+    constructor(context: Context, network: Boolean = false, backup: Boolean = false) : this(
         context::getString,
         { if (network) SpeechRecognizer.isRecognitionAvailable(context)
             else Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
-        {
-            if (network) AndroidVoiceInput(SpeechRecognizer.createSpeechRecognizer(context), context, true)
-            else if (Build.VERSION.SDK_INT >= 31) {
-                AndroidVoiceInput(SpeechRecognizer.createOnDeviceSpeechRecognizer(context), context)
-            } else null
-        }
+        { if (backup) androidInput(context, !network, false) else null },
+        { androidInput(context, network, !backup) }
     )
+
+    private companion object {
+        fun androidInput(context: Context, network: Boolean, retry: Boolean): VoiceInput? = when {
+            network -> if (SpeechRecognizer.isRecognitionAvailable(context))
+                AndroidVoiceInput(SpeechRecognizer.createSpeechRecognizer(context), context, true, retry) else null
+            Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) ->
+                AndroidVoiceInput(SpeechRecognizer.createOnDeviceSpeechRecognizer(context), context, false, retry)
+            else -> null
+        }
+    }
 
     private var active: Utterance? = null
     val isListening: Boolean get() = active != null
@@ -237,7 +247,7 @@ class LocalVoice internal constructor(
     }
 
     private inner class Utterance(
-        val input: VoiceInput,
+        var input: VoiceInput,
         val feedback: Feedback?,
         val onPartial: (String) -> Unit,
         val onFinal: (String) -> Unit,
@@ -246,6 +256,30 @@ class LocalVoice internal constructor(
         private var localeResolved = false
         private var listening = false
         private var ended = false
+        private var switched = false
+        private var heard = ""
+
+        /** Starts over on the other recognizer. False when there is none or it was already used. */
+        private fun switch(): Boolean {
+            if (switched) return false
+            switched = true
+            val next = try { openBackup() } catch (_: RuntimeException) { null } ?: return false
+            try {
+                input.cancel()
+                input.destroy()
+            } catch (_: RuntimeException) {
+                // The first recognizer has already disconnected.
+            }
+            input = next
+            listening = false
+            ended = false
+            return try {
+                next.listen(this, language.tag)
+                true
+            } catch (_: RuntimeException) {
+                false
+            }
+        }
 
         fun localeChecked(tag: String?, support: SpeechSupport) {
             if (active !== this || localeResolved) return
@@ -287,14 +321,17 @@ class LocalVoice internal constructor(
         override fun partial(text: String?) {
             if (active !== this || ended || text.isNullOrBlank()) return
             ready()
+            heard = text.trim()
             if (active === this) onPartial(text.trim())
         }
 
         override fun result(text: String?) {
             if (active !== this) return
-            if (text.isNullOrBlank()) return fail(R.string.voice_error_empty)
+            // Some engines show the words as they arrive, then finish with an empty result.
+            val words = text?.trim().orEmpty().ifEmpty { heard }
+            if (words.isEmpty()) return fail(R.string.voice_error_empty)
             if (releaseInput()) {
-                onFinal(text.trim())
+                onFinal(words)
             } else {
                 onError(message(R.string.voice_error_recognition))
             }
@@ -302,6 +339,7 @@ class LocalVoice internal constructor(
 
         fun fail(resource: Int) {
             if (active !== this) return
+            if (resource != R.string.voice_error_microphone && switch()) return
             cancel()
             onError(message(resource))
         }
@@ -316,6 +354,10 @@ class LocalVoice internal constructor(
         }
 
         override fun error(code: Int) {
+            if (heard.isNotEmpty() &&
+                code in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                return result(null)
+            }
             fail(when (code) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.voice_error_microphone
                 SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.voice_error_language_unavailable
@@ -331,7 +373,8 @@ class LocalVoice internal constructor(
 private class AndroidVoiceInput(
     private val recognizer: SpeechRecognizer,
     private val context: Context,
-    private val network: Boolean = false
+    private val network: Boolean = false,
+    retry: Boolean = true
 ) : VoiceInput {
     private companion object {
         const val CAPTURE_TIMEOUT_MS = 12_000L
@@ -340,7 +383,7 @@ private class AndroidVoiceInput(
 
     private val timer = Handler(Looper.getMainLooper())
     private var listenRequested = false
-    private var retried=false
+    private var retried = !retry
     private var focus:SpeechFocus?=null
 
     override fun checkLocale(languageTag: String?, result: (SpeechSupport) -> Unit) {
