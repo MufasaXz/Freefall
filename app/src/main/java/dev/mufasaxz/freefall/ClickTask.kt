@@ -150,6 +150,8 @@ internal data class ClickTask(val steps: List<Step>) {
                 if (i > 0 && !send.matches(part) && !message.matches(part) && say.matches(part)) steps += Send
             }
             val social = steps.any { it is Follow || it is Message }
+            // “Open Clock and click on Timer”, but not “open Chrome and open YouTube”.
+            val pressed = parts.drop(1).any { click.matches(it) || hindi.matches(it) }
             val good =
                 when (val first = steps.first()) {
                     is Click -> true
@@ -157,8 +159,8 @@ internal data class ClickTask(val steps: List<Step>) {
                     is Follow -> first.name.isEmpty() || steps.size > 1 || !advice.containsMatchIn(first.name)
                     is Write -> steps.any { it is Submit || it is Send }
                     is Message -> steps.any { it is Write }
-                    is Search,
-                    is Launch -> social && steps.size > 1
+                    is Launch -> social && steps.size > 1 || pressed
+                    is Search -> social && steps.size > 1
                     else -> false
                 }
             return if (good) ClickTask(steps) else null
@@ -327,6 +329,10 @@ internal class Clicker(
 
     private class Target(val label: String, val rect: Rect, val node: Node?, val sure: Boolean)
 
+    companion object {
+        const val PROTECTED = "I don’t click in Settings, payment or password apps. Please tap that one yourself."
+    }
+
     private fun live() = sky.unlocked && !sky.guide && sky.screen === screen
 
     private fun root(): Node? =
@@ -344,7 +350,13 @@ internal class Clicker(
             sky.ui?.moveTaskToBack(true)
             screen.settle(3200) { root() != null }
         }
-        if (root() == null) throw Stop("Open the app or page you want me to click in.")
+        if (root() == null) {
+            val front = screen.root()?.packageName?.toString()
+            throw Stop(
+                if (front != null && Commands.protectedPackage(front)) PROTECTED
+                else "Open the app or page you want me to click in."
+            )
+        }
         var known = false
         try {
             for ((i, step) in task.steps.withIndex()) {
