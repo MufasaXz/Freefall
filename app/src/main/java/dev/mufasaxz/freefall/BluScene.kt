@@ -7,6 +7,7 @@ import kotlin.math.*
 
 internal enum class ActivityArt {
     LOOK,
+    SHOP,
     PAINT,
     SEND,
     RECEIVE,
@@ -85,9 +86,10 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         c.drawOval(-103f, 52f, 103f, 70f, p)
         when (art) {
             ActivityArt.LOOK -> browse(c, t)
+            ActivityArt.SHOP -> shop(c, t)
             ActivityArt.PAINT -> paint(c, t)
             ActivityArt.SEND,
-            ActivityArt.RECEIVE,
+            ActivityArt.RECEIVE -> share(c, t, art == ActivityArt.RECEIVE, copies)
             ActivityArt.PAIR -> transfer(c, t, art, copies)
             ActivityArt.DOWNLOAD -> download(c, t, percent, sinceReady)
             ActivityArt.VISIBLE,
@@ -149,76 +151,417 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         c.restore()
     }
 
-    private fun paint(c: Canvas, t: Float) {
-        pose(blu, t, 6f)
-        val cycle = (t / 4.8f) % 1f
-        val progress = Arrival.ease((cycle / .75f).coerceIn(0f, 1f))
-        val wave = progress * 2f * PI.toFloat()
-        val tipX = 41f + 17f * sin(wave).pow(3)
-        val tipY = 0f - (13 * cos(wave) - 5 * cos(2 * wave) - 2 * cos(3 * wave) - cos(4 * wave))
-        val lift = sin(((cycle - .75f).coerceAtLeast(0f)) * 4f * PI.toFloat())
-        val gripX = -8f + (tipX - 40f) * .54f - lift * 7
-        val gripY = 29f + tipY * .65f - lift * 9
+    /** A smooth rise from [from], held until [leave], then a release that ends at [to]. */
+    private fun hold(t: Float, from: Float, top: Float, leave: Float, to: Float) =
+        Arrival.ease((t - from) / (top - from)) * Arrival.ease((to - t) / (to - leave))
+
+    /** Puts a palm on a point in the scene, whatever the body is doing. */
+    private fun touch(f: BluFigure, right: Boolean, x: Float, y: Float, cx: Float, cy: Float, size: Float, amount: Float = 1f) {
+        val pose = f.pose
+        val k = 160f / size
+        val a = -pose.roll * PI.toFloat() / 180f
+        val dx = (x - cx) * k - pose.lean
+        val dy = (y - cy) * k + pose.lift
+        val u = 80f + (dx * cos(a) - dy * sin(a)) / (1 - pose.stretch * .65f)
+        val v = 80f + (dx * sin(a) + dy * cos(a)) / (1 + pose.stretch)
+        if (right) {
+            pose.rightX += (u - pose.rightX) * amount
+            pose.rightY += (v - pose.rightY) * amount
+        } else {
+            pose.leftX += (u - pose.leftX) * amount
+            pose.leftY += (v - pose.leftY) * amount
+        }
+    }
+
+    private fun product(c: Canvas, kind: Int) {
+        when (kind) {
+            0 -> {
+                // A shirt.
+                tint(lavender)
+                path.rewind()
+                path.moveTo(-4f, -8f)
+                path.lineTo(-11f, -4f)
+                path.lineTo(-8f, 1f)
+                path.lineTo(-6f, 0f)
+                path.lineTo(-6f, 9f)
+                path.lineTo(6f, 9f)
+                path.lineTo(6f, 0f)
+                path.lineTo(8f, 1f)
+                path.lineTo(11f, -4f)
+                path.lineTo(4f, -8f)
+                path.quadTo(0f, -4f, -4f, -8f)
+                path.close()
+                c.drawPath(path, p)
+            }
+            1 -> {
+                // Headphones.
+                p.style = Paint.Style.STROKE
+                p.color = coral
+                p.alpha = 255
+                p.strokeWidth = 3f
+                arc.set(-8f, -8f, 8f, 9f)
+                c.drawArc(arc, 180f, 180f, false, p)
+                panel(c, -10.5f, -1f, 6f, 10f, 3f, coral)
+                panel(c, 4.5f, -1f, 6f, 10f, 3f, coral)
+            }
+            else -> {
+                // A mug.
+                p.style = Paint.Style.STROKE
+                p.color = mint
+                p.alpha = 255
+                p.strokeWidth = 2.6f
+                c.drawCircle(6f, 1f, 4.5f, p)
+                panel(c, -8f, -7f, 14f, 16f, 4f, mint)
+            }
+        }
+    }
+
+    /** Blu checks three price tags in turn, picks the best and drops it into the basket. */
+    private fun shop(c: Canvas, t: Float) {
+        val beat = t % SHOP_LOOP
+        val row = (beat / .78f).toInt().coerceAtMost(2)
+        val picking = beat >= 2.34f
+        val pick = ((beat - 2.45f) / .95f).coerceIn(0f, 1f)
+        val glide = Arrival.ease(pick)
+        val drop = hold(beat, 3.3f, 3.45f, 3.6f, 4.1f)
+        val restock = Arrival.ease((beat - 4.2f) / .5f)
+        val rows = floatArrayOf(-47f, -7f, 33f)
+        val best = 1
+        val cx = -52f
+        val cy = -8f
+        val size = 124f
+        pose(blu, t, 7f)
         blu.pose.apply {
-            rightX = 144f + (gripX + 8f) * 1.44f
-            rightY = 109f + (gripY - 29f) * 1.44f
-            gazeY = tipY * .23f
-            grin += lift * .43f
-            leftY = 105f
-            roll = 3 * sin(wave)
+            roll *= .4f
+            lift += 9f * drop
+            grin += .45f * drop
+            stretch = -.05f * hold(beat, 3.18f, 3.28f, 3.32f, 3.46f)
         }
-        blu.draw(c, -55f, -4f, 133f)
-        line(c, 55f, -61f, 22f, 62f, 6f, 0xffbd8655.toInt())
-        line(c, 55f, -61f, 93f, 62f, 6f, 0xffbd8655.toInt())
-        panel(c, 8f, -47f, 97f, 86f, 7f, deep)
-        panel(c, 11f, -44f, 91f, 80f, 5f, 0xfffff6e4.toInt())
-        tint(gold)
-        c.drawCircle(78f, -24f, 9f, p)
-        for (i in 0..1) {
-            tint(if (i == 0) lavender else mint)
-            path.rewind()
-            path.moveTo(16f, 30f)
-            path.quadTo(if (i == 0) 42f else 76f, if (i == 0) -49f else -22f, 96f, 30f)
-            path.close()
-            c.drawPath(path, p)
-        }
-        panel(c, 3f, 37f, 108f, 6f, 3f, 0xffdba567.toInt())
-        // Keep the brush exactly on the curve as the little painter draws it.
-        path.rewind()
-        for (n in 0..(progress * 96).toInt()) {
-            val angle = n * PI.toFloat() / 48f
-            val u = 41f + 17f * sin(angle).pow(3)
-            val v = -(13 * cos(angle) - 5 * cos(2 * angle) - 2 * cos(3 * angle) - cos(4 * angle))
-            if (n == 0) path.moveTo(u, v) else path.lineTo(u, v)
-        }
-        path.lineTo(tipX, tipY)
-        val fade = ((1f - cycle) * 9).coerceIn(0f, 1f)
-        tint(coral, fade)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 3.2f
-        c.drawPath(path, p)
-        if (progress >= .99f) {
-            tint(coral, fade * ((cycle - .71f) * 10f).coerceIn(0f, 1f))
-            c.drawPath(path, p)
-            glint(c, 60f, -18f, lift * 6f, gold)
-        }
-        val tx = tipX - lift * 14f
-        val ty = tipY - lift * 10f
-        line(c, gripX - 5, gripY + 4, tx, ty, 4.3f, deep)
-        line(c, tx - 10, ty + 6, tx - 3, ty + 1.8f, 5f, 0xfffaf1ff.toInt())
-        tint(coral)
-        c.drawCircle(tx, ty, 3.6f, p)
-        tint(0xffffd293.toInt())
-        c.drawOval(-121f, 6f, -76f, 32f, p)
+        // The pointing hand slides between tags, then carries the winner down.
+        val previous = if (row == 0) rows[0] else rows[row - 1]
+        val finger =
+            if (picking) rows[2] + (rows[best] - rows[2]) * Arrival.ease((beat - 2.34f) / .24f)
+            else previous + (rows[row] - previous) * Arrival.ease((beat % .78f) / .26f)
+        val bx = -2f
+        val by = 44f
+        val itemX = 34f + (bx - 34f) * glide
+        val itemY = rows[best] + (by - 12f - rows[best]) * glide - 26f * sin(PI.toFloat() * pick)
+        val release = Arrival.ease((beat - 3.42f) / .4f)
+        val tap = 2f * abs(sin(t * 8f))
+        blu.pose.gazeY = finger * .13f + 3
+        touch(blu, true, if (pick > 0f) itemX - 15 else 13f - tap, if (pick > 0f) itemY + 7 else finger + 4, cx, cy, size, 1 - release)
+        touch(blu, false, -30f, 42f, cx, cy, size)
+        // Three shop cards with a picture, a name and a price.
         for (i in 0..2) {
-            tint(
-                when (i) {
-                    0 -> mint
-                    1 -> coral
-                    else -> lavender
+            val chosen = i == best && picking
+            val near = if (!picking && row == i) hold(beat % .78f, 0f, .2f, .6f, .78f) else 0f
+            c.save()
+            c.translate(63f - 4 * near, rows[i])
+            val grow = 1f + .06f * near + .05f * (if (chosen) hold(beat, 2.34f, 2.6f, 4.1f, 4.5f) else 0f)
+            c.scale(grow, grow)
+            panel(c, -45f, -17f, 90f, 34f, 9f, deep)
+            panel(c, -43f, -15f, 86f, 30f, 7f, 0xfff8f4ff.toInt())
+            panel(c, -40f, -12f, 26f, 24f, 6f, 0xffe9defd.toInt())
+            val shelf = if (i == best) 1f - (if (pick > 0f) 1f else 0f) + restock else 1f
+            if (shelf > .02f) {
+                c.save()
+                c.translate(-27f, 0f)
+                c.scale(shelf.coerceAtMost(1f), shelf.coerceAtMost(1f))
+                product(c, i)
+                c.restore()
+            }
+            line(c, -8f, -6f, if (i == 1) 12f else 20f, -6f, 3f, 0xffb9a4dd.toInt())
+            val green = chosen && beat < 4.5f
+            panel(c, -10f, 0f, 27f, 11f, 5.5f, if (green) mint else gold)
+            tint(deep)
+            p.textSize = 8.5f
+            c.drawText(if (i == 0) "42" else if (i == 1) "29" else "35", 3.5f, 8.6f, p)
+            if (green) {
+                val mark = Arrival.ease((beat - 2.36f) / .22f)
+                tint(mint)
+                c.drawCircle(32f, 0f, 8f * mark, p)
+                line(c, 28.5f, .3f, 28.5f + 2.6f * mark, .3f + 2.8f * mark, 2.2f, Color.WHITE)
+                line(c, 31f, 3f, 31f + 4.6f * mark, 3f - 6f * mark, 2.2f, Color.WHITE)
+            }
+            c.restore()
+        }
+        blu.draw(c, cx, cy, size) {
+            if (pick > 0f) {
+                it.save()
+                it.translate(itemX, itemY + 8f * release)
+                it.rotate(-16f * sin(PI.toFloat() * pick))
+                it.scale(1f - .15f * glide, 1f - .15f * glide)
+                if (restock < .9f) product(it, best)
+                it.restore()
+            }
+            basket(it, bx - 13f, by + 3f * drop)
+        }
+        glint(c, bx - 30f, by - 26f, 7f * drop, gold)
+        glint(c, bx + 9f, by - 31f, 5f * drop, mint)
+    }
+
+    private fun basket(c: Canvas, x: Float, y: Float) {
+        c.save()
+        c.translate(x, y)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f
+        p.color = deep
+        p.alpha = 255
+        arc.set(-17f, -19f, 17f, 13f)
+        c.drawArc(arc, 180f, 180f, false, p)
+        tint(coral)
+        path.rewind()
+        path.moveTo(-23f, -4f)
+        path.lineTo(23f, -4f)
+        path.lineTo(18f, 17f)
+        path.quadTo(17f, 20f, 13f, 20f)
+        path.lineTo(-13f, 20f)
+        path.quadTo(-17f, 20f, -18f, 17f)
+        path.close()
+        c.drawPath(path, p)
+        for (i in -1..1) line(c, i * 10f, 3f, i * 8.5f, 14f, 2.2f, 0xffffd5dd.toInt())
+        panel(c, -25f, -7f, 50f, 6f, 3f, 0xffe35775.toInt())
+        c.restore()
+    }
+
+    private val measure = PathMeasure()
+    private val zigzag = Path()
+    private val spot = FloatArray(2)
+
+    /** The part of the picture each colour fills, in painting order. */
+    private fun shape(stage: Int) {
+        path.rewind()
+        when (stage) {
+            0 -> path.addCircle(80f, -26f, 9.5f, Path.Direction.CW)
+            1 -> {
+                path.moveTo(12f, 35f)
+                path.quadTo(40f, -44f, 82f, 35f)
+                path.close()
+            }
+            2 -> {
+                path.moveTo(38f, 35f)
+                path.quadTo(76f, -18f, 101f, 26f)
+                path.lineTo(101f, 35f)
+                path.close()
+            }
+            else -> {
+                path.moveTo(44f, -13f)
+                path.cubicTo(26f, -26f, 36f, -39f, 44f, -30f)
+                path.cubicTo(52f, -39f, 62f, -26f, 44f, -13f)
+                path.close()
+            }
+        }
+    }
+
+    /** Overlapping brush sweeps that cover a shape from top to bottom. */
+    private fun sweeps() {
+        path.computeBounds(arc, true)
+        zigzag.rewind()
+        val gap = 6.5f
+        var y = arc.top + 2
+        var right = true
+        zigzag.moveTo(arc.left + 2, y)
+        while (y < arc.bottom + 2) {
+            zigzag.lineTo(if (right) arc.right - 2 else arc.left + 2, y + gap * .5f)
+            y += gap
+            right = !right
+        }
+    }
+
+    /** Dip, sweep the colour on, repeat, then step back and admire the picture. */
+    private fun paint(c: Canvas, t: Float) {
+        val hues = intArrayOf(gold, lavender, mint, coral)
+        val beat = t % PAINT_LOOP
+        val stage = (beat / STROKE).toInt()
+        val painting = stage < hues.size
+        val local = beat - stage * STROKE
+        val brushOn = Arrival.ease((local - .52f) / .16f) * Arrival.ease((STROKE - local) / .14f)
+        val done = ((local - .66f) / (STROKE - .82f)).coerceIn(0f, 1f)
+        val proud = if (painting) 0f else hold(beat - hues.size * STROKE, 0f, .3f, 1.35f, 1.8f)
+        val fade = 1f - Arrival.ease((beat - PAINT_LOOP + .4f) / .36f)
+        val cx = -60f
+        val cy = -2f
+        val size = 128f
+
+        // The easel and everything painted so far.
+        line(c, 57f, -66f, 24f, 63f, 6f, 0xffbd8655.toInt())
+        line(c, 57f, -66f, 92f, 63f, 6f, 0xffbd8655.toInt())
+        panel(c, 8f, -50f, 97f, 89f, 7f, deep)
+        panel(c, 11f, -47f, 91f, 83f, 5f, 0xfffff6e4.toInt())
+        c.save()
+        c.clipRect(11f, -47f, 102f, 36f)
+        for (i in 0 until min(stage, hues.size)) {
+            shape(i)
+            tint(hues[i], fade)
+            c.drawPath(path, p)
+        }
+        var tipX = -26f
+        var tipY = 34f
+        if (painting) {
+            shape(stage)
+            sweeps()
+            measure.setPath(zigzag, false)
+            measure.getPosTan(measure.length * done, spot, null)
+            tipX += (spot[0] - tipX) * brushOn
+            tipY += (min(spot[1], 31f) - tipY) * brushOn
+            if (done > 0f) {
+                stroke.rewind()
+                measure.getSegment(0f, measure.length * done, stroke, true)
+                c.save()
+                c.clipPath(path)
+                tint(hues[stage])
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 9f
+                c.drawPath(stroke, p)
+                c.restore()
+            }
+        }
+        c.restore()
+        panel(c, 3f, 38f, 108f, 6f, 3f, 0xffdba567.toInt())
+
+        // Two small swirls while the brush is in the paint.
+        val dip = if (painting) hold(local, .06f, .16f, .38f, .5f) else 0f
+        if (!painting) {
+            tipX += (4f - tipX) * proud
+            tipY += (-34f - tipY) * proud
+        }
+        tipX += 4 * dip * sin(local * 26f)
+        tipY += 2 * dip * cos(local * 26f)
+        // Hold the brush further back for the far side of the canvas.
+        val gripX = tipX - 25f - (tipX - 22f).coerceAtLeast(0f) * .42f + 4f * proud
+        val gripY = tipY + 17f + 8f * proud
+        pose(blu, t, 5f)
+        blu.pose.apply {
+            roll = 2.4f * brushOn * sin(local * 9f) - 3f * proud
+            lean = 4f * brushOn
+            gazeX = (tipX * .12f).coerceIn(-6f, 9f)
+            gazeY = (tipY * .2f).coerceIn(-7f, 9f)
+            lift += 8f * proud * abs(sin(beat * 7f))
+            grin += .5f * proud
+            if (proud > 0f) openRight = min(openRight, 1f - proud)
+        }
+        touch(blu, false, -53f, 40f, cx, cy, size)
+        touch(blu, true, gripX, gripY, cx, cy, size)
+        blu.draw(c, cx, cy, size) {
+            // The palette rests on the left palm.
+            tint(0xffffd293.toInt())
+            it.drawOval(-62f, 27f, -14f, 52f, p)
+            tint(0xffd9a765.toInt())
+            it.drawCircle(-49f, 44f, 3f, p)
+            for (i in hues.indices) {
+                tint(hues[i])
+                it.drawCircle(-47f + i * 8.5f, 33f + 3 * sin(i * 1.4f), 3.9f, p)
+            }
+            line(it, gripX - 7, gripY + 5, tipX - 6, tipY + 4.2f, 4.2f, deep)
+            line(it, tipX - 10, tipY + 7, tipX - 5, tipY + 3.5f, 5f, 0xfffaf1ff.toInt())
+            tint(hues[min(stage, hues.lastIndex)])
+            it.drawCircle(tipX - 1, tipY + .6f, 4.2f, p)
+        }
+        glint(c, 26f, -58f, 7f * proud, gold)
+        glint(c, 108f, -45f, 5.5f * proud, lavender)
+        glint(c, 98f, 48f, 4.5f * proud, mint)
+    }
+
+    private fun file(c: Canvas, x: Float, y: Float, turn: Float, scale: Float) {
+        if (scale <= .02f) return
+        c.save()
+        c.translate(x, y)
+        c.rotate(turn)
+        c.scale(scale, scale)
+        panel(c, -13f, -16f, 26f, 32f, 5.5f, deep)
+        panel(c, -11.3f, -14.3f, 22.6f, 28.6f, 4.3f, 0xfffaf6ff.toInt())
+        panel(c, -8f, -11f, 16f, 12f, 2.5f, lavender)
+        tint(gold)
+        c.drawCircle(3.5f, -7f, 2.3f, p)
+        line(c, -7f, 5f, 7f, 5f, 1.9f, deep)
+        line(c, -7f, 9.5f, 2f, 9.5f, 1.8f, deep)
+        c.restore()
+    }
+
+    /** Blu lifts a file out of a phone, throws it, and the other Blu catches it in both hands. */
+    private fun share(c: Canvas, t: Float, receiving: Boolean, copies: Int) {
+        if (receiving) c.scale(-1f, 1f)
+        val n = if (copies >= 2) 2 else 1
+        val beat = t % SHARE_LOOP
+        val lift = Arrival.ease((beat - .1f) / .55f)
+        val crouch = hold(beat, .68f, .88f, .92f, 1.04f)
+        val throwing = hold(beat, .92f, 1.06f, 1.2f, 1.6f)
+        val air = beat >= 1.02f
+        val cx = -84f
+        val cy = 0f
+        val size = 108f
+        val fileX = cx
+        val fileY = 45f - 24f * lift + 5f * crouch
+        pose(blu, t, 3f)
+        blu.pose.apply {
+            stretch = -.07f * crouch + .06f * throwing
+            roll = -5f * crouch + 6f * throwing
+            lean = 7f * throwing
+            grin += .3f * throwing
+            gazeX = 2f + 5f * Arrival.ease((beat - .6f) / .3f)
+            gazeY = if (air) -3f else 9f - 7f * lift
+        }
+        val grip = hold(beat, 0f, .16f, .98f, 1.1f)
+        touch(blu, false, fileX - 14f, fileY + 3, cx, cy, size, grip)
+        touch(blu, true, fileX + 14f, fileY + 3, cx, cy, size, grip)
+        // Both arms follow through towards the other phone.
+        touch(blu, false, cx + 16f, 17f, cx, cy, size, throwing)
+        touch(blu, true, cx + 53f, -9f, cx, cy, size, throwing)
+        blu.draw(c, cx, cy, size) {
+            if (!air) file(it, fileX, fileY, -7f * crouch, .55f + .45f * lift)
+            phone(it, cx, 52f, .92f)
+        }
+        for (i in 0 until n) {
+            val other = others[i]
+            val small = if (n == 1) 108f else 76f
+            val k = small / 108f
+            val ox = 84f
+            val oy = if (n == 1) 0f else -42f + i * 80f
+            val start = 1.02f + i * .1f
+            val fly = ((beat - start) / .72f).coerceIn(0f, 1f)
+            val caught = beat - start - .72f
+            val ready = hold(beat, start + .1f, start + .45f, start + .72f, start + .9f)
+            val hug = hold(caught, -.06f, .1f, .8f, 1.0f)
+            val tuck = Arrival.ease((caught - .75f) / .4f)
+            val hop = hold(caught, .05f, .2f, .3f, .55f)
+            val holdY = oy + (19f - 3f * hop + 24f * tuck) * k
+            pose(other, t + .55f + i, -4f)
+            other.pose.apply {
+                this.lift += 11f * hop
+                grin += .55f * hug
+                stretch = -.06f * hold(caught, -.02f, .05f, .08f, .2f)
+                roll *= .4f
+                gazeX = -7f + 5f * hug
+                gazeY = if (caught > 0f) 7f else -5f + 6 * fly
+            }
+            touch(other, false, ox - 52f * k, oy + 1f * k, ox, oy, small, ready * (1 - hug))
+            touch(other, true, ox - 12f * k, oy + 20f * k, ox, oy, small, ready * (1 - hug))
+            touch(other, false, ox - 14f * k, holdY + 3 * k, ox, oy, small, hug)
+            touch(other, true, ox + 14f * k, holdY + 3 * k, ox, oy, small, hug)
+            other.draw(c, ox, oy, small) {
+                if (caught >= 0f) file(it, ox, holdY, 5f * hug * sin(t * 6f), k * (1f - tuck))
+                phone(it, ox, oy + 52f * k, .92f * k)
+            }
+            if (fly > 0f && fly < 1f) {
+                val endY = oy + 19f * k
+                val arch = if (i == 0) 58f else 24f
+                fun at(u: Float) {
+                    spot[0] = cx + 47f + (ox - cx - 47f) * u
+                    spot[1] = -12f + (endY + 12f) * u - arch * sin(PI.toFloat() * u)
                 }
-            )
-            c.drawCircle(-110f + i * 11, 17f, 4.2f, p)
+                // A short trail shows the direction without covering the file.
+                for (j in 1..6) {
+                    val u = fly - j * .045f
+                    if (u <= 0f) continue
+                    at(u)
+                    tint(accent, .6f - j * .09f)
+                    c.drawCircle(spot[0], spot[1], 4.2f - j * .5f, p)
+                }
+                at(fly)
+                file(c, spot[0], spot[1], -14f + 374f * Arrival.ease(fly), 1f + (k - 1f) * fly)
+            }
+            glint(c, ox - 34f * k, oy - 26f * k, 8f * hop * k, gold)
+            glint(c, ox + 35f * k, oy - 31f * k, 6f * hop * k, mint)
         }
     }
 
@@ -393,5 +736,12 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
             blu.draw(c, 0f, -5f, 119f)
             phone(c, 0f, 37f, 1.23f)
         }
+    }
+
+    internal companion object {
+        const val SHOP_LOOP = 4.8f
+        const val STROKE = 1.75f
+        const val PAINT_LOOP = STROKE * 4 + 2.2f
+        const val SHARE_LOOP = 3.3f
     }
 }

@@ -255,6 +255,33 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private var touchX = 0f
     private var touchY = 0f
     private var lastTouch = -3f
+    private var holding = false
+    private var released = -3f
+    private var fingerX = 0f
+    private var fingerY = 0f
+    private var press = 0f
+
+    /** Blu squishes under a finger, reaches for it, then wobbles like jelly when it lifts. */
+    private fun squish(pose: dev.mufasaxz.freefall.control.BluPose, age: Float, x: Float, y: Float) {
+        val since = age - released
+        if (!holding && since in 0f..1.1f)
+            pose.stretch += .1f * exp(-4.6f * since) * sin(since * 19f)
+        if (press < .01f || size <= 0f) return
+        val u = (80f + (fingerX - x) * 160f / size).coerceIn(4f, 156f)
+        val v = (80f + (fingerY - y) * 160f / size).coerceIn(26f, 128f)
+        pose.stretch -= .1f * press
+        pose.roll += (u - 80f) * .07f * press
+        pose.gazeX += ((u - 80f) * .16f - pose.gazeX) * press * .8f
+        pose.gazeY += ((v - 70f) * .13f - pose.gazeY) * press * .8f
+        pose.grin += (.6f - pose.grin).coerceAtLeast(0f) * press
+        if (u >= 80f) {
+            pose.rightX += (u + 6 - pose.rightX) * press * .85f
+            pose.rightY += (v + 5 - pose.rightY) * press * .85f
+        } else {
+            pose.leftX += (u - 6 - pose.leftX) * press * .85f
+            pose.leftY += (v + 5 - pose.leftY) * press * .85f
+        }
+    }
     private var size = 0f
     var live = false
         set(value) {
@@ -322,12 +349,22 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 event.actionMasked == MotionEvent.ACTION_MOVE
         ) {
             pressed = elapsed()
+            holding = true
+            fingerX = event.x
+            fingerY = event.y
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 lastTouch = pressed
                 touchX = event.x
                 touchY = event.y
             }
             look = (event.x / width.coerceAtLeast(1) * 2 - 1).coerceIn(-1f, 1f)
+        }
+        if (
+            event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            holding = false
+            released = elapsed()
         }
         return super.onTouchEvent(event)
     }
@@ -499,6 +536,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
                 if (age - tapped < .22f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
             }
+            press += ((if (holding) 1f else 0f) - press) * (if (animate) 1 - exp(-step * 16f) else 0f)
+            if (animate && !motion.visible) squish(pose, age, x, y)
             if (motion.visible) motion.pose(pose, age)
             if (chat || greeting) atmosphere(canvas, x, y, t, flight)
             if (animate && lesson != 0 && age < 1.7f) orbit(canvas, x, y, age)
