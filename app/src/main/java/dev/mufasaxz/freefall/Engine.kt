@@ -2350,6 +2350,7 @@ class Engine(private val sky: Sky) {
         pkg: String,
         app: String,
         entry: (() -> Intent?)? = null,
+        who: String? = null,
         task: suspend Navigation.() -> Unit,
     ) {
         val service =
@@ -2368,9 +2369,25 @@ class Engine(private val sky: Sky) {
         sequence =
             scope.launch {
                 try {
-                    Navigation(service, pkg).task()
+                    var nav = Navigation(service, pkg)
+                    try {
+                        nav.task()
+                    } catch (e: Navigation.Changed) {
+                        if (!canRepeat(nav, e, who) || e is Navigation.Missing) throw e
+                        // Most stops are a slow page or a moved control. Start over once, quietly.
+                        delay(450)
+                        if (root?.packageName?.toString() != pkg)
+                            sky.packageManager.getLaunchIntentForPackage(pkg)?.let { launch(it) }
+                        nav = Navigation(service, pkg)
+                        try {
+                            nav.task()
+                        } catch (again: Navigation.Changed) {
+                            if (!canRepeat(nav, again, who) || again is Navigation.Missing) throw again
+                            stuck(again.message.orEmpty(), who)
+                        }
+                    }
                 } catch (e: Navigation.Missing) {
-                    notFound(e.query)
+                    notFound(who ?: e.query)
                 } catch (e: Navigation.Changed) {
                     status(e.message.orEmpty())
                 } catch (e: Exception) {
@@ -2380,6 +2397,33 @@ class Engine(private val sky: Sky) {
                     service.cursor.rest()
                 }
             }
+    }
+
+    /** After Send, a refusal or a lock, starting over could repeat something. */
+    private fun canRepeat(nav: Navigation, e: Navigation.Changed, who: String? = null) =
+        !nav.sent &&
+            (who != null || !nav.committed) &&
+            e !is Navigation.Halt &&
+            sky.unlocked &&
+            !sky.guide
+
+    /** Two honest attempts failed. Say what happened and let the person carry on from here. */
+    private fun stuck(reason: String, who: String?) {
+        if (who != null) return notFound(who, "$reason Say “try again”, or tell me another name.")
+        val request = lastRequest
+        if (remoteOwner != null || asks >= 2 || request.isBlank()) return status(reason)
+        question("$reason Say “try again”, or tell me another way.", true) { kind, words ->
+            when (kind) {
+                Reply.Kind.RETRY -> {
+                    asks++
+                    amending = true
+                    run(request)
+                    amending = false
+                }
+                Reply.Kind.NAME -> run(words)
+                else -> status("Okay, I left it.")
+            }
+        }
     }
 
     /** “Click on this, then on that” in any app or website. Floating Blu becomes the pointer. */
@@ -3000,15 +3044,44 @@ class Engine(private val sky: Sky) {
         sequence?.cancel()
         sequence =
             scope.launch {
-                try {
-                    status(Navigation(service, pkg).selectRecipient(name, image, documentName))
-                } catch (e: Exception) {
-                    ensureActive()
-                    status(
-                        (e as? Navigation.Changed)?.message
-                            ?: "Select $name and check before sending."
-                    )
+                var who = name
+                var quiet = true
+                var asked = 0
+                while (true) {
+                    val nav = Navigation(service, pkg)
+                    try {
+                        status(nav.selectRecipient(who, image, documentName))
+                        break
+                    } catch (e: Navigation.Changed) {
+                        if (!canRepeat(nav, e, who)) {
+                            status(e.message.orEmpty())
+                            break
+                        }
+                        if (quiet && e !is Navigation.Missing) {
+                            quiet = false
+                            delay(450)
+                            if (root?.packageName?.toString() == pkg) continue
+                        }
+                        // The file is still waiting in the app, so a name is all that is needed.
+                        val answer =
+                            if (remoteOwner != null || asked++ >= 2) null
+                            else
+                                askInside(
+                                    if (e is Navigation.Missing) "I couldn’t find $who. What name should I look for?"
+                                    else "${e.message} Say “try again”, or tell me the name."
+                                )
+                        if (answer == null || answer.first !in setOf(Reply.Kind.NAME, Reply.Kind.RETRY)) {
+                            status(if (answer == null) e.message.orEmpty() else "Okay, I left it.")
+                            break
+                        }
+                        if (answer.first == Reply.Kind.NAME) who = answer.second
+                    } catch (e: Exception) {
+                        ensureActive()
+                        status("Select $who and check before sending.")
+                        break
+                    }
                 }
+                service.cursor.rest()
             }
     }
 
@@ -3077,7 +3150,7 @@ class Engine(private val sky: Sky) {
         val saved =
             if (current) null
             else ({ ChatContact.open(sky, requested.pkg, requested.recipient) })
-        navigate(requested.pkg, app, saved) {
+        navigate(requested.pkg, app, saved, requested.recipient.takeUnless { current }) {
             lastDraft = null
             lastConversation = null
             val (window, matchedName) = chat(requested, current)
