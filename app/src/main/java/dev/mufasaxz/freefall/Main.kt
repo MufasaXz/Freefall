@@ -1603,7 +1603,13 @@ class Main : ComponentActivity() {
         nanoLabel?.text = sky.engine.nanoState
         meter?.refresh()
         voiceLabel?.text = if (live) "End session" else "Enable hands-free voice"
-        modeLabel?.text = if (sky.guide) "Guiding" else "Guide"
+        modeLabel?.apply {
+            // The tour stays one tap away until it has been watched to the end.
+            text = if (sky.guide) "Guiding" else "Guide"
+            contentDescription = if (sky.guide) "Guide mode is on" else "Watch Blu’s guide"
+            visibility =
+                if (sky.guide || !prefs.getBoolean("tourDone", false)) View.VISIBLE else View.GONE
+        }
         val send = !editor?.text.isNullOrBlank()
         composer?.active = send
         mic?.setImageResource(
@@ -2329,7 +2335,13 @@ class Main : ComponentActivity() {
                     gravity = Gravity.CENTER
                     background = glass(24)
                     isFocusable = true
-                    setOnClickListener { chooseMode() }
+                    setOnClickListener {
+                        if (sky.guide) chooseMode()
+                        else {
+                            tourStep = 0
+                            showPage("tour")
+                        }
+                    }
                 }
             modeLabel = mode
             row.addView(mode, LinearLayout.LayoutParams(dp(74), dp(48)).apply { marginEnd = dp(8) })
@@ -3442,8 +3454,10 @@ class Main : ComponentActivity() {
             } else narrate(step.voice, 420L)
         }
         fun forward() {
-            if (tourStep == steps.lastIndex) endTour()
-            else {
+            if (tourStep == steps.lastIndex) {
+                prefs.edit().putBoolean("tourDone", true).apply()
+                endTour()
+            } else {
                 tourStep++
                 open()
             }
@@ -4608,6 +4622,9 @@ class Main : ComponentActivity() {
                 sky.generatedReply("I’m here. What would you like to do next?")
             }
             voice.setting(R.drawable.bubble, "Voice examples") { showPage("help") }
+            behavior.setting(R.drawable.tune, "Who taps", if (sky.guide) "Blu points, you tap" else "Blu taps for you") {
+                chooseMode()
+            }
             voice.setting(R.drawable.wave, "Take the tour", "Blu shows you the main features") {
                 tourStep = 0
                 showPage("tour")
@@ -5316,7 +5333,7 @@ class Main : ComponentActivity() {
         if (Commands.isDefaultWake(sky.wake)) text("You can also say “Hey Blu”.")
         tag("DRIVE & GUIDE")
         text(
-            "Tap Guide on Home to choose who taps. Say “Highlight Search” to see a target. Say “stop” to take over."
+            "Open Settings, then Who taps, to choose who taps. Say “Highlight Search” to see a target. Say “stop” to take over."
         )
         text("Say “Show numbers”, then “Tap three”. Use “Hide numbers” to clear them.")
         text("Open Telegram, search for Study, open it, and read the latest post.")
@@ -5347,7 +5364,7 @@ class Main : ComponentActivity() {
         for ((name, example) in
             listOf(
                 "BLU’S POINTER" to
-                    "Click on Library then click on Albums • Click on Compose then type hello • Click on Photos on Phone 2",
+                    "Click on Library then click on Albums • Click on Compose then type hello • Type lo-fi beats and click Search • Search Nova on Instagram and follow this user • Open message, type hi and send • Click on Photos on Phone 2",
                 "IN ANY APP" to
                     "Say the names of visible controls. Try “Select Library then open Albums” or “Fill Title with Weekend plans”.",
                 "CHATS" to

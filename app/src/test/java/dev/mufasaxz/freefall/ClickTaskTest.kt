@@ -26,6 +26,12 @@ class ClickTaskTest {
                 is ClickTask.Scroll -> if (it.down) "<down>" else "<up>"
                 is ClickTask.Write -> "<${it.text}>"
                 ClickTask.Back -> "<back>"
+                is ClickTask.Submit -> if (it.search) "<go search>" else "<enter>"
+                is ClickTask.Search -> "<find ${it.query}>"
+                is ClickTask.Follow -> "<follow ${it.name}>"
+                is ClickTask.Launch -> "<open ${it.app}>"
+                ClickTask.Message -> "<message>"
+                ClickTask.Send -> "<send>"
             }
         }
 
@@ -54,6 +60,41 @@ class ClickTaskTest {
                 "open Maps then tap Search",
                 "what is a click",
             )) assertNull(other, ClickTask.parse(other))
+    }
+
+    @Test
+    fun typingSearchingFollowingAndSendingJoinTheSameRequest() {
+        for ((text, steps) in
+            mapOf(
+                "click on Search then type lo-fi beats and press enter" to listOf("Search", "<lo-fi beats>", "<enter>"),
+                "click Search, type Nova Lane and click search on the keyboard" to listOf("Search", "<Nova Lane>", "<go search>"),
+                "type Nova Lane and search" to listOf("<Nova Lane>", "<go search>"),
+                "type this name: Nova Lane then click search" to listOf("<Nova Lane>", "<go search>"),
+                "search" to listOf("<go search>"),
+                "search Nova Lane and follow this user" to listOf("<find Nova Lane>", "<follow >"),
+                "open Instagram then search Nova Lane then follow them" to listOf("<open Instagram>", "<find Nova Lane>", "<follow >"),
+                "follow this user" to listOf("<follow >"),
+                "follow Nova Lane" to listOf("<follow Nova Lane>"),
+                "Nova Lane ko follow karo" to listOf("<follow Nova Lane>"),
+                "open message and type Are you free and send" to listOf("<message>", "<Are you free>", "<send>"),
+                "follow this user and message them then type hi and send it" to listOf("<follow >", "<message>", "<hi>", "<send>"),
+                "click on Dev then send see you at six" to listOf("Dev", "<see you at six>", "<send>"),
+                "click Search then type rock and open air then press enter" to listOf("Search", "<rock and open air>", "<enter>"),
+            )) assertEquals(text, steps, names(text))
+        for (other in
+            listOf(
+                "follow up with Maya", "follow the recipe", "send it", "send", "press enter",
+                "open Maps", "search for tall mountains", "message Maya hello", "open messages",
+                "what does follow mean", "open Google and search for Lonavala then open the first result",
+            )) assertNull(other, ClickTask.parse(other))
+        assertEquals(2, ClickTask.followState("Follow @nova"))
+        assertEquals(1, ClickTask.followState("Following"))
+        assertEquals(0, ClickTask.followState("Followers 210"))
+        assertTrue(ClickTask.sendButton("", "app:id/send_button"))
+        assertFalse(ClickTask.sendButton("Send money", "app:id/send_money"))
+        assertFalse(ClickTask.sendButton("Send gift", "app:id/send"))
+        assertTrue(PhoneTask.allowed("open message and type hi and send"))
+        assertTrue(PhoneTask.allowed("follow this user"))
     }
 
     @Test
@@ -149,6 +190,88 @@ class ClickTaskTest {
         assertTrue(runBlocking { miss.await() }.exceptionOrNull() is Clicker.Stop)
         assertEquals(2, pressed.size)
         host.destroy()
+    }
+
+    @Test
+    fun searchFollowMessageAndSendRunOnThePagesTheyOpen() {
+        val screen = Robolectric.buildService(Screen::class.java).create().get()
+        val sky = screen.application as Sky
+        sky.screen = screen
+        sky.prefs.edit().putBoolean("review", false).apply()
+        val clock = shadowOf(Looper.getMainLooper())
+        val log = mutableListOf<String>()
+        val seal = Node::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType)
+        fun node(label: String, y: Int, x: Int = 10, edit: Boolean = false, id: String? = null, tap: (() -> Unit)? = null): Node {
+            val n = Node.obtain()
+            n.packageName = "example.social"
+            if (!edit) n.text = label else n.hintText = label
+            n.viewIdResourceName = id
+            n.isVisibleToUser = true
+            n.isEnabled = true
+            n.isEditable = edit
+            n.isFocused = edit
+            n.isClickable = tap != null || edit
+            n.setBoundsInScreen(Rect(x, y, x + 290, y + 60))
+            shadowOf(n).setRefreshReturnValue(true)
+            shadowOf(n).setOnPerformActionListener { action, args ->
+                when {
+                    action == Node.ACTION_CLICK && tap != null -> { log += label; tap(); true }
+                    action == Node.ACTION_SET_TEXT && edit -> {
+                        seal.invoke(n, false)
+                        n.text = args!!.getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                        n.isShowingHintText = false
+                        seal.invoke(n, true)
+                        log += "typed ${n.text}"
+                        true
+                    }
+                    else -> action == Node.ACTION_FOCUS
+                }
+            }
+            return n
+        }
+        fun page(vararg rows: List<Node>) {
+            val root = node("", 0)
+            root.setBoundsInScreen(Rect(0, 0, 720, 1600))
+            for (row in rows) {
+                val box = node("", row.minOf { it.rect().top })
+                box.setBoundsInScreen(Rect(0, row.minOf { it.rect().top }, 720, row.maxOf { it.rect().bottom }))
+                row.forEach { shadowOf(box).addChild(it); seal.invoke(it, true) }
+                shadowOf(root).addChild(box)
+                seal.invoke(box, true)
+            }
+            seal.invoke(root, true)
+            shadowOf(screen).setRootInActiveWindow(root)
+        }
+        fun chat(sent: Boolean = false) {
+            page(listOf(node("Message…", 1400, edit = true), node("", 1400, 400, id = "app:id/send_button") { chat(true) }),
+                listOf(node("Send money", 1300) { log += "WRONG" }))
+            if (sent) log += "sent"
+        }
+        fun profile(following: Boolean) {
+            page(listOf(node("Nova Lane", 200)),
+                listOf(node(if (following) "Following" else "Follow", 300) { profile(true) }, node("Message", 300, 400) { chat() }))
+        }
+        fun results() =
+            page(
+                listOf(node("Search", 60, edit = true), node("Search", 60, 400) {}),
+                listOf(node("Nova Lake", 200) {}, node("Follow", 200, 400) { log += "WRONG" }),
+                listOf(node("Nova Lane", 300) { profile(false) }, node("Follow", 300, 400) { log += "right"; profile(true) }),
+            )
+        fun run(text: String): Result<String> {
+            val job = CoroutineScope(Dispatchers.Main).async {
+                runCatching { Clicker(sky, screen).run(requireNotNull(ClickTask.parse(text))) }
+            }
+            repeat(150) { if (!job.isCompleted) clock.idleFor(Duration.ofMillis(200)) }
+            assertTrue(text, job.isCompleted)
+            @OptIn(ExperimentalCoroutinesApi::class) return job.getCompleted()
+        }
+        page(listOf(node("Search", 60, 400) { results() }))
+        assertEquals("Followed.", run("click on Search then type Nova Lane and search then follow Nova Lane").getOrThrow())
+        assertTrue(log.toString(), "typed Nova Lane" in log && "right" in log && "WRONG" !in log)
+        assertEquals("You already follow them.", run("follow this user").getOrThrow())
+        log.clear()
+        assertEquals("Sent.", run("open message and type Are you free and send").getOrThrow())
+        assertEquals(listOf("Message", "typed Are you free", "", "sent"), log)
     }
 
     @Test

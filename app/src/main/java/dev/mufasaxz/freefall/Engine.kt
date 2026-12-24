@@ -2319,11 +2319,29 @@ class Engine(private val sky: Sky) {
         }
         if (request.steps.any { it is ClickTask.Click && it.name.isEmpty() })
             return status("Say the name of each thing you want me to click.")
+        var task = request
+        var app = (first as? ClickTask.Launch)?.app
+        if (first is ClickTask.Search) {
+            // “Search Nova on Instagram and follow them” names the app after the query.
+            val named = Regex("""(?i)^(.+) (?:on|in) (.{2,40})$""").matchEntire(first.query)
+            if (named != null && appIntent(named.groupValues[2], false) != null) {
+                app = named.groupValues[2]
+                task = ClickTask(listOf(ClickTask.Search(named.groupValues[1])) + request.steps.drop(1))
+            }
+        }
         sky.show("On it…")
+        val old = root?.packageName?.toString()
+        if (app != null) {
+            val intent = appIntent(app) ?: return status("I couldn’t match “$app” to an installed app.")
+            launch(intent, "Opening $app.")
+        }
+        val target = app?.let { appIntent(it)?.component?.packageName }
         sequence =
             scope.launch {
                 try {
-                    status(Clicker(sky, service).run(request))
+                    if (target != null && old != target)
+                        service.settle(9000) { root?.packageName?.toString() == target }
+                    status(Clicker(sky, service).run(task))
                 } catch (e: Clicker.Stop) {
                     status(e.message.orEmpty())
                 } catch (e: Exception) {

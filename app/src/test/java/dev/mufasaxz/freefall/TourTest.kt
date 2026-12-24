@@ -56,6 +56,8 @@ class TourTest {
             idle(20)
         }
         assertFalse("Skip" in texts())
+        // Watched to the end, so Home no longer offers it.
+        assertFalse("Guide" in texts())
         assertTrue(texts().none { "whale" in it })
     }
 
@@ -67,6 +69,8 @@ class TourTest {
         assertTrue(Tour.ASK.title in texts())
         tap("Skip")
         assertFalse(Tour.ASK.title in texts())
+        tap("Guide")
+        assertTrue(Tour.ASK.title in texts())
     }
 
     @Test

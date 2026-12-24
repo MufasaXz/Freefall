@@ -24,10 +24,25 @@ internal data class ClickTask(val steps: List<Step>) {
 
     data object Back : Step
 
+    /** Runs what was typed: the keyboard’s own key, or the page’s Search button. */
+    data class Submit(val search: Boolean) : Step
+
+    data class Search(val query: String) : Step
+
+    /** An empty name means the person whose page is open. */
+    data class Follow(val name: String) : Step
+
+    data object Message : Step
+
+    /** Presses Send for the text Blu has just typed. */
+    data object Send : Step
+
+    data class Launch(val app: String) : Step
+
     companion object {
         private val join =
             Regex(
-                """(?i)\s*(?:,\s*(?:and\s+)?then\s+|\s(?:and\s+)?then\s+|\s(?:phir|uske baad)\s+|(?:,\s*(?:and\s+)?|\sand\s+)(?=(?:(?:double |long )?(?:click|tap|press)|scroll|go back|type|write|enter)\b))"""
+                """(?i)\s*(?:,\s*(?:and\s+)?then\s+|\s(?:and\s+)?then\s+|\s(?:phir|uske baad)\s+|(?:,\s*(?:and\s+)?|\sand\s+)(?=(?:(?:double |long )?(?:click|tap|press|hit)|scroll|go back|type|write|enter|search|follow|message|open)\b|send(?: (?:it|this|that|now|the message))?(?:$|,|\s(?:and|then)\b)|send (?!.*\b(?:to|on|via|in)\b)))"""
             )
         private val click =
             Regex(
@@ -54,39 +69,158 @@ internal data class ClickTask(val steps: List<Step>) {
                 """(?i)^(?:(?:a|an|one|my|some) )+(?:photo|photograph|picture|pic|selfie|image|video|snap)s?\b|^(?:photo|photograph|picture|pic|selfie|snap)$|^(?:enter|return)(?: key)?$|^(?:number |# ?)?\d{1,2}$|^\d+[, ]+\d+$|^(?:home|back|recents|recent apps)(?: button| key)?$"""
             )
 
+        private val enter =
+            Regex(
+                """(?i)^(?:(?:click|tap|press|hit)(?: (?:on|the))* )?(?:enter|return|go)(?: (?:key|button))?(?: (?:on|in|from) (?:the |my )?keyboard)?(?: (?:karo|kar do|dabao|daba do))?$"""
+            )
+        private val find =
+            Regex(
+                """(?i)^(?:(?:click|tap|press|hit)(?: (?:on|the))* )?search(?: (?:it|this|that|now|button|icon|key|karo|kar do))?(?: (?:on|in|from) (?:the |my )?keyboard)?$"""
+            )
+        private val query = Regex("""(?i)^search (?:for |up )?(.{1,120})$""")
+        private val follow =
+            Regex("""(?i)^(?:click |tap |press )?(?:on )?follow(?: (?:back|button))?(?: (.{1,60}))?$""")
+        private val followHindi = Regex("""(?i)^(.{1,60}?)(?: ko)? follow (?:karo|kar do|kardo|kar|kijiye)$""")
+        private val person =
+            Regex(
+                """(?i)^(?:him|her|them|it|this|that|(?:this|that|the) (?:user|person|account|page|profile|channel|creator|one|id|guy|girl)|is(?: user| bande)?|isko|ise)$"""
+            )
+        // “Follow up with Maya” and “follow the recipe” are not about an account.
+        private val advice =
+            Regex("""(?i)^(?:up|through|along|me|my|the|these|those|your|a|an|instructions?|directions?|steps?|if|when|how)\b""")
+        private val message =
+            Regex(
+                """(?i)^(?:open |click (?:on )?|tap (?:on )?)?(?:the |a |their |his |her )?(?:messages?|chat|dm)(?: (?:button|box|them|him|her|this user|this person))?$"""
+            )
+        private val send = Regex("""(?i)^send(?: (?:it|this|that|now|the message|karo|kar do|kardo))?$""")
+        private val say = Regex("""(?i)^(?:send|message) (.{1,220})$""")
+        private val open = Regex("""(?i)^(?:open|select|choose) (?:the |up )?(.{1,80})$""")
+        private val typing =
+            Regex("""(?i)^(?:(?:this|the|following) (?:name|text|message|word|username|user name)[:,]? |this[:,] ?)""")
+        private val literal = Regex("""(?i)^(?:search|follow|message|open) .+""")
+
+        /** Splits at the verbs, but leaves “rock and open air” whole inside dictated text. */
+        private fun split(text: String): List<String> {
+            val out = mutableListOf<String>()
+            var from = 0
+            var glue = ""
+            fun add(part: String) {
+                val last = out.lastOrNull()
+                if (
+                    last != null &&
+                        glue.trim().equals("and", true) &&
+                        (writing.matches(last) || say.matches(last) && !send.matches(last)) &&
+                        literal.matches(part) &&
+                        !find.matches(part)
+                )
+                    out[out.lastIndex] = last + glue + part
+                else out += part
+            }
+            for (hit in join.findAll(text)) {
+                add(text.substring(from, hit.range.first))
+                glue = hit.value
+                from = hit.range.last + 1
+            }
+            add(text.substring(from))
+            return out.map { it.trim() }.filter { it.isNotEmpty() }
+        }
+
         fun parse(raw: String): ClickTask? {
             val text = raw.trim().trimEnd('.', '!', '?', ',').replace(Regex("""\s+"""), " ")
             if (text.length !in 3..400 || NumberCommand.parse(text) != null) return null
-            val parts = text.split(join).map { it.trim() }.filter { it.isNotEmpty() }
+            // One typed line with Enter already has its own careful path.
+            if (KeyboardRequest.text(text) != null || KeyboardRequest.only(Commands.clean(text))) return null
+            val parts = split(text)
             if (parts.isEmpty() || parts.size > 10) return null
             val steps = mutableListOf<Step>()
             for ((i, part) in parts.withIndex()) {
-                val tap = click.matchEntire(part)
-                val step: Step? =
-                    when {
-                        tap != null ->
-                            named(
-                                tap.groupValues[2],
-                                when (tap.groupValues[1].trim().lowercase()) {
-                                    "double" -> Kind.DOUBLE
-                                    "long" -> Kind.HOLD
-                                    else -> Kind.TAP
-                                },
-                            )
-                        hindi.matches(part) -> named(hindi.matchEntire(part)!!.groupValues[1], Kind.TAP)
-                        // Only a request that began with a click may use the short forms.
-                        i == 0 -> null
-                        part.matches(Regex("(?i)(?:go )?back")) -> Back
-                        part.matches(Regex("(?i)scroll (?:up|down)(?: a (?:bit|little))?")) ->
-                            Scroll(part.contains("down", true))
-                        writing.matches(part) -> Write(writing.matchEntire(part)!!.groupValues[1])
-                        more.matches(part) -> named(more.matchEntire(part)!!.groupValues[1], Kind.TAP)
-                        else -> null
-                    }
-                steps += step ?: return null
+                val typed = steps.lastOrNull() is Write
+                when {
+                    enter.matches(part) -> steps += Submit(false)
+                    find.matches(part) ->
+                        steps +=
+                            if (typed || part.contains("keyboard", true) || i == 0 && part.startsWith("search", true))
+                                Submit(true)
+                            else Click("Search")
+                    send.matches(part) -> if (typed) steps += Send else return null
+                    message.matches(part) && (i > 0 || part.startsWith("open", true)) -> steps += Message
+                    else -> steps += step(part, i) ?: return null
+                }
+                // “Then send hello” both types it and sends it.
+                if (i > 0 && !send.matches(part) && !message.matches(part) && say.matches(part)) steps += Send
             }
-            return ClickTask(steps)
+            val social = steps.any { it is Follow || it is Message }
+            val good =
+                when (val first = steps.first()) {
+                    is Click -> true
+                    is Submit -> steps.size == 1 && first.search
+                    is Follow -> first.name.isEmpty() || steps.size > 1 || !advice.containsMatchIn(first.name)
+                    is Write -> steps.any { it is Submit || it is Send }
+                    is Message -> steps.any { it is Write }
+                    is Search,
+                    is Launch -> social && steps.size > 1
+                    else -> false
+                }
+            return if (good) ClickTask(steps) else null
         }
+
+        private fun step(part: String, i: Int): Step? {
+            fun followed(name: String): Follow? {
+                val bare = name.trim().trim('"', '“', '”')
+                if (person.matches(bare)) return Follow("")
+                return if (another.containsMatchIn(bare)) null else Follow(bare)
+            }
+            follow.matchEntire(part)?.let { return followed(it.groupValues[1].ifBlank { "this" }) }
+            followHindi.matchEntire(part)?.let { return followed(it.groupValues[1]) }
+            click.matchEntire(part)?.let {
+                return named(
+                    it.groupValues[2],
+                    when (it.groupValues[1].trim().lowercase()) {
+                        "double" -> Kind.DOUBLE
+                        "long" -> Kind.HOLD
+                        else -> Kind.TAP
+                    },
+                )
+            }
+            hindi.matchEntire(part)?.let { return named(it.groupValues[1], Kind.TAP) }
+            writing.matchEntire(part)?.let {
+                return Write(it.groupValues[1].replaceFirst(typing, "").trim('"', '“', '”').ifBlank { return null })
+            }
+            query.matchEntire(part)?.let { return Search(it.groupValues[1].trim('"', '“', '”')) }
+            open.matchEntire(part)?.let {
+                return if (i == 0) Launch(it.groupValues[1]) else named(it.groupValues[1], Kind.TAP)
+            }
+            // Only a request that has already begun may use the short forms.
+            if (i == 0) return null
+            say.matchEntire(part)?.let { return Write(it.groupValues[1].replaceFirst(typing, "")) }
+            if (part.matches(Regex("(?i)(?:go )?back"))) return Back
+            if (part.matches(Regex("(?i)scroll (?:up|down)(?: a (?:bit|little))?")))
+                return Scroll(part.contains("down", true))
+            return more.matchEntire(part)?.let { named(it.groupValues[1], Kind.TAP) }
+        }
+
+        private val private =
+            Regex("""(?i)\b(?:password|passcode|pin|otp|cvv|cvc|card number|bank|upi|security code|verification code|2fa)\b""")
+
+        /** Fields that only the person holding the phone should fill in. */
+        fun secret(field: String) = private.containsMatchIn(field)
+
+        /** 2 is a button that follows, 1 says they are followed already, 0 is neither. */
+        fun followState(label: String): Int {
+            val a = key(label)
+            return when {
+                a == "follow" || a.startsWith("follow ") && !a.startsWith("follow up") -> 2
+                a == "following" || a == "requested" || a == "unfollow" || a.startsWith("following ") || a.startsWith("unfollow ") -> 1
+                else -> 0
+            }
+        }
+
+        private val sends = Regex("""^send(?: (?:message|now|button|btn|sms|mms|text message|text|dm|reply|icon|view))*$""")
+
+        fun sendButton(label: String, id: String) =
+            sends.matches(key(label)) ||
+                sends.matches(key(id.substringAfterLast('/').replace('_', ' '))) &&
+                    !Regex("(?i)gift|money|file|photo|location").containsMatchIn(label)
 
         private fun named(raw: String, kind: Kind): Click? {
             var name = raw.trim().trim('"', '“', '”', '\'')
@@ -191,6 +325,7 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
             screen.settle(3200) { root() != null }
         }
         if (root() == null) throw Stop("Open the app or page you want me to click in.")
+        var known = false
         try {
             for ((i, step) in task.steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -201,6 +336,12 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
                     is ClickTask.Scroll ->
                         if (!scroll(step.down)) throw Stop("There’s nothing more to scroll here.")
                     is ClickTask.Write -> write(step.text)
+                    is ClickTask.Submit -> submit(step.search)
+                    is ClickTask.Search -> search(step.query)
+                    is ClickTask.Follow -> if (!follow(step.name)) known = true
+                    is ClickTask.Launch -> screen.awaitUpdate(400)
+                    ClickTask.Message -> message()
+                    ClickTask.Send -> send(typed)
                     ClickTask.Back -> {
                         screen.acted()
                         screen.performGlobalAction(
@@ -213,8 +354,121 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
         } finally {
             screen.cursor.rest()
         }
-        val last = task.steps.lastOrNull { it is ClickTask.Click } as? ClickTask.Click
-        return if (task.steps.size == 1 && last != null) "Clicked ${last.name}." else "Done."
+        return when (val last = task.steps.last()) {
+            is ClickTask.Send -> "Sent."
+            is ClickTask.Follow -> if (known) "You already follow them." else "Followed."
+            is ClickTask.Click -> if (task.steps.size == 1) "Clicked ${last.name}." else "Done."
+            else -> "Done."
+        }
+    }
+
+    private var typed = ""
+
+    private fun fields() =
+        root()?.let { screen.nodes(it) }.orEmpty().filter {
+            it.isEditable && it.isEnabled && it.isVisibleToUser && !it.isPassword
+        }
+
+    private fun about(node: Node) =
+        listOf(node.label(), node.hintText.text(), node.viewIdResourceName.text().substringAfterLast('/').replace('_', ' '))
+            .joinToString(" ")
+
+    private suspend fun submit(search: Boolean) {
+        var field: Node? = null
+        screen.settle(1800) {
+            field = fields().singleOrNull { it.isFocused }
+            field?.text?.isNotBlank() == true
+        }
+        val node = field
+        val text = node?.takeUnless { it.isShowingHintText }?.text?.toString().orEmpty()
+        val before = root()?.let { r -> screen.nodes(r).map { it.label() } }
+        if (node != null && text.isNotBlank()) {
+            screen.cursor.fly(node.rect())
+            screen.cursor.arrive()
+            screen.cursor.press()
+            if (screen.submitEditor(node, text, search)) {
+                screen.settle(1600) { root()?.let { r -> screen.nodes(r).map { it.label() } } != before }
+                return
+            }
+        }
+        // Some pages only offer a button.
+        val button =
+            look(ClickTask.Click("Search")).filter { it.node?.isEditable != true && ClickTask.score(it.label, "Search") >= 96 }
+        if (button.isEmpty()) throw Stop(if (text.isBlank()) "Type something first." else "I typed it, but this page has no Search or Enter.")
+        click(ClickTask.Click("Search"), button.last())
+    }
+
+    private suspend fun search(query: String) {
+        fun box() =
+            fields().let { all ->
+                all.firstOrNull { about(it).contains("search", true) } ?: all.singleOrNull { it.isFocused }
+            }
+        // A search tab often opens a page with the real box on it.
+        repeat(2) {
+            if (box() == null) {
+                click(ClickTask.Click("Search", 1))
+                screen.settle(2200) { box() != null }
+            }
+        }
+        write(query, box() ?: throw Stop("I can’t find the search box here."))
+        submit(true)
+        screen.awaitUpdate(600)
+    }
+
+    /** Returns false when the account was followed before Blu got there. */
+    private suspend fun follow(name: String): Boolean {
+        fun state(want: Int) =
+            root()?.let { screen.nodes(it) }.orEmpty().filter {
+                it.isEnabled && it.isVisibleToUser && !it.rect().isEmpty && ClickTask.followState(it.label()) == want
+            }.distinctBy { (press(it) ?: it).rect() }
+        fun belongs(node: Node): Boolean {
+            if (name.isEmpty() || ClickTask.score(node.label().substringAfter(' ', ""), name) >= 60) return true
+            // The row around the button says whose it is. Stop before a row that holds several.
+            return generateSequence(node.parent) { it.parent }.take(4)
+                .takeWhile { row -> screen.nodes(row).count { ClickTask.followState(it.label()) > 0 } <= 1 }
+                .any { row -> screen.nodes(row).any { ClickTask.score(it.label(), name) >= 60 } }
+        }
+        for (round in 0..1) {
+            var found = emptyList<Node>()
+            var done = false
+            screen.settle(if (round == 0) 3000 else 5000) {
+                found = state(2).filter(::belongs)
+                done = found.isEmpty() && state(1).any(::belongs)
+                found.isNotEmpty() || done
+            }
+            if (done) return false
+            if (found.isNotEmpty()) {
+                val step = ClickTask.Click("Follow")
+                click(step, pick(step, found.map { Target(it.label(), it.rect(), it, true) }), true)
+                return true
+            }
+            if (round == 0 && name.isNotEmpty()) click(ClickTask.Click(name)) else break
+        }
+        throw Stop("I can’t see a Follow button here.")
+    }
+
+    private suspend fun message() {
+        fun composer() = fields().any { !about(it).contains("search", true) }
+        if (composer()) return
+        click(ClickTask.Click("Message"))
+        if (!screen.settle(5000) { composer() }) throw Stop("The chat didn’t open.")
+    }
+
+    private suspend fun send(text: String) {
+        fun box() = fields().firstOrNull { !it.isShowingHintText && it.text?.toString()?.trim() == text.trim() }
+        if (text.isBlank() || box() == null) throw Stop("The message changed, so I didn’t send it.")
+        var buttons = emptyList<Node>()
+        screen.settle(2500) {
+            buttons =
+                root()?.let { screen.nodes(it) }.orEmpty().filter {
+                    !it.isEditable && it.isEnabled && it.isVisibleToUser && press(it) != null &&
+                        ClickTask.sendButton(it.label(), it.viewIdResourceName.text())
+                }.distinctBy { (press(it) ?: it).rect() }
+            buttons.isNotEmpty()
+        }
+        val node = buttons.singleOrNull() ?: throw Stop("I typed it, but I can’t tell which button sends it.")
+        click(ClickTask.Click("Send"), Target(node.label().ifBlank { "Send" }, node.rect(), node, true), true)
+        if (!screen.settle(3000) { box() == null }) throw Stop("I pressed Send, but the text is still there. Check the chat.")
     }
 
     private fun press(node: Node): Node? =
@@ -317,12 +571,14 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
     private fun words(node: Node): List<String> =
         (0 until minOf(12, node.childCount)).mapNotNull { node.getChild(it)?.label()?.takeIf(String::isNotBlank) }
 
-    private suspend fun click(step: ClickTask.Click) {
-        val target = find(step)
+    private suspend fun click(step: ClickTask.Click) = click(step, find(step))
+
+    /** [meant] marks a button the person asked for by what it does, such as Follow or Send. */
+    private suspend fun click(step: ClickTask.Click, target: Target, meant: Boolean = false) {
         val window = root()?.windowId ?: throw Stop("The screen changed.")
         val id = target.node?.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')
         screen.cursor.fly(target.rect)
-        val named = ClickTask.score(target.label, step.name) >= 96
+        val named = meant || ClickTask.score(target.label, step.name) >= 96
         if (
             sky.reviews ||
                 !target.sure ||
@@ -400,26 +656,28 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
         return true
     }
 
-    private suspend fun write(text: String) {
-        var field: Node? = null
-        screen.settle(3500) {
+    private suspend fun write(text: String, into: Node? = null) {
+        var field: Node? = into
+        if (into == null) screen.settle(3500) {
             field =
-                root()?.let { screen.nodes(it) }?.filter { it.isEditable && it.isEnabled && !it.isPassword }?.let { all ->
-                    all.singleOrNull { it.isFocused } ?: all.singleOrNull()
-                }
+                fields().let { all -> all.singleOrNull { it.isFocused } ?: all.singleOrNull() }
             field != null
         }
         val node = field ?: throw Stop("Click the box you want me to type in first.")
-        if (Goal.blocked(node.label() + " " + node.hintText.text() + " " + node.viewIdResourceName.text().replace('_', ' ')))
+        if (ClickTask.secret(about(node)))
             throw Stop("I leave private fields to you.")
         screen.cursor.fly(node.rect())
         screen.cursor.arrive()
+        screen.cursor.press()
         screen.acted()
+        // The keyboard’s Search and Enter keys answer only to a focused box.
+        if (!node.isFocused && !node.performAction(Node.ACTION_FOCUS)) node.performAction(Node.ACTION_CLICK)
         val args =
             android.os.Bundle().apply {
                 putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
         if (!node.performAction(Node.ACTION_SET_TEXT, args)) throw Stop("This box didn’t accept typing.")
+        typed = text
         screen.awaitUpdate(300)
     }
 
