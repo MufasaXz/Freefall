@@ -33,6 +33,17 @@ internal enum class HouseRequest {
             }
         }
 
+        private val language =
+            Regex(
+                """(?:please )?(?:speak|talk|reply|answer|switch|change)(?: (?:to me|with me|the language|language|your language))?(?: in| to)? (hindi|english)(?: please| language)?|(hindi|english) (?:me|mein|main) (?:baat karo|bolo|jawab do|bol|baat kar)"""
+            )
+
+        /** True for Hindi, false for English, null for anything else. */
+        fun hindi(s: String): Boolean? =
+            language.matchEntire(s.trimEnd('.', '!', '?'))?.let { m ->
+                m.groupValues.drop(1).any { it == "hindi" }
+            }
+
         fun voice(s: String): String? {
             val text = s.trimEnd('.', '!', '?')
             if ("voice" !in text) return null

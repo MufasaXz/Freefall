@@ -40,6 +40,8 @@ internal object SpokenAudio {
     /** The person’s choice in Settings. */
     @Volatile var character = Character.CUTE
 
+    private val devanagari = Regex("""\p{IsDevanagari}""")
+
     /** Tried in this order. Each has its own daily allowance, which is small on free keys. */
     val geminiModels = listOf("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
     private const val MAX_PCM = 2 * RATE * 30
@@ -73,6 +75,16 @@ internal object SpokenAudio {
     }
 
     private fun style(words: String, indian: Boolean): String {
+        if (devanagari.containsMatchIn(words)) {
+            val manner =
+                when (character) {
+                    Character.BUTLER ->
+                        "You are a refined, unflappable AI butler. Use a deep, smooth, mature male voice, formal and precise, with quiet confidence and dry wit."
+                    else -> character.manner
+                }
+            return "$manner Speak fluent, natural Hindi with native pronunciation at a brisk, clear pace, never robotic. " +
+                "Say English names the way Hindi speakers do. ${expression(words)}"
+        }
         val accent =
             when {
                 character == Character.BUTLER -> ""

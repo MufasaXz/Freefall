@@ -896,6 +896,11 @@ class Engine(private val sky: Sky) {
                 HouseRequest.TEST -> return sky.generatedReply("This is how I sound. How is it?")
                 null -> Unit
             }
+            if (!fromPeer)
+                HouseRequest.hindi(s)?.let { hindi ->
+                    sky.prefs.edit().putBoolean("hindi", hindi).apply()
+                    return sky.generatedReply("This is how I sound. How is it?")
+                }
             HouseRequest.voice(s)?.let { id ->
                 val ui = sky.ui
                 if (ui != null) return ui.wearVoice(id)
@@ -1652,7 +1657,7 @@ class Engine(private val sky: Sky) {
         task = null
         val ui = sky.ui
         if (ui?.canChat == true) return ui.chatWithBlu(question, spoken)
-        val chat = BluChat(sky.muse)
+        val chat = BluChat(sky.muse) { sky.hindi }
         spokenChat = chat
         sky.show("Thinking…")
         chat.ask(scope, question, spoken) { answer ->

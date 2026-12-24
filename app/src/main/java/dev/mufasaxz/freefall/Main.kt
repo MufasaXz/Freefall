@@ -2272,7 +2272,8 @@ class Main : ComponentActivity() {
         button("Continue", true) { showPage("providers") }
     }
 
-    private fun accentLabel() = if (sky.indianEnglish) "English (India)" else "English (US)"
+    private fun accentLabel() =
+        if (sky.hindi) "Hindi" else if (sky.indianEnglish) "English (India)" else "English (US)"
 
     private fun voiceSample() =
         when (sky.voice) {
@@ -2300,7 +2301,7 @@ class Main : ComponentActivity() {
                 arrayOf(
                     "Cute girl  ·  Small, sweet and giggly",
                     "Cheerful boy  ·  Bright, warm and playful",
-                    "Butler  ·  Calm, deep and British",
+                    "Butler  ·  Calm, deep and precise",
                 ),
                 voiceNames.keys.indexOf(sky.voice),
             ) { dialog, choice ->
@@ -2330,17 +2331,18 @@ class Main : ComponentActivity() {
 
     private fun chooseAccent() {
         AlertDialog.Builder(this)
-            .setTitle("Offline speech recognition")
+            .setTitle("Language")
             .setSingleChoiceItems(
-                arrayOf("English (India)", "English (US)"),
-                if (sky.indianEnglish) 0 else 1,
+                arrayOf("English (India)", "English (US)", "हिन्दी  ·  Blu replies in Hindi"),
+                if (sky.hindi) 2 else if (sky.indianEnglish) 0 else 1,
             ) { dialog, choice ->
                 dialog.dismiss()
-                val india = choice == 0
-                if (sky.indianEnglish != india) {
-                    setAccent(india)
-                    showPage(page)
-                }
+                prefs.edit().putBoolean("hindi", choice == 2).apply()
+                setAccent(choice != 1)
+                showPage(page)
+                prepareSpeech()
+                spokenTurn = true
+                sky.generatedReply(voiceSample())
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -4716,7 +4718,7 @@ class Main : ComponentActivity() {
             meter?.refresh()
             val behavior = section("SPEECH")
             val voice = behavior
-            voice.setting(R.drawable.mic, "Speech recognition", accentLabel()) { chooseAccent() }
+            voice.setting(R.drawable.mic, "Language", accentLabel()) { chooseAccent() }
             voice.setting(
                 R.drawable.wave,
                 "Online English speech",

@@ -44,6 +44,7 @@ class Replies(private val sky: Sky) {
     private fun dress(voice: TextToSpeech): Boolean {
         val butler = sky.butler
         val boy = sky.voice == "boy"
+        if (sky.hindi) dressHindi(voice)
         val preferred = if (butler) "GB" else if (sky.indianEnglish) "IN" else "US"
         val local =
             voice.voices.orEmpty().filter {
@@ -73,6 +74,36 @@ class Replies(private val sky: Sky) {
         )
         worn = sky.voice to sky.indianEnglish
         return voice.setVoice(choice) == TextToSpeech.SUCCESS
+    }
+
+    private var hindiVoice: android.speech.tts.Voice? = null
+
+    private fun dressHindi(voice: TextToSpeech) {
+        val low = Regex("hi-in-x-(?:hid|hie)")
+        hindiVoice =
+            voice.voices
+                .orEmpty()
+                .filter {
+                    it.locale.language == "hi" &&
+                        !it.isNetworkConnectionRequired &&
+                        "notInstalled" !in it.features.orEmpty()
+                }
+                .maxByOrNull { it.quality + if (low.containsMatchIn(it.name) == (sky.voice != "cute")) 1000 else 0 }
+    }
+
+    /** The phone’s own Hindi voice. False when it has none. */
+    private fun localHindi(text: String): Boolean {
+        val voice = tts ?: return false
+        if (!ready) return false
+        if (hindiVoice == null) dressHindi(voice)
+        val chosen = hindiVoice ?: return false
+        if (voice.setVoice(chosen) != TextToSpeech.SUCCESS) return false
+        // Put the usual voice back before the next English line.
+        worn = null
+        voice.setSpeechRate(1.04f)
+        voice.setPitch(when (sky.voice) { "butler" -> .84f; "boy" -> 1.12f; else -> 1.25f })
+        guardedUntil = SystemClock.elapsedRealtime() + 650
+        return voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "freefall-$turn") == TextToSpeech.SUCCESS
     }
 
     fun start(google: Boolean = true) {
@@ -105,7 +136,7 @@ class Replies(private val sky: Sky) {
     fun say(text: String, allowCloud: Boolean = false) {
         if (closed || !sky.unlocked) return
         stop()
-        val words = text.trim().take(1500)
+        val words = sky.inLanguage(text.trim()).take(1500)
         if (words.isEmpty()) return
         if (Recordings.has(sky, sky.voice, words)) return recorded(words, allowCloud)
         fresh(words, allowCloud)
@@ -175,6 +206,12 @@ class Replies(private val sky: Sky) {
     private fun local(text: String) {
         if (!initialized.isCompleted) {
             queued = text
+            return
+        }
+        // An English voice cannot read Hindi, and staying silent is better than noise.
+        if (Hindi.isHindi(text)) {
+            if (!localHindi(text) && sky.hindi)
+                sky.show("Add Hindi in Android’s text-to-speech settings to hear this.")
             return
         }
         val butler = sky.butler

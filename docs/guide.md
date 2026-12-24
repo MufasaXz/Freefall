@@ -8,7 +8,7 @@ Freefall 1.0 is a voice and screen assistant for one to three Android phones. It
 
 Tap **Continue** after meeting Blu. Setup has four steps.
 
-1. Pick your country. It sets local stores, currency and your English accent: India uses Indian English and Hinglish. You can change speech recognition in **Settings → Voice & listening**, along with **Blu’s voice**: Cute girl, Cheerful boy, or Butler for a calm British voice. You can also say “Use the butler voice” or “Test your voice”, and “Take the tour” to watch the introduction again.
+1. Pick your country. It sets local stores, currency and your English accent: India uses Indian English and Hinglish. You can change the language in **Settings → Voice & listening → Language**, where **हिन्दी** makes Blu reply in Hindi, or just say “Speak in Hindi”, along with **Blu’s voice**: Cute girl, Cheerful boy, or Butler for a calm British voice. You can also say “Use the butler voice” or “Test your voice”, and “Take the tour” to watch the introduction again.
 2. Choose **Enable hands-free voice** to use a wake name, or **Continue without hands-free** to type and use the microphone on demand.
 3. For actions inside other apps, watch the short setup video, review the steps and turn on **Freefall screen assistance** in Android Accessibility. Android may restrict accessibility services for sideloaded apps. You can choose drawing access alone or skip these permissions.
 4. Tap a card to connect **Gemini**, **Muse**, **AgentRouter** or **ChatGPT**. New installations require one verified connection. Existing installations keep their setup.
