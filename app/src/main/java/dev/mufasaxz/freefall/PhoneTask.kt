@@ -21,6 +21,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
         private val literal =
             Regex("""(?i)\b(?:type|write|draft|reply|text|saying|message saying|msg saying)\b""")
         private val clicks = Regex("""(?i)^(?:(?:please|now|double|long) )*(?:click|tap|press)\b""")
+        private val following = Regex("""(?i)^follow (?!up\b)""")
         private val harmless = Regex("""\b(?:save|cancel|ok|continue)\b""")
         private val dictated = Regex("""(?i)\b(?:then|and) (?:type|write|enter)\b""")
         private val sensitive =
@@ -93,7 +94,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             }
             // Never interpret words inside dictated text as an instruction for another phone.
             // The name of a button, like Reply or Message, isn't dictated text.
-            val clicking = clicks.containsMatchIn(text) && !dictated.containsMatchIn(text)
+            val clicking = (clicks.containsMatchIn(text) || following.containsMatchIn(text)) && !dictated.containsMatchIn(text)
             val bodyAt =
                 if (clicking) Int.MAX_VALUE
                 else literal.find(text)?.range?.first ?: Int.MAX_VALUE
@@ -194,9 +195,13 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                     Touch.parse(s) != null
             )
                 return true
-            ClickTask.parse(text)?.let {
-                // Sending, sharing and buying stay with whoever holds that phone.
-                return !ClickTask.serious(s) && !Goal.blocked(s.replace(harmless, " "))
+            ClickTask.parse(text)?.let { task ->
+                // A message dictated in full may be sent there. Pressing a Send, Share or Buy
+                // button on something this person can’t see stays with whoever holds that phone.
+                return task.steps.filterIsInstance<ClickTask.Click>().none {
+                    ClickTask.serious(it.name) ||
+                        Goal.blocked(it.name.lowercase().replace(harmless, " "))
+                }
             }
             if (s.startsWith("tap ") || s.startsWith("click ")) return !Goal.blocked(s)
             if (
