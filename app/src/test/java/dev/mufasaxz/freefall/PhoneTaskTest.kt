@@ -389,7 +389,11 @@ class PhoneTaskTest {
                 clock.idle()
             }
             label("Phones").performClick()
-            assertTrue(label("Add Phone 3").isEnabled)
+            assertFalse(
+                views(content).filterIsInstance<android.widget.TextView>().any {
+                    it.text.startsWith("Add Phone")
+                }
+            )
             assertTrue(mesh.canHost && mesh.canJoin)
             option(1)
             ShadowAlertDialog.getLatestAlertDialog()

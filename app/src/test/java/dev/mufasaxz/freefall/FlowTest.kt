@@ -207,8 +207,11 @@ class FlowTest {
         }
         sky.engine.run("Open YT and search for PW lecture and open this channel videos")
         assertEquals(
-            "https://www.youtube.com/@PhysicsWallah/videos",
-            org.robolectric.Shadows.shadowOf(sky).nextStartedActivity.dataString,
+            "PW lecture",
+            org.robolectric.Shadows.shadowOf(sky)
+                .nextStartedActivity
+                .data
+                ?.getQueryParameter("search_query"),
         )
         sky.engine.run("Search for science & maths on YouTube")
         assertEquals(

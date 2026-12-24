@@ -1,0 +1,6 @@
+MediaPipe Tasks for Android, Google LLC
+https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder
+Model retrieved from Google's MediaPipe model catalog
+Licensed under the Apache License, Version 2.0
+https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite
+bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40  app/src/main/assets/photos/mobilenet_v3_small.tflite

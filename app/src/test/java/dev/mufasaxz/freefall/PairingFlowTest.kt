@@ -140,4 +140,88 @@ class PairingFlowTest {
             controller.destroy()
         }
     }
+
+    @Test
+    fun aDroppedPhoneReturnsWithoutANewCodeUntilItSaysGoodbye() {
+        val controller = Robolectric.buildService(Session::class.java).create()
+        val mesh = controller.get().mesh
+        val main = shadowOf(Looper.getMainLooper())
+        fun await(test: () -> Boolean) {
+            val limit = System.nanoTime() + 8000000000L
+            while (!test() && System.nanoTime() < limit) {
+                main.idle()
+                Thread.sleep(10)
+            }
+            assertTrue(mesh.pairingStatus, test())
+        }
+        class Phone(code: PairCode) {
+            val socket =
+                clientContext(code.certificate)
+                    .socketFactory
+                    .createSocket(code.addresses.first(), code.port) as javax.net.ssl.SSLSocket
+            val input = DataInputStream(socket.getInputStream())
+            val output = DataOutputStream(socket.getOutputStream())
+
+            fun say(text: String) {
+                output.writeUTF(text)
+                output.flush()
+            }
+
+            fun hear(): CompletableFuture<String> =
+                CompletableFuture.supplyAsync {
+                    var line = input.readUTF()
+                    while (line == "{}") line = input.readUTF()
+                    line
+                }
+        }
+        try {
+            mesh.host()
+            await { mesh.invite != null || mesh.mode == Mesh.Mode.IDLE }
+            org.junit.Assume.assumeNotNull(mesh.invite)
+            val first = Phone(requireNotNull(PairCode.parse(mesh.invite!!)))
+            val greeting = CompletableFuture.supplyAsync {
+                first.say(PairCode.parse(mesh.invite!!)!!.key)
+                first.say("Phone 2")
+                first.input.readUTF()
+            }
+            await { greeting.isDone }
+            assertEquals("Main Phone", greeting.get())
+            val offer = first.hear()
+            await { offer.isDone }
+            val packet = org.json.JSONObject(offer.get())
+            assertEquals("resume", packet.getString("type"))
+            val back = requireNotNull(PairCode.parse(packet.getString("value")))
+            assertTrue(mesh.peers.containsKey("Phone 2"))
+            mesh.allowQuick(mesh.peers.getValue("Phone 2"), false)
+
+            first.socket.close()
+            await { mesh.peers.isEmpty() }
+
+            val wrong = Phone(back)
+            wrong.say(UUID.randomUUID().toString())
+            val refused = wrong.hear()
+            await { refused.isDone }
+            assertTrue(refused.isCompletedExceptionally)
+            assertTrue(mesh.peers.isEmpty())
+
+            val again = Phone(back)
+            again.say(back.key)
+            val answer = again.hear()
+            await { answer.isDone }
+            assertEquals("ok", answer.get())
+            await { mesh.peers.containsKey("Phone 2") }
+            // A phone that had to ask first still has to ask.
+            assertFalse(mesh.permitsRoutine(mesh.peers.getValue("Phone 2")))
+
+            again.say("""{"type":"bye","value":""}""")
+            await { mesh.peers.isEmpty() }
+            val gone = Phone(back)
+            gone.say(back.key)
+            val closed = gone.hear()
+            await { closed.isDone }
+            assertTrue(closed.isCompletedExceptionally)
+        } finally {
+            controller.destroy()
+        }
+    }
 }

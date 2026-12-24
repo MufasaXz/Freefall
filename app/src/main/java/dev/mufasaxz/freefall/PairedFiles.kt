@@ -254,7 +254,8 @@ internal class PairedFiles(
                 file.substringAfterLast('.').lowercase() in
                     setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif") &&
                 length in 1..(40L * 1024 * 1024)
-        val allowed = auto(link) || expected && !sky.reviews
+        val asked = mesh.search.expects(link, capture)
+        val allowed = auto(link) || (expected || asked) && !sky.reviews
         if (length !in -1..LIMIT || link in inbound || (!allowed && reviewing != null)) {
             send(link, frame("reject", id))
             return
@@ -287,8 +288,10 @@ internal class PairedFiles(
                     if (expected) mesh.history.received(link, capture, saved)
                     send(link, frame("saved", id))
                     sky.show("Received $file from $name.")
+                    if (asked) mesh.search.received(link, capture, saved)
                 } catch (_: Exception) {
                     runCatching { send(link, frame("reject", id)) }
+                    if (asked) mesh.search.received(link, capture, null)
                 } finally {
                     if (sky.fileArt == ActivityArt.RECEIVE)
                         sky.fileMotion(ActivityArt.RECEIVE, copies, 1900)
