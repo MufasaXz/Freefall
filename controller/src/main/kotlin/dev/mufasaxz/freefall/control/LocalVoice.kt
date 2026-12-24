@@ -120,6 +120,7 @@ internal interface VoiceInput {
         result(SpeechSupport.LEGACY)
 
     fun listen(listener: Listener, languageTag: String?)
+    fun finish() = Unit
     fun cancel()
     fun destroy()
 }
@@ -201,6 +202,15 @@ class LocalVoice internal constructor(
 
     fun cancel() {
         releaseInput()
+    }
+
+    /** Ends capture and keeps the words heard so far. */
+    fun finish() {
+        try {
+            active?.input?.finish()
+        } catch (_: RuntimeException) {
+            // The capture deadline still ends a recognizer that has disconnected.
+        }
     }
 
     internal fun cancelForRestart(): Boolean = releaseInput()
@@ -423,6 +433,10 @@ private class AndroidVoiceInput(
         timer.postDelayed(captureTimeout, CAPTURE_TIMEOUT_MS)
         listenRequested = true
         recognizer.startListening(speechIntent(languageTag, network))
+    }
+
+    override fun finish() {
+        if (listenRequested) recognizer.stopListening()
     }
 
     override fun cancel() {
