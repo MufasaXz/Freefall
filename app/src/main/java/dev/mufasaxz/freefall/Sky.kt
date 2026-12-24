@@ -185,6 +185,10 @@ class Sky : Application() {
                     java.util.TimeZone.getDefault().id in setOf("Asia/Kolkata", "Asia/Calcutta"),
             )
 
+    /** Replies in Hindi. Requests can still be made in English, Hindi or both. */
+    val hindi
+        get() = prefs.getBoolean("hindi", false)
+
     val savedName
         get() = prefs.getString("name", "Main Phone")!!
 
@@ -301,7 +305,11 @@ class Sky : Application() {
 
     internal fun generatedReply(text: String) = respond(text, true)
 
-    private fun respond(text: String, allowCloud: Boolean) {
+    /** The line in the person’s language, when Blu knows it. */
+    fun inLanguage(text: String) = if (hindi) Hindi.of(text, voice == "cute") ?: text else text
+
+    private fun respond(english: String, allowCloud: Boolean) {
+        val text = inLanguage(english)
         show(text)
         if (session?.listening == true) session?.talk(text, allowCloud)
         else ui?.answerVoice(text, allowCloud)
