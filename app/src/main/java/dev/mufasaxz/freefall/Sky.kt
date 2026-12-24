@@ -92,7 +92,10 @@ class Sky : Application() {
                         ) != null ||
                         AppSection.parse(text, screen?.root()?.packageName?.toString()) != null ||
                         GalleryBatch.parse(text) != null ||
-                        NamedDownload.parse(ChatIntent.words(raw)) != null ||
+                        SimilarPhotos.parse(ChatIntent.words(raw)) != null ||
+                        FileTask.parse(ChatIntent.words(raw)) {
+                            session?.mesh?.identify(it) != null
+                        }?.sure == true ||
                         NamedDownload.browsing(text) ||
                         Apps.dolbyCommand(text) ||
                         WebQuery.parse(raw) != null ||
@@ -196,7 +199,6 @@ class Sky : Application() {
         val viewZoom: Int = 1,
         val previewOnly: Boolean = false,
         val shareId: String? = null,
-        val download: String? = null,
         val captureId: String? = null,
         val videoSeconds: Int = 0,
     )

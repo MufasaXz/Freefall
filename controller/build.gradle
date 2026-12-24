@@ -23,7 +23,10 @@ android {
         }
         testControl.kotlin.srcDir 'src/testAssistant/kotlin'
     }
-    testOptions { unitTests.includeAndroidResources = true }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { maxParallelForks = Math.min(4, Math.max(1, Runtime.runtime.availableProcessors().intdiv(4))) }
+    }
 }
 dependencies {
     implementation 'androidx.core:core-ktx:1.17.0'
