@@ -14,6 +14,14 @@ internal class VoiceRoute(private val sky: Sky) {
 
     private fun paired() = muse != null && muse.preferred && muse.generation == version
 
+    /** Muse receives a real voice note, so a request to it is only ever sent once. */
+    val repeatable
+        get() = muse == null
+
+    fun warm() {
+        if (repeatable) key?.warm()
+    }
+
     fun validRecording() =
         !cancelled &&
             sky.unlocked &&
@@ -141,6 +149,9 @@ internal class SpeechFrames(
     private var elapsed = 0
     var speech = false
         private set
+
+    val paused
+        get() = speech && quiet >= 9
 
     fun end(pcm: ShortArray, start: Int, count: Int): Boolean {
         for (i in start until start + count) {
