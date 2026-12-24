@@ -13,6 +13,8 @@ import java.util.concurrent.Executors
 
 /** Serialize native inference and release. Playback is interruptible even mid-sentence. */
 class Replies(private val sky: Sky) {
+    // Google's lighter English voices. A raised pitch suits them better than the deep ones.
+    private val light = Regex("en-us-x-(?:tpf|sfg|iob|iog|tpc)|en-in-x-(?:ena|enc|ahp)|female")
     private var tts: TextToSpeech? = null
     private var ready = false
     private val initialized = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -49,6 +51,7 @@ class Replies(private val sky: Sky) {
                             val choice =
                                 local.maxByOrNull {
                                     it.quality - it.latency / 4 +
+                                        (if (light.containsMatchIn(it.name)) 150 else 0) +
                                         if (it.locale.country == preferred) 1000
                                         else if (it.locale.country == "US") 400 else 0
                                 }
@@ -101,7 +104,7 @@ class Replies(private val sky: Sky) {
                         val samples = client.synthesize(words, indian)
                         try {
                             if (id == turn && client.validRecording() && sky.unlocked)
-                                play(id, samples, CloudVoice.SPEECH_RATE_HZ, client)
+                                play(id, samples, (CloudVoice.SPEECH_RATE_HZ * TINY).toInt(), client)
                         } finally {
                             samples.fill(0f)
                         }
@@ -163,10 +166,10 @@ class Replies(private val sky: Sky) {
                         for (line in chunks) {
                             if (id != turn || !sky.unlocked) break
                             if (line.none { it.isLetterOrDigit() }) continue
-                            val audio = engine.generate(line, 0, ReplyTone.of(line).rate)
+                            val audio = engine.generate(line, 0, ReplyTone.of(line).rate / SMALL)
                             if (id != turn || !sky.unlocked) break
                             check(audio.samples.isNotEmpty())
-                            play(id, audio.samples, audio.sampleRate)
+                            play(id, audio.samples, (audio.sampleRate * SMALL).toInt())
                         }
                     }
                     .isSuccess
@@ -250,6 +253,12 @@ class Replies(private val sky: Sky) {
         guardedUntil = 0
     }
 
+    private companion object {
+        // Playing slightly fast raises the pitch, which makes the speaker sound smaller.
+        const val TINY = 1.07f
+        const val SMALL = 1.18f
+    }
+
     fun shutdown() {
         closed = true
         stop()
@@ -259,14 +268,14 @@ class Replies(private val sky: Sky) {
     }
 }
 
-/** Subtle changes in pitch keep questions and confirmations easy to distinguish. */
+/** Blu speaks above a normal voice. Questions and cheers lift further, and a pout dips. */
 internal enum class ReplyTone(val rate: Float, val pitch: Float) {
-    SPEAK(1.075f, 1.04f),
-    GIGGLE(1.14f, 1.18f),
-    POUT(1.03f, .91f),
-    ASK(1.04f, 1.095f),
-    CHEER(1.095f, 1.09f),
-    CAREFUL(1.0f, .99f);
+    SPEAK(1.06f, 1.28f),
+    GIGGLE(1.12f, 1.45f),
+    POUT(1.02f, 1.14f),
+    ASK(1.04f, 1.36f),
+    CHEER(1.09f, 1.38f),
+    CAREFUL(1.0f, 1.22f);
 
     companion object {
         private val privateText =
