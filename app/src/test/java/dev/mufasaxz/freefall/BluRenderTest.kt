@@ -80,7 +80,8 @@ class BluRenderTest {
                 emit(title)
             }
         }
-        val board = LessonBoard(context, requireNotNull(Study.local("solve 2x + 3 = 11")))
+        val board = ChalkBoard(context)
+        board.solve(requireNotNull(Study.local("solve 2x + 3 = 11")))
         board.measure(View.MeasureSpec.makeMeasureSpec(614, View.MeasureSpec.EXACTLY), 0)
         board.layout(0, 0, 614, board.measuredHeight)
         repeat(294) {

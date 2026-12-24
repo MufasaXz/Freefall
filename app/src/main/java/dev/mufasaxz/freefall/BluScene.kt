@@ -15,6 +15,8 @@ internal enum class ActivityArt {
     VISIBLE,
     FOUND,
     PAIR,
+    THINK,
+    TEACH,
 }
 
 internal class BluScene(context: Context, private val blu: BluFigure) {
@@ -88,6 +90,8 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
             ActivityArt.LOOK -> browse(c, t)
             ActivityArt.SHOP -> shop(c, t)
             ActivityArt.PAINT -> paint(c, t)
+            ActivityArt.THINK,
+            ActivityArt.TEACH -> teach(c, t, art == ActivityArt.THINK)
             ActivityArt.SEND,
             ActivityArt.RECEIVE -> share(c, t, art == ActivityArt.RECEIVE, copies)
             ActivityArt.PAIR -> transfer(c, t, art, copies)
@@ -298,6 +302,108 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         }
         glint(c, bx - 30f, by - 26f, 7f * drop, gold)
         glint(c, bx + 9f, by - 31f, 5f * drop, mint)
+    }
+
+    /** Blu in glasses. Thinking weighs the question up. Teaching taps along the board and talks. */
+    private fun teach(c: Canvas, t: Float, thinking: Boolean) {
+        val cx = if (thinking) -34f else -52f
+        val size = 134f
+        val talk = max(0f, sin(t * 8.4f)) * (.5f + .5f * sin(t * 1.7f))
+        pose(blu, t, if (thinking) 5f else 4f)
+        blu.pose.apply {
+            if (thinking) {
+                val ponder = t % 3.6f / 3.6f
+                gazeX = 7f * sin(ponder * 2 * PI.toFloat())
+                gazeY = -6f + 2 * sin(t * 1.3f)
+                roll = 4f * sin(t * 1.25f)
+                grin = .1f
+            } else {
+                gazeX = 7f + 2 * sin(t * 1.1f)
+                gazeY = 1f + 3 * sin(t * .9f)
+                roll = 1.6f * sin(t * 1.7f)
+                grin = .22f + .6f * talk
+            }
+        }
+        val pointX = 50f + 26f * sin(t * 1.15f)
+        val pointY = -12f + 16f * sin(t * 1.9f)
+        if (thinking) {
+            // A mitten taps the chin while ideas float past.
+            touch(blu, true, cx + 15f, 21f + 2.4f * max(0f, sin(t * 6f)), cx, 2f, size)
+            touch(blu, false, cx - 31f, 41f, cx, 2f, size)
+        } else {
+            touch(blu, true, 2f, 14f + 4 * sin(t * 1.9f), cx, 2f, size)
+            touch(blu, false, cx - 34f, 38f - 9f * talk, cx, 2f, size)
+        }
+        if (!thinking) {
+            panel(c, 14f, -52f, 92f, 86f, 8f, 0xff96673f.toInt())
+            panel(c, 19f, -47f, 82f, 72f, 4f, 0xff1d2625.toInt())
+            c.save()
+            c.clipRect(21f, -45f, 99f, 23f)
+            for (i in 0..3) {
+                val begin = i * .8f
+                val u = Arrival.ease(((t % 5.2f) - begin) / .7f)
+                val out = 1 - Arrival.ease(((t % 5.2f) - 4.7f) / .4f)
+                val y = -33f + i * 14.5f
+                val end = 28f + (if (i == 3) 34f else if (i % 2 == 0) 58f else 46f) * u
+                if (u > 0f) {
+                    line(c, 28f, y, end, y, 3f, if (i == 3) gold else 0xfff3f1e7.toInt())
+                    p.alpha = (255 * out).toInt()
+                }
+            }
+            c.restore()
+        }
+        blu.draw(c, cx, 2f, size) {
+            glasses(it, cx, 2f, size)
+            if (!thinking) {
+                line(it, 4f, 13f + 4 * sin(t * 1.9f), pointX, pointY, 3f, 0xffd9a062.toInt())
+                tint(0xffffffff.toInt())
+                it.drawCircle(pointX, pointY, 2.6f, p)
+            }
+        }
+        if (!thinking) return
+        val symbols = arrayOf("x²", "√", "÷", "π", "Δ")
+        for (i in symbols.indices) {
+            val u = (t * .24f + i / 5f) % 1f
+            val x = 38f + 52f * u + (if (i % 2 == 0) -11f else 17f)
+            val y = 34f - 96f * u
+            val show = hold(u, 0f, .2f, .7f, 1f)
+            tint(if (i % 2 == 0) lavender else gold, show)
+            c.drawCircle(x, y, 12.5f * (.7f + .3f * show), p)
+            tint(deep, show)
+            p.textSize = 13f
+            c.drawText(symbols[i], x, y + 4.6f, p)
+        }
+        // Every so often, the idea lands.
+        val idea = hold(t % 3.6f, 2.5f, 2.75f, 3.2f, 3.55f)
+        if (idea > 0f) {
+            tint(gold, idea)
+            c.drawCircle(cx + 50f, -66f, 9f * idea, p)
+            panel(c, cx + 46f, -57f, 8f, 5f * idea, 2f, 0xffcfd3e4.toInt())
+            glint(c, cx + 34f, -72f, 5f * idea, gold)
+            glint(c, cx + 66f, -74f, 6f * idea, gold)
+        }
+    }
+
+    /** Drawn in Blu's own space, so the lenses stay on the eyes however Blu leans. */
+    private fun glasses(c: Canvas, cx: Float, cy: Float, size: Float) {
+        val pose = blu.pose
+        c.save()
+        c.translate(cx, cy)
+        c.scale(size / 160, size / 160)
+        c.translate(pose.lean, -pose.lift)
+        c.rotate(pose.roll)
+        c.translate(pose.gazeX * .92f, pose.gazeY - 19f)
+        tint(Color.WHITE, .13f)
+        c.drawCircle(-24f, 0f, 17f, p)
+        c.drawCircle(24f, 0f, 17f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3.2f
+        p.color = deep
+        p.alpha = 255
+        c.drawCircle(-24f, 0f, 17f, p)
+        c.drawCircle(24f, 0f, 17f, p)
+        c.drawLine(-7.5f, -2f, 7.5f, -2f, p)
+        c.restore()
     }
 
     private fun basket(c: Canvas, x: Float, y: Float) {

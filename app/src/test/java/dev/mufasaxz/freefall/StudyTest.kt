@@ -47,12 +47,12 @@ class StudyTest {
     @Test
     fun rejectInvalidOrMixedModelReplies() {
         val valid =
-            """{"title":"Area","steps":["Multiply length by width.","3 × 4 = 12"],"answer":"12 cm²","diagram":[[2,3,2,2,2,70,60,70,60,2,2,2]]}"""
+            """{"title":"Area","board":[{"write":"Area = length × width","say":"Area is how much space it covers."},"3 × 4 = 12"],"answer":"12 cm²","diagram":[[2,3,2,2,2,70,60,70,60,2,2,2]]}"""
         assertEquals(1, Study.parse(valid)?.diagram?.size)
         assertNull(Study.parse(valid + "{}"))
         assertNull(Study.parse(valid.replace("60,70", "601,70")))
         assertNull(Study.parse(valid.replace("\"title\"", "\"action\":\"tap\",\"title\"")))
-        assertNull(Study.parse(valid.replace("Area", "x".repeat(81))))
+        assertNull(Study.parse(valid.replace("Area", "x".repeat(181))))
         assertNull(BluInk.decode("[[0,2,0,0,10,10]] trailing"))
         assertNull(BluInk.decode("[[0,2,0,0,10.5,10]]"))
         assertNull(BluInk.decode("[[0,2,0,0,10,10],[0,2,4,4]]"))
@@ -125,22 +125,124 @@ class StudyTest {
             all(root).filterIsInstance<TextView>().first { it.text == label }.performClick()
         sky.engine.run("solve 2x + 3 = 11")
         frame("working")
-        tap("Show all")
+        val board = all(root).filterIsInstance<ChalkBoard>().single()
+        assertTrue(ui.sketchAction("show all"))
         frame("solution")
-        assertTrue(
-            all(root).filterIsInstance<LessonBoard>().single().contentDescription.contains("x = 4")
-        )
+        assertTrue(board.contentDescription.contains("x = 4"))
+        val labels = all(root).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        assertFalse(labels.any { it == "Ink only" || it == "In color" || it.contains("Step") })
+        assertNotNull(all(root).firstOrNull { it.contentDescription == "Ask by voice" })
         tap("Replay")
+        // Without an AI connection a doubt is explained, never silently dropped.
+        assertFalse(ui.askDoubt("why did the sign change"))
+        assertTrue(all(root).filterIsInstance<TextView>().any { it.text.contains("Connect AI") })
+        board.answer(
+            "Why did 3 become −3?",
+            listOf(BoardLine("2x + 3 − 3 = 11 − 3", "Take 3 from both sides."), BoardLine("So the 3 leaves the left side")),
+        )
+        assertTrue(ui.sketchAction("show all"))
+        frame("doubt")
+        assertTrue(board.contentDescription.contains("11 − 3"))
         ui.onBackPressedDispatcher.onBackPressed()
         ui.submitVoice("Hey Blu, draw a water molecule")
-        tap("Show all")
+        assertTrue(ui.sketchAction("show all"))
         frame("molecule")
-        val board = all(root).filterIsInstance<LessonBoard>().single()
-        assertTrue(board.contentDescription.contains("H₂O"))
-        tap("Ink only")
-        assertTrue(board.monochrome)
+        assertTrue(
+            all(root).filterIsInstance<ChalkBoard>().single().contentDescription.contains("H₂O")
+        )
         assertTrue(ui.sketchAction("replay solution"))
         assertNull(Shadows.shadowOf(ui).nextStartedActivity)
         host.pause().stop().destroy()
+    }
+
+    @Test
+    fun doubtsAcceptOnlyBoardLines() {
+        val lines = Study.parseDoubt("""{"board":[{"write":"−(−4) = +4","say":"Two minuses make a plus."}]}""")
+        assertEquals("Two minuses make a plus.", lines!!.single().say)
+        assertNull(Study.parseDoubt("""{"board":[]}"""))
+        assertNull(Study.parseDoubt("""{"board":["x"],"action":"tap"}"""))
+        assertNull(Study.parseDoubt("Sure! Here you go"))
+    }
+
+    @Test
+    fun theBoardIsWrittenByHandOverTime() {
+        val c = RuntimeEnvironment.getApplication()
+        val frame = BoardFrame(c)
+        var now = 0L
+        frame.board.clock = { now }
+        frame.board.solve(
+            Lesson(
+                "A train covers 180 km in 2 h 30 min. Find its average speed.",
+                listOf(
+                    BoardLine("speed = distance ÷ time", "Speed tells us how far it goes each hour."),
+                    BoardLine("2 h 30 min = 2.5 h", "The minutes have to become part of an hour."),
+                    BoardLine("Same units first, always!"),
+                    BoardLine("v = 180 ÷ 2.5 = 72"),
+                ),
+                "72 km/h",
+            )
+        )
+        frame.measure(
+            View.MeasureSpec.makeMeasureSpec(656, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(860, View.MeasureSpec.EXACTLY),
+        )
+        frame.layout(0, 0, 656, 860)
+        val sheet = Bitmap.createBitmap(656 * 4, 860, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        val ink = mutableListOf<Int>()
+        for ((i, at) in listOf(1200L, 5200L, 10500L, 60000L).withIndex()) {
+            now = at
+            canvas.save()
+            canvas.translate(656f * i, 0f)
+            frame.draw(canvas)
+            canvas.restore()
+            var bright = 0
+            for (y in 60 until 780 step 3) for (x in 60 until 600 step 3)
+                if (Color.green(sheet.getPixel(656 * i + x, y)) > 150) bright++
+            ink += bright
+        }
+        assertTrue(ink.toString(), ink[0] in 1 until ink[1] && ink[1] < ink[2] && ink[1] < ink[3])
+        System.getenv("SKY_RENDER_DIR")?.let {
+            File(it, "board.png").outputStream().use { o -> sheet.compress(Bitmap.CompressFormat.PNG, 100, o) }
+        }
+    }
+
+    @Test
+    fun teacherAndDrawingFrames() {
+        val c = RuntimeEnvironment.getApplication()
+        val sheet = Bitmap.createBitmap(4 * 480, 2 * 300, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(0xff100e1d.toInt())
+        for ((row, art) in listOf(ActivityArt.THINK, ActivityArt.TEACH).withIndex())
+            for (i in 0..3) {
+                val hero = BluIntro(c, false)
+                hero.work(art)
+                hero.timeline = { .7f + i * .95f }
+                hero.layout(0, 0, 480, 300)
+                canvas.save()
+                canvas.translate(i * 480f, row * 300f)
+                hero.draw(canvas)
+                canvas.restore()
+            }
+        System.getenv("SKY_RENDER_DIR")?.let {
+            File(it, "teacher.png").outputStream().use { o -> sheet.compress(Bitmap.CompressFormat.PNG, 100, o) }
+        }
+        val art = kotlinx.coroutines.runBlocking { DrawingArt.trace(c.resources, R.drawable.art_pearl_earring) }
+        val reveal = SketchReveal(art)
+        val h = 520 * art.height / art.width
+        val out = Bitmap.createBitmap(520 * 5, h, Bitmap.Config.ARGB_8888)
+        val o = Canvas(out)
+        o.drawColor(Color.BLACK)
+        for ((i, at) in listOf(.25f to 0f, .7f to 0f, 1f to 0f, 1f to .5f, 1f to 1f).withIndex()) {
+            o.save()
+            o.translate(i * 520f, 0f)
+            o.clipRect(0, 0, 520, h)
+            o.scale(520f / art.width, 520f / art.width)
+            reveal.draw(o, at.first, at.second, 2.3f, null, true)
+            o.restore()
+        }
+        System.getenv("SKY_RENDER_DIR")?.let {
+            File(it, "reveal.png").outputStream().use { s -> out.compress(Bitmap.CompressFormat.PNG, 100, s) }
+        }
     }
 }
