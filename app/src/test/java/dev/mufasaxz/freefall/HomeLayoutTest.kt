@@ -161,6 +161,21 @@ class HomeLayoutTest {
     }
 
     @Test
+    fun lightReachesItsFinalPictureEvenWhenFramesAreSkipped() {
+        var now = 1000L
+        val view = Backdrop(RuntimeEnvironment.getApplication())
+        view.intro = true
+        view.clock = { now }
+        view.layout(0, 0, 360, 800)
+        val image = Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(image))
+        assertEquals(0, image.getPixel(180, 400) and 0xffffff)
+        now += 9000
+        view.draw(Canvas(image))
+        assertTrue(android.graphics.Color.blue(image.getPixel(180, 400)) > 80)
+    }
+
+    @Test
     fun aStalledFrameDoesNotSkipTheOpening() {
         var now = 1000L
         val clock = FrameClock { now }
