@@ -468,11 +468,12 @@ class Page(val window: Int, val controls: List<Control>) {
 
     /** “Send messages to Maya?” in a small box with Send and Cancel. */
     internal fun confirmSend(name: String): Int? {
-        if (controls.size > 24 || controls.any { it.editable || it.composer }) return null
+        if (controls.size > 24 || controls.any { it.editable || it.composer || selectedContact(it) }) return null
         val target = Words.plain(name)
         val asks =
             controls.any {
-                !it.clickable && Regex("""(?<![\p{L}\p{N}])${Regex.escape(target)}(?![\p{L}\p{N}])""").containsMatchIn(Words.plain(it.label))
+                // A question about the chat, not just its name on a picker.
+                !it.clickable && !Words.same(it.chatTitle, name) && Regex("""(?<![\p{L}\p{N}])${Regex.escape(target)}(?![\p{L}\p{N}])""").containsMatchIn(Words.plain(it.label))
             }
         if (!asks || controls.count { it.clickable } !in 2..3) return null
         return uniqueRow { it.sendLike && Words.send(it.name) }
@@ -1525,6 +1526,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             confirmSend(name) != null ||
             mediaSend(name, documentName) != null
 
+    /** The chat itself. A preview also shows the name, but still waits for its own Send. */
+    private fun Page.landed(name: String, documentName: String?) =
+        inChat(name) &&
+            controls.any { it.composer } &&
+            mediaSend(name, documentName) == null &&
+            previewSend(name) == null
+
     /** The Send button that sits beside a name, as Messenger and some share sheets show it. */
     private fun besideName(page: Page, name: String): Int? {
         val label =
@@ -1646,7 +1654,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             val confirm = page.confirmSend(name)
             val strict = page.mediaSend(name, documentName)
             val loose = if (waited() > 1500) page.previewSend(name) else null
-            val inside = page.inChat(name)
+            val inside = page.landed(name, documentName)
             val ready = confirm ?: strict ?: loose ?: page.chatSend(name)
             if (ready != null) {
                 agree()
@@ -1680,11 +1688,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                                 next != null &&
                                     (next.mediaSend(name, documentName) != null ||
                                         next.previewSend(name) != null ||
-                                        next.inChat(name))
+                                        next.landed(name, documentName))
                         }
                     val next = runCatching { snapshot() }.getOrNull()
                     if (!more) return "I pressed Send for $name, but couldn’t confirm it. Please check."
-                    if (next == null || next.inChat(name)) return done
+                    if (next == null || next.landed(name, documentName)) return done
                 }
             }
         }
