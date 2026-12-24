@@ -890,6 +890,19 @@ class Engine(private val sky: Sky) {
                 if (context == null) return status("Open Freefall to create an image.")
                 return ImageStudio.open(context, text)
             }
+            when (HouseRequest.parse(s)) {
+                HouseRequest.TOUR -> return sky.bringUp("tour")
+                HouseRequest.DEVICES -> return sky.bringUp("devices")
+                HouseRequest.TEST -> return sky.generatedReply("This is how I sound. How is it?")
+                null -> Unit
+            }
+            HouseRequest.voice(s)?.let { id ->
+                val ui = sky.ui
+                if (ui != null) return ui.wearVoice(id)
+                sky.prefs.edit().putString("voice", id).apply()
+                if (android.os.Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(id)
+                return sky.generatedReply("This is my new voice. How is it?")
+            }
             if (s in setOf("hello", "hi", "hey", "hi blu", "hello blu"))
                 return status("Hi! What can I do for you?")
             if (s in setOf("what can you do", "what can i ask you", "what can i say"))
@@ -1012,6 +1025,13 @@ class Engine(private val sky: Sky) {
                 if (sky.ui?.canChat == true) return converse(original, voiceFirst != null)
                 return status(it)
             }
+            dev.mufasaxz.freefall.control.phoneAnswer(sky, text)?.let {
+                return status(it)
+            }
+            // Map searches, calendar days, settings pages and the person’s saved phrases.
+            dev.mufasaxz.freefall.control.phoneShortcut(sky, text)?.let { (title, intent) ->
+                return launch(intent, "Opening $title.")
+            }
             if (
                 s in
                     setOf(
@@ -1021,15 +1041,11 @@ class Engine(private val sky: Sky) {
                         "open blue control",
                         "show blu",
                         "show blue",
-                        "open phone tools",
                     )
             ) {
                 if (android.os.Build.VERSION.SDK_INT < 31)
                     return status("Blu Control needs Android 12 or later.")
-                return launch(
-                    if (s == "open phone tools") dev.mufasaxz.freefall.control.BluControl.tools(sky)
-                    else dev.mufasaxz.freefall.control.BluControl.home(sky)
-                )
+                return launch(dev.mufasaxz.freefall.control.BluControl.home(sky))
             }
             if (s.startsWith("use blu to ") || s.startsWith("use blue to ")) {
                 val request = Commands.request(text.split(Regex("\\s+"), limit = 4).last())
@@ -3416,7 +3432,7 @@ class Engine(private val sky: Sky) {
             }
             else ->
                 status(
-                    "I don’t have a local action for that yet. Try “Ask online” for a question or open Voice examples in Settings."
+                    "I don’t have a local action for that yet. Try “Ask online” for a question, or say “Help” for examples."
                 )
         }
     }

@@ -76,7 +76,6 @@ object BluControl {
         if (show) service.showHandle() else service.hide()
     }
 
-    fun tools(context: Context) = Intent(context, MainActivity::class.java)
     fun stop() {
         ControlService.connected?.hide()
         LiveCallService.stop()
@@ -91,5 +90,19 @@ object BluControl {
 }
 
 /** Pure phone tools also work on the older releases supported by Freefall. */
+fun phoneAnswer(context: Context, text: String): String? = deviceAnswer(context, text)
+
+/** A title and what to open, for requests that need nothing more than the right screen. */
+fun phoneShortcut(context: Context, text: String): Pair<String, Intent>? {
+    val saved = PersonalPhrases(context)[text]
+    val task = saved
+        ?: ((parseCommand(text) as? Command.Launch)?.destination?.takeIf {
+            it is MapSearch || it is CalendarDay || it is Destination && it.isSettingsPage
+        })
+        ?: return null
+    val intent = runCatching { task.intent(context) }.getOrNull() ?: return null
+    return if (intent.resolveActivity(context.packageManager) == null) null else task.title to intent
+}
+
 fun localAnswer(text: String): String? = calculate(text) ?: convertUnits(text)
     ?: worldClockAnswer(text, Instant.now(), Locale.getDefault())
