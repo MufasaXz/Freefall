@@ -934,8 +934,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 task?.copiedText = text
                 screen.acted()
                 if (node.performAction(Node.ACTION_PASTE)) {
-                    delay(600)
-                    if (entered(snapshot())) {
+                    if (screen.settle(600) { entered(snapshot()) }) {
                         sky.activityLog.record(
                             ActionLog.Kind.INPUT,
                             ActionLog.Outcome.VERIFIED,
@@ -962,11 +961,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         ) {
             val tap = Touch("tap", listOf(bounds.centerX(), bounds.centerY()), 65L)
             if (screen.inject(tap, page.window, pkg)) {
-                delay(740)
-                val verify = snapshot()
                 val shifted =
-                    verify != null &&
-                        (verify.window != page.window || verify.controls != page.controls)
+                    screen.settle(740) {
+                        val verify = snapshot()
+                        verify != null &&
+                            (verify.window != page.window || verify.controls != page.controls)
+                    }
                 task?.remember("gesture", "tap", shifted)
                 if (shifted) return
             }

@@ -246,6 +246,9 @@ class Screen : AccessibilityService() {
         return changed
     }
 
+    internal suspend fun settle(limit: Long, done: () -> Boolean): Boolean =
+        settled(limit, { awaitUpdate(it) }, done = done)
+
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (
             e.packageName != packageName &&
