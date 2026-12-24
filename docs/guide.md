@@ -15,7 +15,7 @@ Tap **Continue** after meeting Blu. Setup has four steps.
 
 <p align="center"><img src="step1.png" width="215" alt="Choose an English accent"> <img src="step2.png" width="215" alt="Choose hands-free listening"> <img src="step3.png" width="215" alt="Choose screen assistance or drawing"> <img src="step4.png" width="215" alt="Choose one of four providers"></p>
 
-**Home** has a **Phones** shortcut above the input. Type a request or tap the microphone. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Guide** and choose **Guide me** for instructions or **Do it for me** for actions. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
+**Home** opens with a request sheet and four starting points. **Draw a whale** runs at once. **Compare prices** and **Message someone** fill in the start of a request so you can finish it. **Ask about a photo** opens the picker. The **Phones** shortcut sits beside **+**. Type a request or tap the microphone. While Blu listens, your words appear as you say them. Tap the arrow to finish without waiting for a pause, the keyboard to type instead, or **Stop listening** to cancel. Use **+** to attach a photo. The picker gives Freefall access to the item you choose. Tap **Guide** and choose **Guide me** for instructions or **Do it for me** for actions. Say “stop” during a voice session or tap **Stop** on the overlay to take over. Open **Settings → Float Blu** and enable **Blu Control** to use the floating controller and model-guided actions.
 
 Drag floating Blu down to the × to hide it. Tap Blu for eight gestures or tickle with repeated taps for a giggle, a protest, a pout and another laugh. Blu also listens, thinks and follows a touch. First launch uses a longer entrance than the chat screen. Existing installations keep their setup and launcher icon. Choose **Day** or **Night** under **Settings → Appearance**. Change names under **Settings → Voice & listening → Wake name & phone name**. The default responds to “Hey Freefall” and “Hey Blu”.
 
@@ -51,7 +51,7 @@ Select **+** and ask “What plant is this?” or “Remove the background”. A
 
 **App control with a model** has a separate sharing choice. Start with **Request only**. Enable **Visible controls**, or **Controls and screenshots** on Android 14 and later, only when comfortable sharing the active app. The image includes numbered targets matched to the accessible controls. Use **Float Blu** to open the controller, or try “Use Blu to find the sort menu in Files”. Protected screens and ambiguous controls may require you to finish manually.
 
-<p align="center"><img src="gemini.png" width="225" alt="Google AI Studio key and microphone preference"> <img src="openai.png" width="225" alt="OpenAI session key and optional voice"> <img src="listening.png" width="225" alt="Listening wave on Home"></p>
+<p align="center"><img src="gemini.png" width="225" alt="Google AI Studio key and microphone preference"> <img src="openai.png" width="225" alt="OpenAI session key and optional voice"> <img src="listening.png" width="225" alt="Blu listening on Home"></p>
 
 Home includes [Blu Control](../controller/README.md). Open **Settings → Phone tools** for timers, conversions, places, shortcuts and custom phrases. **Settings → AI & models → More providers** includes OpenRouter, Anthropic, DeepSeek, ChatGPT sign-in and compatible servers. These models can handle individual chat questions and drawing prompts. Speech, photo and web features depend on the provider. **Models & access** includes optional live sessions. Live audio or screen sharing has its own permissions. End a live session from its controls or notification. Keep private information off screen while sharing.
 
@@ -188,7 +188,7 @@ App layouts, language, permissions and Android background restrictions affect re
 
 | Area | Main files |
 | --- | --- |
-| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
+| Home, onboarding and appearance | `Main.kt`, `BluIntro.kt`, `BluPose.kt`, `Backdrop.kt`, `FrameMotion.kt`, `HomePrompt.kt`, `PromptCards.kt`, `Composer.kt`, `Visuals.kt`, `Palette.kt` |
 | Local planning and execution | `Engine.kt`, `TaskState.kt`, `Requests.kt`, `Routes.kt`, `Goal.kt`, `Workflows.kt` |
 | Calls and device controls | `PhoneCall.kt`, `DeviceControls.kt`, `DisplayRequest.kt`, `CallArt.kt` |
 | Screen, matching, gestures and overlays | `Screen.kt`, `ScreenFrame.kt`, `Navigation.kt`, `RowRequest.kt`, `Touch.kt`, `WakeBorder.kt` |
