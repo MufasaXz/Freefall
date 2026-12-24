@@ -97,6 +97,11 @@ object DeviceControls {
             "previous song" to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
         )
 
+    private val media =
+        Regex(
+            """^(pause|stop playing|stop|play|resume|continue|unpause|next|skip|previous|last)(?: playing)?(?: (?:the|this|that|my))?(?: (video|music|song|track|playback|audio|media|podcast|movie|youtube|spotify|it))$|^(resume|unpause|play)()$"""
+        )
+
     private val small =
         "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
             .split(" ")
@@ -124,7 +129,39 @@ object DeviceControls {
             """(?:(increase|raise|lower|decrease|reduce|turn up|turn down|set|change|turn|put|adjust|bring up|bring down) )?(?:the |my )?($level)(?: (up|down))?(?: (by|to|at))?(?: ($quantity)(?: ?%| percent)?)?"""
         )
 
-    private fun parseLevel(text: String): Level? {
+    private val filler =
+        Regex(""" (?:a (?:bit|little|lot)(?: bit)?|slightly|some|more|please|now|(?:a )?little more)$""")
+    private val most = Regex("""^(?:full|max|maximum) ($level)$""")
+    private val least = Regex("""^(?:min|minimum|lowest) ($level)$""")
+    private val silence =
+        Regex("""^(?:mute|silence) (?:the |my )?(?:volume|sound|media|music|video|audio|phone)$""")
+    private val hindi =
+        Regex(
+            """^(?:(?:phone|mobile|screen) (?:ka|ki|ke) )?(volume|sound|awaa?z|aawaa?z|brightness|roshni)(?: ko)?(?: thod[aie](?: sa| si)?)? (badha(?:o|do| do|iye)?|zyada kar(?:o|do| do)|tez kar(?:o|do| do)|full kar(?:o|do| do)|kam kar(?:o|do| do)|ghata(?:o|do| do)|dheem[aie] kar(?:o|do| do)|band kar(?:o|do| do))$"""
+        )
+
+    /** Rewrites everyday phrasing to the short form the level grammar reads. */
+    private fun plain(text: String): String {
+        hindi.matchEntire(text)?.let {
+            val name =
+                if (it.groupValues[1] in setOf("brightness", "roshni")) "brightness" else "volume"
+            val verb = it.groupValues[2]
+            return when {
+                verb.startsWith("full") -> "$name full"
+                verb.startsWith("band") -> if (name == "volume") "volume 0" else text
+                verb.startsWith("badha") || verb.startsWith("zyada") || verb.startsWith("tez") ->
+                    "$name up"
+                else -> "$name down"
+            }
+        }
+        if (silence.matches(text)) return "volume 0"
+        most.matchEntire(text)?.let { return it.groupValues[1] + " full" }
+        least.matchEntire(text)?.let { return it.groupValues[1] + " min" }
+        return text.replace(filler, "")
+    }
+
+    private fun parseLevel(spoken: String): Level? {
+        val text = plain(spoken)
         val raw =
             when (text) {
                 "louder",
@@ -215,6 +252,22 @@ object DeviceControls {
             return Battery
         playback[s]?.let {
             return Playback(it)
+        }
+        media.matchEntire(s.trimEnd('!', '.', '?'))?.groupValues?.let { parts ->
+            val verb = parts[1].ifEmpty { parts[3] }
+            // “Stop it” means Blu, not the player.
+            if (verb == "stop" && parts[2] == "it") return@let
+            // A bare “play the …” names something to find, so only known nouns count.
+            return Playback(
+                when {
+                    verb.startsWith("next") || verb.startsWith("skip") -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    verb.startsWith("prev") || verb.startsWith("last") ->
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    verb.startsWith("pause") || verb.startsWith("stop") ->
+                        KeyEvent.KEYCODE_MEDIA_PAUSE
+                    else -> KeyEvent.KEYCODE_MEDIA_PLAY
+                }
+            )
         }
         parseLevel(s.trimEnd('!', '.', '?'))?.let {
             return it

@@ -39,6 +39,7 @@ class ConversationFlowTest {
         missingSelection: Boolean = false,
         lateDraft: String? = null,
         clearPromptOnFocus: Boolean = false,
+        searchText: String? = null,
         emptyField: (Node.() -> Unit)? = null,
     ) {
         val host = Robolectric.buildService(Screen::class.java).create()
@@ -144,6 +145,13 @@ class ConversationFlowTest {
                 search.text = "Ask Meta AI or Search"
                 search.isFocused = true
                 search.setTextSelection(0, 0)
+            }
+            if (searchText != null) {
+                // Some WhatsApp versions report the prompt as text, with no hint or caret.
+                search.text = searchText
+                search.hintText = null
+                search.isFocused = true
+                search.setTextSelection(-1, -1)
             }
             if (searchFirst) {
                 shadowOf(search).setOnPerformActionListener { action, args ->
@@ -538,6 +546,34 @@ class ConversationFlowTest {
             review = false,
             expectDirect = true,
             retry = true,
+        )
+
+    @Test
+    fun whatsappSearchPromptWithNoCaretIsNotMistakenForText() =
+        conversation(
+            Apps.WA,
+            "send hello message to Kabir on whatsapp",
+            "Kabir",
+            false,
+            searchFirst = true,
+            review = false,
+            expected = "hello",
+            expectDirect = true,
+            searchText = "Ask Meta AI or Search",
+        )
+
+    @Test
+    fun anOldSearchIsReplacedInsteadOfStopping() =
+        conversation(
+            Apps.WA,
+            "send hello message to Farah Khan on whatsapp",
+            "Farah Khan",
+            false,
+            searchFirst = true,
+            review = false,
+            expected = "hello",
+            expectDirect = true,
+            searchText = "someone else",
         )
 
     @Test

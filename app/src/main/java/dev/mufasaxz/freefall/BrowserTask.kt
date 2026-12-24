@@ -49,7 +49,14 @@ internal data class WebQuery(val text: String, val chrome: Boolean = false) {
 }
 
 /** Use explicit Android browser intents to keep app links in Chrome. */
-internal data class BrowserTask(val mode: Mode, val sites: List<Site> = emptyList()) {
+internal data class BrowserTask(
+    val mode: Mode,
+    val sites: List<Site> = emptyList(),
+    val link: String? = null,
+) {
+    fun tabs(pkg: String): List<Intent> =
+        if (link != null) listOf(tab(link, pkg)) else sites.map { it.tab(pkg) }
+
     enum class Mode {
         OPEN,
         TABS,
@@ -67,16 +74,39 @@ internal data class BrowserTask(val mode: Mode, val sites: List<Site> = emptyLis
         SPOTIFY("https://open.spotify.com/"),
         MAPS("https://maps.google.com/");
 
-        fun tab(pkg: String) =
+        fun tab(pkg: String) = tab(url, pkg)
+    }
+
+    companion object {
+        const val CHROME = "com.android.chrome"
+
+        private fun tab(url: String, pkg: String) =
             Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 .addCategory(Intent.CATEGORY_BROWSABLE)
                 .putExtra(Browser.EXTRA_CREATE_NEW_TAB, true)
                 .setPackage(pkg)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
 
-    companion object {
-        const val CHROME = "com.android.chrome"
+        private const val newTab =
+            """(?:(?:a|an|one|another) )?(?:new |fresh |blank |another )(?:chrome |browser |google )?tab"""
+        private val blank by lazy {
+            Regex(
+                """^(?:(?:(?:open|go to|launch|in|on) )?$chrome[, ]+(?:(?:and )?then |and )?)?(?:(?:open|start|create|make|add)(?: up| me)? )?$newTab(?: (?:in|on) $chrome)?$"""
+            )
+        }
+        private val inTab by lazy {
+            Regex(
+                """^(?:(?:(?:open|go to|launch|in|on) )?$chrome[, ]+(?:(?:and )?then |and )?)?(?:open |go to |visit |search(?: for)? |look up )(.{2,160}?) in $newTab(?: (?:in|on) $chrome)?$"""
+            )
+        }
+        private val visit by lazy {
+            Regex("""^(?:open|go to|visit|launch) (\S+)(?: (?:in|on|using) $chrome)?$""")
+        }
+        private val domain =
+            Regex("""^(?:https?://)?((?:[a-z0-9-]{1,63}\.)+[a-z]{2,24})(/[^\s]*)?$""")
+
+        private fun address(text: String): String? =
+            domain.matchEntire(text)?.let { "https://" + it.groupValues[1] + it.groupValues[2] }
         private const val chrome = """(?:the |my )?(?:google )?chrome(?: browser)?"""
         private val open = Regex("""^(?:open|start|launch) $chrome$""")
         private val hide = Regex("""^(?:close|hide|minimi[sz]e) $chrome$""")
@@ -121,6 +151,26 @@ internal data class BrowserTask(val mode: Mode, val sites: List<Site> = emptyLis
                     text in setOf("restore chrome", "reopen chrome", "bring back chrome")
             )
                 return BrowserTask(Mode.RESTORE)
+            if (blank.matches(text)) return BrowserTask(Mode.TABS, listOf(Site.GOOGLE))
+            visit.matchEntire(text)?.let { m ->
+                address(m.groupValues[1])?.let { return BrowserTask(Mode.TABS, link = it) }
+            }
+            inTab.matchEntire(text)?.let { m ->
+                val what = m.groupValues[1].trim()
+                sitesByName[Apps.key(what)]?.let { return BrowserTask(Mode.TABS, listOf(it)) }
+                if (!ChatIntent.safe(what)) return null
+                if (" and " !in what && ',' !in what)
+                    return BrowserTask(
+                        Mode.TABS,
+                        link =
+                            address(what)
+                                ?: Uri.parse("https://www.google.com/search")
+                                    .buildUpon()
+                                    .appendQueryParameter("q", what)
+                                    .build()
+                                    .toString(),
+                    )
+            }
             val request = text.replaceFirst(start, "")
             val body = request.replaceFirst(before, "").replaceFirst(after, "").trim()
             if (
