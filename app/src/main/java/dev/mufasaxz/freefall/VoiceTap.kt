@@ -25,6 +25,13 @@ internal class VoiceTap(
     private val client = VoiceRoute(sky)
     private var job: Job? = null
 
+    @Volatile private var finishing = false
+
+    /** Sends what has been said so far without waiting for a pause. */
+    fun finish() {
+        finishing = true
+    }
+
     fun stop() {
         client.cancel()
         job?.cancel()
@@ -126,6 +133,10 @@ internal class VoiceTap(
             var last = android.os.SystemClock.elapsedRealtime()
             while (size < data.size) {
                 currentCoroutineContext().ensureActive()
+                if (finishing && size > 0) {
+                    check(frames?.speech ?: gate.speech)
+                    return data.copyOf(size)
+                }
                 val n =
                     mic.read(
                         data,
