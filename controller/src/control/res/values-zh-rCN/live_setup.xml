@@ -1,6 +1,6 @@
 <resources>
     <string name="live_sessions">实时会话</string>
-    <string name="live_sessions_detail">在 Blu 中使用 GPT-Live，或通过 Joyride 使用 Freefall</string>
+    <string name="live_sessions_detail">使用您的 OpenAI 密钥，边说边让 Blu 查看屏幕</string>
     <string name="live_native">GPT-Live 1.2</string>
     <string name="live_disclosure">经你同意，Blu 会将整个屏幕和麦克风音频共享给 OpenAI，最长 10 分钟。其他应用和通知也会出现在画面中，即使你关闭了“分享截屏”。</string>
     <string name="live_billing">实时会话和操作的费用由 OpenAI 在 ChatGPT 套餐之外另行收取。点按 Blu 上的停止按钮可结束共享。会话在 10 分钟后自动结束。</string>
@@ -16,10 +16,5 @@
     <string name="live_end">结束实时会话</string>
     <string name="live_cancelled">已取消屏幕共享，未启动会话。</string>
     <string name="live_cannot_start">无法开始共享，请检查模型和权限后重试。</string>
-    <string name="live_joyride">通过 Joyride 使用 Freefall</string>
-    <string name="live_joyride_detail">Joyride 是一款实验性第三方应用。请在该应用内使用有权访问 Freefall 的 ChatGPT 账号登录。屏幕和麦克风共享由 Joyride 管理。</string>
-    <string name="live_joyride_open">打开 Joyride</string>
-    <string name="live_joyride_github">在 GitHub 上查看 Joyride</string>
-    <string name="live_joyride_error">无法打开 Joyride 或其网站。</string>
     <string name="live_private_apps">有已排除的应用时，全屏共享会关闭。你仍可使用语音和单步屏幕操作。</string>
 </resources>
