@@ -823,6 +823,7 @@ class BluRenderTest {
         host.get().onBackPressedDispatcher.onBackPressed()
         tap("Continue")
         tap("Finish setup")
+        tap("Skip")
         dev.mufasaxz.freefall.control.CloudVoice.disconnect()
         assertTrue(all(root).any { it.contentDescription == "Microphone" })
         host.pause().stop().destroy()

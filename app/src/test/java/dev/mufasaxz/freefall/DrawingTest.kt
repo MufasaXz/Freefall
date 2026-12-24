@@ -76,6 +76,7 @@ class DrawingTest {
         dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
         click("Continue")
         click("Finish setup")
+        click("Skip")
         dev.mufasaxz.freefall.control.CloudVoice.disconnect()
         val editor = buttons().filterIsInstance<EditText>().single()
         editor.requestFocus()
