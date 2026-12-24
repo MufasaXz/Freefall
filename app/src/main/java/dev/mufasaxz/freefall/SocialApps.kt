@@ -3,7 +3,7 @@ package dev.mufasaxz.freefall
 /** Bind spoken names to installed apps before considering screen labels. */
 internal object SocialApps {
     const val names =
-        """(?:facebook messenger|messenger|facebook|fb|instagram|insta|ig|x|twitter|reddit|snap ?chat|threads|linked ?in|pinterest|tik ?tok|share ?chat|moj|discord|signal|true ?caller|slack|microsoft teams|ms teams|teams|viber|line|quora|tumblr|blue ?sky|mastodon)"""
+        """(?:facebook messenger|messenger|facebook|fb|instagram|insta|ig|x|twitter|reddit|snap ?chat|threads|linked ?in|pinterest|tik ?tok|share ?chat|moj|discord|signal|true ?caller|slack|microsoft teams|ms teams|teams|viber|line|quora|tumblr|blue ?sky|mastodon|kakao ?talk|we ?chat|zalo|imo|arattai|google ?chat|vk|qq|botim|bip|threema|element|telegram ?x|facebook ?lite|instagram ?lite)"""
     val packages =
         mapOf(
             "facebook" to "com.facebook.katana",
@@ -30,10 +30,25 @@ internal object SocialApps {
             "tumblr" to "com.tumblr",
             "bluesky" to "xyz.blueskyweb.app",
             "mastodon" to "org.joinmastodon.android",
+            "kakaotalk" to "com.kakao.talk",
+            "wechat" to "com.tencent.mm",
+            "qq" to "com.tencent.mobileqq",
+            "zalo" to "com.zing.zalo",
+            "imo" to "com.imo.android.imoim",
+            "arattai" to "com.aratai.chat",
+            "googlechat" to "com.google.android.apps.dynamite",
+            "vk" to "com.vkontakte.android",
+            "botim" to "im.thebot.messenger",
+            "bip" to "com.turkcell.bip",
+            "threema" to "ch.threema.app",
+            "element" to "im.vector.app",
+            "telegramx" to "org.thunderdog.challegram",
+            "facebooklite" to "com.facebook.lite",
+            "instagramlite" to "com.instagram.lite",
         )
     val chats =
         setOf(Apps.WA, Apps.TG, Apps.BUSINESS) +
-            listOf("signal", "messenger", "slack", "discord", "teams", "line", "viber", "snapchat")
+            listOf("signal", "messenger", "slack", "discord", "teams", "line", "viber", "snapchat", "kakaotalk", "wechat", "qq", "zalo", "imo", "arattai", "googlechat", "vk", "botim", "bip", "threema", "element", "telegramx")
                 .map(packages::getValue)
     val profiles =
         listOf(
@@ -46,6 +61,8 @@ internal object SocialApps {
                 "pinterest",
                 "bluesky",
                 "facebook",
+                "facebooklite",
+                "instagramlite",
             )
             .map(packages::getValue)
             .toSet()
