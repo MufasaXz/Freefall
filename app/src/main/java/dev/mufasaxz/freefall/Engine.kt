@@ -2411,6 +2411,7 @@ class Engine(private val sky: Sky) {
         if (app != null) {
             val intent = appIntent(app) ?: return notFound(app, "I couldn’t find an app called $app. Which app should I open?")
             launch(intent, "Opening $app.")
+            if (intent.component?.packageName?.let(Commands::protectedPackage) == true) return status(Clicker.PROTECTED)
         }
         val target = app?.let { appIntent(it)?.component?.packageName }
         sequence =

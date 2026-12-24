@@ -57,7 +57,9 @@ class ClickTaskTest {
                 "tap 210 450",
                 "press enter",
                 "click on WhatsApp and send hello to Noor",
-                "open Maps then tap Search",
+                "open Chrome and open YouTube",
+                "open camera and click a pic",
+                "open Photos then tap Albums then switch to Camera",
                 "what is a click",
             )) assertNull(other, ClickTask.parse(other))
     }
@@ -74,6 +76,8 @@ class ClickTaskTest {
                 "search Nova Lane and follow this user" to listOf("<find Nova Lane>", "<follow >"),
                 "open Instagram then search Nova Lane then follow them" to listOf("<open Instagram>", "<find Nova Lane>", "<follow >"),
                 "follow this user" to listOf("<follow >"),
+                "open Clock and click on Timer" to listOf("<open Clock>", "Timer"),
+                "open Maps then tap Search" to listOf("<open Maps>", "Search"),
                 "follow Nova Lane" to listOf("<follow Nova Lane>"),
                 "Nova Lane ko follow karo" to listOf("<follow Nova Lane>"),
                 "open message and type Are you free and send" to listOf("<message>", "<Are you free>", "<send>"),
