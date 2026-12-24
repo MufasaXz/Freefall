@@ -60,6 +60,16 @@ class HomeLayoutTest {
 
         fun named(name: String) = views.first { it.contentDescription == name }
 
+        fun keyboard(px: Int) {
+            val insets =
+                android.view.WindowInsets.Builder()
+                    .setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, 48, 0, 48))
+                    .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, px))
+                    .setVisible(android.view.WindowInsets.Type.ime(), px > 0)
+                    .build()
+            root.dispatchApplyWindowInsets(insets)
+        }
+
         fun pass(ms: Long) {
             repeat((ms / 16).toInt()) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
@@ -211,6 +221,44 @@ class HomeLayoutTest {
             shot()
         }
         assertFalse(pressed.contentEquals(shot()))
+    }
+
+    @Test
+    fun everythingFitsAboveTheKeyboard() = home {
+        pass(1600)
+        input.requestFocus()
+        keyboard(598)
+        pass(900)
+        save("keyboard")
+        val scroller = views.filterIsInstance<android.widget.ScrollView>().first { box in all(it) }
+        assertFalse(scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
+        assertEquals(Composer.Mode.ROW, box.mode)
+        keyboard(0)
+        pass(900)
+        assertEquals(Composer.Mode.SHEET, box.mode)
+    }
+
+    @Test
+    fun typingKeepsFocusWhileTheBoxChangesShape() = home {
+        pass(1600)
+        for (touch in listOf(true, false)) {
+            org.robolectric.shadows.ShadowView.clickOn(input)
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(touch)
+            input.requestFocus()
+            assertTrue(input.hasFocus())
+            input.append("h")
+            box.change(Composer.Mode.ROW)
+            pass(700)
+            assertTrue("touch=$touch focus=${ui.currentFocus}", input.hasFocus())
+            input.append("i")
+            ui.refresh()
+            pass(200)
+            assertTrue("touch=$touch focus=${ui.currentFocus}", input.hasFocus())
+            input.text.clear()
+            box.change(Composer.Mode.SHEET)
+            pass(700)
+            assertTrue(input.hasFocus())
+        }
     }
 
     @Test
