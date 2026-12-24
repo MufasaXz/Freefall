@@ -20,6 +20,9 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             Regex("""(?i)\b(?:on|ask|tell|use|using|from|with|dusre|doosre|second) """)
         private val literal =
             Regex("""(?i)\b(?:type|write|draft|reply|text|saying|message saying|msg saying)\b""")
+        private val clicks = Regex("""(?i)^(?:(?:please|now|double|long) )*(?:click|tap|press)\b""")
+        private val harmless = Regex("""\b(?:save|cancel|ok|continue)\b""")
+        private val dictated = Regex("""(?i)\b(?:then|and) (?:type|write|enter)\b""")
         private val sensitive =
             Regex(
                 """(?i)\b(?:password|passcode|verification code|security code|secret key|api key|otp|pin|2fa|cvv|bank|pay|payment|transfer money|send money|withdraw|buy now|checkout|purchase|install|uninstall|delete|wipe|erase all|factory reset|grant|unlock|sign in|log in|publish)\b"""
@@ -89,7 +92,11 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                 return PhoneTask(connected.singleOrNull(), Commands.request(it.groupValues[1]))
             }
             // Never interpret words inside dictated text as an instruction for another phone.
-            val bodyAt = literal.find(text)?.range?.first ?: Int.MAX_VALUE
+            // The name of a button, like Reply or Message, isn't dictated text.
+            val clicking = clicks.containsMatchIn(text) && !dictated.containsMatchIn(text)
+            val bodyAt =
+                if (clicking) Int.MAX_VALUE
+                else literal.find(text)?.range?.first ?: Int.MAX_VALUE
             val post = suffix.matchEntire(text)
             if (post != null && post.groups[2]!!.range.first < bodyAt) {
                 val command = (post.groupValues[1] + " " + post.groupValues[3]).trim()
@@ -187,6 +194,10 @@ internal data class PhoneTask(val peer: String?, val command: String) {
                     Touch.parse(s) != null
             )
                 return true
+            ClickTask.parse(text)?.let {
+                // Sending, sharing and buying stay with whoever holds that phone.
+                return !ClickTask.serious(s) && !Goal.blocked(s.replace(harmless, " "))
+            }
             if (s.startsWith("tap ") || s.startsWith("click ")) return !Goal.blocked(s)
             if (
                 Requests.parse(text) != null ||

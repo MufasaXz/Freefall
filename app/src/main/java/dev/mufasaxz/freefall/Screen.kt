@@ -217,6 +217,7 @@ class Screen : AccessibilityService() {
 
     override fun onDestroy() {
         sky.engine.cancel()
+        cursor.hide()
         clear()
         dismiss()
         pill?.let { runCatching { wm.removeView(it) } }
@@ -306,6 +307,8 @@ class Screen : AccessibilityService() {
             }
         }
     }
+
+    internal val cursor by lazy { BluCursor(this) }
 
     fun acted() {
         lastAction = SystemClock.elapsedRealtime()
@@ -590,6 +593,7 @@ class Screen : AccessibilityService() {
     private var callArt: CallArt? = null
 
     internal fun stopEffects() {
+        cursor.rest()
         callArt?.close()
         callArt = null
     }
