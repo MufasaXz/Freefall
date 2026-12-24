@@ -115,6 +115,11 @@ class Engine(private val sky: Sky) {
         guard(title, body, send)
 
     private fun status(s: String) {
+        sky.tell(s)
+    }
+
+    /** Someone else’s words, read out as they are and never sent to the model. */
+    private fun readOut(s: String) {
         sky.speak(s)
     }
 
@@ -129,7 +134,7 @@ class Engine(private val sky: Sky) {
     private fun question(prompt: String, box: Boolean, reply: (Reply.Kind, String) -> Unit) {
         val asked = Question(android.os.SystemClock.elapsedRealtime() + 45_000L, reply)
         question = asked
-        sky.speak(prompt)
+        sky.tell(prompt)
         val ui = sky.ui
         if (ui != null) ui.listenAgain()
         else if (box && sky.session?.listening != true)
@@ -1270,7 +1275,7 @@ class Engine(private val sky: Sky) {
                     "Only ordinary text from this phone will be read.",
                 ) {
                     val clip = ui.clipboardText()
-                    status(clip ?: "No shareable clipboard text.")
+                    if (clip != null) readOut(clip) else status("No shareable clipboard text.")
                 }
             }
         }
@@ -1503,7 +1508,7 @@ class Engine(private val sky: Sky) {
                 else lines.filter { it.contains(arg(), true) }
             if (result.isEmpty()) return status("No accessible text found. Try scan screen.")
             return guard("Read aloud?", "Visible text may contain private information.") {
-                status(result.joinToString(". ").take(1200))
+                readOut(result.joinToString(". ").take(1200))
             }
         }
         if (s == "scan screen") {
@@ -1514,7 +1519,7 @@ class Engine(private val sky: Sky) {
             ) {
                 screen?.ocr { lines ->
                     if (step == generation)
-                        status(
+                        readOut(
                             lines
                                 .joinToString(". ") { it.first }
                                 .take(1000)
@@ -1664,7 +1669,7 @@ class Engine(private val sky: Sky) {
             if (spokenChat === chat && sky.unlocked) {
                 spokenChat = null
                 if (ChatIntent.safe(question) && ChatIntent.safe(answer)) sky.generatedReply(answer)
-                else status(answer)
+                else readOut(answer)
             }
         }
     }
@@ -3193,7 +3198,7 @@ class Engine(private val sky: Sky) {
                         )
                 guard("Read this post aloud?", "It may contain private information.") {
                     if (runCatching { latest(request.recipient, window) }.getOrNull() == post)
-                        status(post)
+                        readOut(post)
                     else status("The post changed.")
                 }
             } else if (request.send) {

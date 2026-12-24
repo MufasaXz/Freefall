@@ -133,11 +133,46 @@ class Replies(private val sky: Sky) {
     }
 
     /** Only app guidance and model answers can opt in. Private readouts stay local. */
-    fun say(text: String, allowCloud: Boolean = false) {
+    fun say(text: String, allowCloud: Boolean = false, phrase: String? = null) {
         if (closed || !sky.unlocked) return
         stop()
         val words = sky.inLanguage(text.trim()).take(1500)
         if (words.isEmpty()) return
+        if (
+            phrase != null &&
+                Build.VERSION.SDK_INT >= 31 &&
+                CloudVoice.enabled &&
+                Phrasing.wanted(phrase)
+        )
+            return phrased(phrase, words)
+        ready(words, allowCloud)
+    }
+
+    /** Ask the model first. Everything Blu needed to do has already happened by now. */
+    private fun phrased(line: String, backup: String) {
+        val id = turn
+        val hindi = sky.hindi
+        val voice = sky.voice
+        val client = CloudVoice()
+        speech = client
+        busy = true
+        worker.execute {
+            if (id != turn) return@execute
+            val live = Phrasing.live(client, line, hindi, voice)
+            sky.mainExecutor.execute {
+                if (id != turn || closed || !sky.unlocked) return@execute
+                busy = false
+                speech = null
+                if (live == null) ready(backup, false)
+                else {
+                    if (sky.status == backup) sky.show(live)
+                    ready(live, true)
+                }
+            }
+        }
+    }
+
+    private fun ready(words: String, allowCloud: Boolean) {
         if (Recordings.has(sky, sky.voice, words)) return recorded(words, allowCloud)
         fresh(words, allowCloud)
     }
