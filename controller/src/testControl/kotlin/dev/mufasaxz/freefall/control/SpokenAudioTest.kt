@@ -13,6 +13,22 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SpokenAudioTest {
     @Test
+    fun theButlerUsesDeepVoicesAndABritishManner() {
+        SpokenAudio.butler = true
+        try {
+            for (p in Provider.entries) {
+                val raw = SpokenAudio.payload(p, "Where next?", true).toString()
+                assertTrue(raw.contains(if (p == Provider.GEMINI) "Charon" else "onyx"))
+                assertTrue(raw.contains("British"))
+                assertFalse(raw.contains("cartoon"))
+            }
+            assertTrue(SpokenAudio.compatible("Hello.", false).toString().contains("Charon"))
+        } finally {
+            SpokenAudio.butler = false
+        }
+    }
+
+    @Test
     fun providerFormatsKeepTranscriptSeparateFromDeliveryInstructions() {
         for (p in Provider.entries) {
             val google = p == Provider.GEMINI
