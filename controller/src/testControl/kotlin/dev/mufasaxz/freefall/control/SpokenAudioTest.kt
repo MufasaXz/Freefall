@@ -30,9 +30,9 @@ class SpokenAudioTest {
             if (google) {
                 assertFalse(body.getBoolean("store"))
                 assertEquals("2026-05-20", request.header("Api-Revision"))
-                assertTrue(raw.contains("tiny, playful companion"))
+                assertTrue(raw.contains("tiny, cuddly cartoon companion"))
                 assertEquals(
-                    "Puck",
+                    "Leda",
                     body
                         .getJSONObject("generation_config")
                         .getJSONArray("speech_config")

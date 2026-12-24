@@ -9,6 +9,8 @@ import org.json.JSONObject
 /** Both providers are asked for mono signed 16-bit little-endian samples, never a media file. */
 internal object SpokenAudio {
     const val RATE = 24000
+    // A youthful voice suits a tiny character.
+    private const val VOICE = "Leda"
     private const val MAX_PCM = 2 * RATE * 30
     const val MAX_WIRE = MAX_PCM * 4L / 3 + 65536
 
@@ -24,7 +26,7 @@ internal object SpokenAudio {
                 words.endsWith('!') -> "Bright and upbeat, with a smile."
                 else -> "Warm and conversational. Pause briefly between steps."
             }
-        return "You are Blu, a tiny, playful companion. Use a warm, light, smiling voice with a little bounce. " +
+        return "You are Blu, a tiny, cuddly cartoon companion. Use a small, high, sweet voice with a smile and a little bounce. " +
             "Speak fluent $accent at an easy, brisk pace, linking words naturally. Vary the melody gently. Keep names and numbers clear. $tone"
     }
 
@@ -36,7 +38,7 @@ internal object SpokenAudio {
                 .put("model", "gpt-4o-mini-tts")
                 .put("input", words)
                 .put("instructions", direction)
-                .put("voice", "marin")
+                .put("voice", "coral")
                 .put("response_format", "pcm")
 
         val metadata = JSONObject().put("type", "speech_metadata").put("style", direction)
@@ -48,7 +50,7 @@ internal object SpokenAudio {
         val input = JSONObject().put("type", "user_input").put("content", JSONArray().put(text))
         val format =
             JSONObject().put("type", "audio").put("mime_type", "audio/l16").put("sample_rate", RATE)
-        val speakers = JSONArray().put(JSONObject().put("voice", "Puck"))
+        val speakers = JSONArray().put(JSONObject().put("voice", VOICE))
         return JSONObject()
             .put("model", "gemini-3.8-flash-tts")
             .put("store", false)
@@ -64,7 +66,7 @@ internal object SpokenAudio {
             JSONObject()
                 .put(
                     "voiceConfig",
-                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Puck")),
+                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE)),
                 )
         return JSONObject()
             .put(
