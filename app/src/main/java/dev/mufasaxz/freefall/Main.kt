@@ -74,10 +74,10 @@ class Main : ComponentActivity() {
         oneShot?.stop()
     }
 
-    internal fun answerVoice(text: String, allowCloud: Boolean = false) {
+    internal fun answerVoice(text: String, allowCloud: Boolean = false, phrase: String? = null) {
         if (spokenTurn && sky.ui === this && sky.unlocked) {
             spokenTurn = false
-            oneShot?.say(text, allowCloud)
+            oneShot?.say(text, allowCloud, phrase)
         }
     }
 

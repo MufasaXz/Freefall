@@ -305,14 +305,17 @@ class Sky : Application() {
 
     internal fun generatedReply(text: String) = respond(text, true)
 
+    /** Blu’s own words about what it did. The connected model may phrase them. */
+    internal fun tell(text: String) = respond(text, false, phrase = true)
+
     /** The line in the person’s language, when Blu knows it. */
     fun inLanguage(text: String) = if (hindi) Hindi.of(text, voice == "cute") ?: text else text
 
-    private fun respond(english: String, allowCloud: Boolean) {
+    private fun respond(english: String, allowCloud: Boolean, phrase: Boolean = false) {
         val text = inLanguage(english)
         show(text)
-        if (session?.listening == true) session?.talk(text, allowCloud)
-        else ui?.answerVoice(text, allowCloud)
+        if (session?.listening == true) session?.talk(text, allowCloud, english.takeIf { phrase })
+        else ui?.answerVoice(text, allowCloud, english.takeIf { phrase })
         if (ui == null && unlocked) screen?.feedback(text)
     }
 
@@ -734,8 +737,8 @@ class Session : Service() {
 
     internal fun silence() = replies.stop()
 
-    fun talk(text: String, allowCloud: Boolean = false) {
-        if (listening && sky.unlocked) replies.say(text, allowCloud)
+    fun talk(text: String, allowCloud: Boolean = false, phrase: String? = null) {
+        if (listening && sky.unlocked) replies.say(text, allowCloud, phrase)
     }
 
     fun takeOver() {
