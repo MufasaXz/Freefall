@@ -118,6 +118,74 @@ class Engine(private val sky: Sky) {
         sky.speak(s)
     }
 
+    private class Question(val until: Long, val reply: (Reply.Kind, String) -> Unit)
+
+    private var question: Question? = null
+    private var lastRequest = ""
+    private var asks = 0
+    private var amending = false
+
+    /** Asks out loud and in a small box, then hands the next words to [reply]. */
+    private fun question(prompt: String, box: Boolean, reply: (Reply.Kind, String) -> Unit) {
+        val asked = Question(android.os.SystemClock.elapsedRealtime() + 45_000L, reply)
+        question = asked
+        sky.speak(prompt)
+        val ui = sky.ui
+        if (ui != null) ui.listenAgain()
+        else if (box && sky.session?.listening != true)
+            screen?.askBox(prompt) { words ->
+                if (question === asked) {
+                    if (words == null) {
+                        question = null
+                        reply(Reply.Kind.OTHER, "")
+                    } else run(words)
+                }
+            }
+    }
+
+    /** Keeps the request and swaps in the name the person gives next. */
+    internal fun notFound(missing: String, prompt: String = "I couldn’t find $missing. What name should I look for?") {
+        val request = lastRequest
+        val ready =
+            remoteOwner == null && asks < 2 && sky.unlocked && Reply.amend(request, missing, missing) != null
+        if (!ready) return status(prompt.substringBefore(". ") + ".")
+        question(prompt, true) { kind, name ->
+            when (kind) {
+                Reply.Kind.NAME,
+                Reply.Kind.RETRY -> {
+                    asks++
+                    val next = if (kind == Reply.Kind.NAME) Reply.amend(request, missing, name) else request
+                    amending = true
+                    run(next ?: request)
+                    amending = false
+                }
+                else -> status("Okay, I left it.")
+            }
+        }
+    }
+
+    /** For a task that is waiting mid-way. Null means the person moved on. */
+    private suspend fun askInside(prompt: String): Pair<Reply.Kind, String>? {
+        val answer = CompletableDeferred<Pair<Reply.Kind, String>>()
+        question(prompt, true) { kind, text -> answer.complete(kind to text) }
+        val result = withTimeoutOrNull(45_000L) { answer.await() }
+        question = null
+        screen?.dismiss()
+        return result?.takeIf { it.first != Reply.Kind.OTHER }
+    }
+
+    private fun answered(words: String): Boolean {
+        val asked = question ?: return false
+        question = null
+        if (!sky.unlocked || android.os.SystemClock.elapsedRealtime() > asked.until) return false
+        val (kind, text) = Reply.read(words)
+        // A fresh request or “stop” goes the normal way and ends the waiting task.
+        if (kind == Reply.Kind.OTHER) return false
+        screen?.dismiss()
+        asked.reply(kind, text)
+        return true
+    }
+
     internal fun forgetOnLock() {
         lastDraft = null
         lastConversation = null
@@ -135,6 +203,7 @@ class Engine(private val sky: Sky) {
 
     fun cancel() {
         generation++
+        question = null
         sky.recent.stopRetry()
         remoteOwner = null
         val stop = stopRemoteModel
@@ -359,6 +428,7 @@ class Engine(private val sky: Sky) {
         val literal = if (source == null) ChatIntent.words(input) else input.take(1500)
         if (source == null && screen?.answerMatch(literal) == true) return
         if (source == null && screen?.answerChoice(literal) == true) return
+        if (source == null && answered(literal)) return
         val repeat = source == null && !sky.guide && sky.recent.isRetry(literal)
         val words =
             if (repeat) sky.recent.retry() ?: return status("No recent task to retry.") else literal
@@ -368,6 +438,10 @@ class Engine(private val sky: Sky) {
                 FollowUp.parse(words)?.kind != FollowUp.Kind.REPEAT
         )
             sky.recent.newTask()
+        if (source == null) {
+            lastRequest = words
+            if (!amending) asks = 0
+        }
         dispatch(
             words,
             source,
@@ -2185,10 +2259,11 @@ class Engine(private val sky: Sky) {
         }
         val app =
             matches.singleOrNull()
-                ?: return status(
+                ?: return notFound(
+                    name,
                     if (matches.isEmpty())
-                        "I heard “${name.take(55)}”. I couldn’t match that to an installed app."
-                    else "Did you mean ${matches.take(3).joinToString(" or "){it.label}}?"
+                        "I heard “${name.take(55)}”. I couldn’t match that to an installed app. Which app should I open?"
+                    else "I found more than one. Did you mean ${matches.take(3).joinToString(" or "){it.label}}?",
                 )
         launch(
             Intent.makeMainActivity(ComponentName(app.pkg, app.activity)),
@@ -2294,6 +2369,8 @@ class Engine(private val sky: Sky) {
             scope.launch {
                 try {
                     Navigation(service, pkg).task()
+                } catch (e: Navigation.Missing) {
+                    notFound(e.query)
                 } catch (e: Navigation.Changed) {
                     status(e.message.orEmpty())
                 } catch (e: Exception) {
@@ -2332,7 +2409,7 @@ class Engine(private val sky: Sky) {
         sky.show("On it…")
         val old = root?.packageName?.toString()
         if (app != null) {
-            val intent = appIntent(app) ?: return status("I couldn’t match “$app” to an installed app.")
+            val intent = appIntent(app) ?: return notFound(app, "I couldn’t find an app called $app. Which app should I open?")
             launch(intent, "Opening $app.")
         }
         val target = app?.let { appIntent(it)?.component?.packageName }
@@ -2341,7 +2418,7 @@ class Engine(private val sky: Sky) {
                 try {
                     if (target != null && old != target)
                         service.settle(9000) { root?.packageName?.toString() == target }
-                    status(Clicker(sky, service).run(task))
+                    status(Clicker(sky, service, if (remoteOwner == null) ::askInside else null).run(task))
                 } catch (e: Clicker.Stop) {
                     status(e.message.orEmpty())
                 } catch (e: Exception) {
@@ -2574,8 +2651,9 @@ class Engine(private val sky: Sky) {
                 if (step == generation && sky.unlocked && !sky.guide) {
                     if (number != null) action(number)
                     else
-                        status(
-                            "I need one exact contact with one number. You can also say the number."
+                        notFound(
+                            to,
+                            "I need one exact contact with one number. Say the full name or the number.",
                         )
                 }
             }
@@ -3257,6 +3335,11 @@ class Engine(private val sky: Sky) {
             online -> status("I couldn’t find an answer online or on this phone.")
             allowModel && android.os.Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null ->
                 offerModel(question)
+            sky.ui?.spoke == true -> {
+                // Speech is easy to mishear, so ask before sending anyone to Settings.
+                status("I didn’t get that. Can you say it another way?")
+                sky.ui?.listenAgain()
+            }
             else ->
                 status(
                     "I don’t have a local action for that yet. Try “Ask online” for a question or open Voice examples in Settings."

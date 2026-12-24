@@ -3191,6 +3191,9 @@ class Main : ComponentActivity() {
         get() = Build.VERSION.SDK_INT >= 31
 
     private fun stopInput() {
+        hearing?.let(main::removeCallbacks)
+        hearing = null
+        main.removeCallbacksAndMessages(quickEnd)
         voiceTap?.stop()
         voiceTap = null
         router?.cancel()
@@ -3242,6 +3245,7 @@ class Main : ComponentActivity() {
         val command = Commands.tapRequest(words, sky.wake).ifBlank { words.trim() }
         if (command.isBlank()) return sky.show("What would you like to do?")
         spokenTurn = true
+        spoke = true
         heard(command)
         sky.show(command)
         sky.engine.run(command, voiceFirst = command)
@@ -3249,6 +3253,49 @@ class Main : ComponentActivity() {
 
     private val quickEnd = Any()
     private val talkPages = setOf("home", "lesson")
+
+    /** The latest request on Home was spoken, so its follow-up can be spoken too. */
+    internal var spoke = false
+        private set
+
+    private var missed = 0
+    private var hearing: Runnable? = null
+
+    /** Opens the microphone once Blu has finished asking. */
+    internal fun listenAgain() {
+        if (!spoke || sky.session?.listening == true) return
+        hearing?.let(main::removeCallbacks)
+        val from = SystemClock.elapsedRealtime()
+        val next =
+            object : Runnable {
+                override fun run() {
+                    if (hearing !== this || sky.ui !== this@Main || !sky.unlocked || page !in talkPages) return
+                    if (voiceTap != null || direct != null || !editor?.text.isNullOrBlank()) return
+                    val time = SystemClock.elapsedRealtime() - from
+                    if (time < 12_000 && (time < 500 || oneShot?.speaking == true)) {
+                        main.postDelayed(this, 120)
+                        return
+                    }
+                    hearing = null
+                    listenOnce()
+                }
+            }
+        hearing = next
+        main.postDelayed(next, 120)
+    }
+
+    /** Asks for unclear words once more, then leaves the microphone to the person. */
+    private fun sayAgain(): Boolean {
+        if (missed++ >= 1) {
+            missed = 0
+            return false
+        }
+        spoke = true
+        spokenTurn = true
+        sky.speak("Sorry, I didn’t catch that. Can you say it again?")
+        listenAgain()
+        return true
+    }
 
     private fun listenOnce() {
         if (example != null) heard("")
@@ -3263,7 +3310,10 @@ class Main : ComponentActivity() {
                     VoiceTap(sky) { words, detail ->
                         voiceTap = null
                         if (sky.ui === this && page in talkPages && sky.unlocked) {
-                            if (words.isNullOrBlank()) sky.show(detail) else submitVoice(words)
+                            if (!words.isNullOrBlank()) {
+                                missed = 0
+                                submitVoice(words)
+                            } else if (!detail.startsWith("No clear speech") || !sayAgain()) sky.show(detail)
                         }
                     }
                 voiceTap = tap
@@ -3316,12 +3366,15 @@ class Main : ComponentActivity() {
                     main.removeCallbacksAndMessages(quickEnd)
                     direct = null
                     sky.level = 0f
+                    missed = 0
                     submitVoice(request)
                 },
                 { error ->
                     direct = null
                     sky.level = 0f
-                    sky.show("$error Set up offline voice in Settings.")
+                    val unclear =
+                        error == getString(dev.mufasaxz.freefall.control.R.string.voice_error_empty)
+                    if (!unclear || !sayAgain()) sky.show("$error Set up offline voice in Settings.")
                 },
             )
             if (voice.isListening) sky.show("Listening…")
@@ -4198,6 +4251,7 @@ class Main : ComponentActivity() {
             endSpeech()
             sky.session?.silence()
             stopInput()
+            spoke = false
             heard("")
             input.text.clear()
             input.clearFocus()

@@ -129,7 +129,10 @@ internal class FileDesk(private val sky: Sky) {
         when {
             found.isEmpty() -> {
                 change(hunt, Stage.NONE)
-                sky.speak("I couldn’t find ${hunt.task.name}${hunt.sourceName?.let { " on $it" }.orEmpty()}.")
+                sky.engine.notFound(
+                    hunt.task.name,
+                    "I couldn’t find ${hunt.task.name}${hunt.sourceName?.let { " on $it" }.orEmpty()}. What else could it be called?",
+                )
             }
             one != null -> choose(one)
             else -> {

@@ -302,8 +302,28 @@ internal data class ClickTask(val steps: List<Step>) {
 }
 
 /** Finds each named control on the live screen, sends the cursor there and presses it. */
-internal class Clicker(private val sky: Sky, private val screen: Screen) {
-    class Stop(message: String) : Exception(message)
+internal class Clicker(
+    private val sky: Sky,
+    private val screen: Screen,
+    private val ask: (suspend (String) -> Pair<Reply.Kind, String>?)? = null,
+) {
+    open class Stop(message: String) : Exception(message)
+
+    private class Missing(message: String) : Stop(message)
+
+    private var asked = 0
+
+    /** Asks for help with [missing] and waits. Without an answer the task stops where it is. */
+    private suspend fun help(missing: Stop, prompt: String): Pair<Reply.Kind, String> {
+        val question = ask
+        if (question == null || asked++ >= 3) throw missing
+        val reply = question(prompt) ?: throw missing
+        check()
+        // The question sat above the app. Let the page take the front again.
+        screen.settle(1500) { root() != null }
+        return reply
+    }
+
 
     private class Target(val label: String, val rect: Rect, val node: Node?, val sure: Boolean)
 
@@ -445,7 +465,9 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
             }
             if (round == 0 && name.isNotEmpty()) click(ClickTask.Click(name)) else break
         }
-        throw Stop("I can’t see a Follow button here.")
+        val (kind, other) =
+            help(Stop("I can’t see a Follow button here."), "I can’t see a Follow button here. Whose account is it?")
+        return if (kind == Reply.Kind.SKIP) true else follow(if (kind == Reply.Kind.NAME) other else name)
     }
 
     private suspend fun message() {
@@ -543,7 +565,7 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
             if (found.isNotEmpty()) return pick(step, found)
             screen.awaitUpdate(if (tries < 2) 120 else 260)
         }
-        throw Stop("I can’t see ${step.name} here.")
+        throw Missing("I can’t see ${step.name} here.")
     }
 
     private suspend fun pick(step: ClickTask.Click, found: List<Target>): Target {
@@ -572,7 +594,21 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
     private fun words(node: Node): List<String> =
         (0 until minOf(12, node.childCount)).mapNotNull { node.getChild(it)?.label()?.takeIf(String::isNotBlank) }
 
-    private suspend fun click(step: ClickTask.Click) = click(step, find(step))
+    private suspend fun click(step: ClickTask.Click) {
+        var wanted = step
+        while (true) {
+            val target =
+                try {
+                    find(wanted)
+                } catch (e: Missing) {
+                    val (kind, name) = help(e, "I can’t see ${wanted.name} here. What should I click instead?")
+                    if (kind == Reply.Kind.SKIP) return
+                    if (kind == Reply.Kind.NAME) wanted = step.copy(name = name, order = 0)
+                    continue
+                }
+            return click(wanted, target)
+        }
+    }
 
     /** [meant] marks a button the person asked for by what it does, such as Follow or Send. */
     private suspend fun click(step: ClickTask.Click, target: Target, meant: Boolean = false) {
@@ -664,7 +700,14 @@ internal class Clicker(private val sky: Sky, private val screen: Screen) {
                 fields().let { all -> all.singleOrNull { it.isFocused } ?: all.singleOrNull() }
             field != null
         }
-        val node = field ?: throw Stop("Click the box you want me to type in first.")
+        val node = field
+        if (node == null) {
+            val (kind, name) =
+                help(Stop("Click the box you want me to type in first."), "Which box should I type in? Say its name.")
+            if (kind == Reply.Kind.SKIP) return
+            if (kind == Reply.Kind.NAME) click(ClickTask.Click(name))
+            return write(text)
+        }
         if (ClickTask.secret(about(node)))
             throw Stop("I leave private fields to you.")
         screen.cursor.fly(node.rect())
