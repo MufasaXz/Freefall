@@ -6,22 +6,13 @@
 
 <p align="center">Say it once. Blu opens, finds, clicks, draws and explains, on one phone or three.</p>
 
-<table>
-  <tr>
-    <td width="25%" align="center"><img src="docs/demos/tour.webp" width="100%" alt="Blu introduces what Freefall can do in the guided tour"></td>
-    <td width="25%" align="center"><img src="docs/demos/click.webp" width="100%" alt="Blu turns into a pointer and presses Timer in the Clock app"></td>
-    <td width="25%" align="center"><img src="docs/demos/board.webp" width="100%" alt="Blu solves an equation in chalk on a blackboard"></td>
-    <td width="25%" align="center"><img src="docs/demos/files.webp" width="100%" alt="Blu finds two budget files in different folders and asks which one"></td>
-  </tr>
-  <tr>
-    <td align="center">Blu gives the tour</td>
-    <td align="center">“Open Clock and click on Timer”</td>
-    <td align="center">“Solve 2x + 3 = 11”</td>
-    <td align="center">“Find budget”</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/row-1.webp" width="900" alt="Freefall screenshots: Say it once, Blu does the rest; Blu becomes your cursor; A teacher with a blackboard">
+</p>
 
-<p align="center"><sub>Freefall 1.0 on an Android 16 emulator, sped up 1.5 to 2 times and shown in a drawn phone body.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/row-2.webp" width="900" alt="Freefall screenshots: Half a file name is enough; Watch Blu draw your idea; One voice, three phones">
+</p>
 
 ## Only in Freefall
 
