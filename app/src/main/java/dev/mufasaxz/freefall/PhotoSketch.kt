@@ -62,6 +62,129 @@ internal object PhotoSketch {
         return exterior
     }
 
+    /** Three box passes are close to a Gaussian, at a cost that doesn't grow with the radius. */
+    private fun blur(source: FloatArray, w: Int, h: Int, sigma: Float): FloatArray {
+        val r = max(1, (sqrt(4 * sigma * sigma + 1) / 2).roundToInt())
+        var from = source
+        for (pass in 0 until 2) {
+            val across = FloatArray(source.size)
+            for (y in 0 until h) {
+                var sum = 0f
+                val row = y * w
+                for (k in -r..r) sum += from[row + k.coerceIn(0, w - 1)]
+                for (x in 0 until w) {
+                    across[row + x] = sum / (2 * r + 1)
+                    sum += from[row + (x + r + 1).coerceAtMost(w - 1)] - from[row + (x - r).coerceAtLeast(0)]
+                }
+            }
+            val down = FloatArray(source.size)
+            for (x in 0 until w) {
+                var sum = 0f
+                for (k in -r..r) sum += across[k.coerceIn(0, h - 1) * w + x]
+                for (y in 0 until h) {
+                    down[y * w + x] = sum / (2 * r + 1)
+                    sum += across[(y + r + 1).coerceAtMost(h - 1) * w + x] - across[(y - r).coerceAtLeast(0) * w + x]
+                }
+            }
+            from = down
+        }
+        return from
+    }
+
+    /**
+     * Averages the line response along the direction the picture flows in. Broken texture cancels
+     * out and a real contour joins up, which is the difference between scribble and a pen line.
+     */
+    private fun follow(
+        response: FloatArray,
+        base: FloatArray,
+        w: Int,
+        h: Int,
+        size: Float,
+    ): FloatArray {
+        val xx = FloatArray(base.size)
+        val yy = FloatArray(base.size)
+        val xy = FloatArray(base.size)
+        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            val i = y * w + x
+            val gx = base[i + 1] - base[i - 1]
+            val gy = base[i + w] - base[i - w]
+            xx[i] = gx * gx
+            yy[i] = gy * gy
+            xy[i] = gx * gy
+        }
+        val a = blur(xx, w, h, 4f * size)
+        val b = blur(yy, w, h, 4f * size)
+        val m = blur(xy, w, h, 4f * size)
+        // The tangent runs across the strongest change in brightness.
+        for (i in base.indices) {
+            val angle = .5f * atan2(2 * m[i], a[i] - b[i])
+            xx[i] = -sin(angle)
+            yy[i] = cos(angle)
+        }
+        val out = FloatArray(base.size)
+        val reach = 7
+        val step = 1.5f * size
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            // Flat areas have nothing to join.
+            if (abs(response[i]) < .0012f) continue
+            var sum = response[i] * 1.2f
+            var weight = 1.2f
+            for (side in 0..1) {
+                var px = x.toFloat()
+                var py = y.toFloat()
+                var dx = if (side == 0) xx[i] else -xx[i]
+                var dy = if (side == 0) yy[i] else -yy[i]
+                for (k in 1..reach) {
+                    px += dx * step
+                    py += dy * step
+                    val nx = px.roundToInt()
+                    val ny = py.roundToInt()
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) break
+                    val j = ny * w + nx
+                    val f = 1f - k / (reach + 2f)
+                    sum += response[j] * f
+                    weight += f
+                    val keep = if (xx[j] * dx + yy[j] * dy < 0) -1 else 1
+                    dx = xx[j] * keep
+                    dy = yy[j] * keep
+                }
+            }
+            out[i] = sum / weight
+        }
+        return out
+    }
+
+    /** Removes specks, which are what makes a traced picture look dirty. */
+    private fun clean(strength: FloatArray, w: Int, h: Int, least: Int) {
+        val seen = BooleanArray(strength.size)
+        val queue = IntArray(strength.size)
+        for (start in strength.indices) {
+            if (seen[start] || strength[start] < .12f) {
+                if (!seen[start]) strength[start] = 0f
+                continue
+            }
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            while (head < tail) {
+                val i = queue[head++]
+                val x = i % w
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = x + dx
+                    val j = i + dy * w + dx
+                    if (nx < 0 || nx >= w || j < 0 || j >= strength.size || seen[j]) continue
+                    if (strength[j] < .12f) continue
+                    seen[j] = true
+                    queue[tail++] = j
+                }
+            }
+            if (tail < least) for (k in 0 until tail) strength[queue[k]] = 0f
+        }
+    }
+
     suspend fun create(
         source: Bitmap,
         original: Boolean,
@@ -76,113 +199,66 @@ internal object PhotoSketch {
         if (scaled !== source) scaled.recycle()
         // A dark dress or a night sky can touch every edge of a painting.
         val outside = if (fullScene) BooleanArray(pixels.size) else paper(pixels, w, h)
-        val gray = IntArray(w * h)
-        val soft = IntArray(w * h)
-        val histogram = IntArray(256)
-        var visible = 0
+        val gray = FloatArray(w * h)
+        val depth = FloatArray(w * h)
+        val job = currentCoroutineContext()
         for (i in pixels.indices) {
             val rgb = pixels[i]
-            val v = (Color.red(rgb) * 54 + Color.green(rgb) * 183 + Color.blue(rgb) * 19) shr 8
-            gray[i] = v
-            if (!outside[i] && Color.alpha(rgb) > 50) {
-                histogram[v]++
-                visible++
-            }
+            gray[i] = (Color.red(rgb) * 54 + Color.green(rgb) * 183 + Color.blue(rgb) * 19) / 65280f
+            // Equal steps should look equal, or everything in shadow loses its lines.
+            depth[i] = gray[i].pow(.55f)
         }
-        fun percentile(f: Float): Int {
-            var count = 0
-            for (i in histogram.indices) {
-                count += histogram[i]
-                if (count > visible * f) return i
-            }
-            return 255
-        }
-        val low = percentile(.035f)
-        val range = max(50, percentile(.965f) - low)
-        // A narrow binomial blur suppresses JPEG noise, then use opposite gradients to locate fine
-        // edges.
-        gray.copyInto(soft)
-        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+        // Lines are where a small neighbourhood is darker than a slightly larger one. Smoothing
+        // first keeps grain, JPEG blocks and brush texture from turning into scribble.
+        val size = max(w, h) / 1120f
+        val base = blur(depth, w, h, 1.7f * size)
+        val fine = blur(base, w, h, 1.15f * size)
+        val wide = blur(base, w, h, 3.4f * size)
+        val form = blur(base, w, h, 5f * size)
+        job.ensureActive()
+        val strength = FloatArray(w * h)
+        val lines = follow(FloatArray(w * h) { wide[it] - fine[it] }, base, w, h, size)
+        job.ensureActive()
+        for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
-            soft[i] =
-                (gray[i] * 4 +
-                    (gray[i - 1] + gray[i + 1] + gray[i - w] + gray[i + w]) * 2 +
-                    gray[i - w - 1] +
-                    gray[i - w + 1] +
-                    gray[i + w - 1] +
-                    gray[i + w + 1]) shr 4
+            if (outside[i] || Color.alpha(pixels[i]) < 36) continue
+            strength[i] = ((lines[i] - .0052f) / .011f).coerceIn(0f, 1f)
+            val a = if (x > 0) i - 1 else i
+            val b = if (x < w - 1) i + 1 else i
+            val u = if (y > 0) i - w else i
+            val v = if (y < h - 1) i + w else i
+            if (outside[a] || outside[b] || outside[u] || outside[v]) strength[i] = 1f
         }
+        job.ensureActive()
+        clean(strength, w, h, (150 * size * size).roundToInt().coerceAtLeast(24))
         val colors = SketchLayers.spectrum
         val ramp =
             IntArray(w + h) { k ->
                 val u = (k * (colors.size - 1f) / (w + h)).coerceIn(0f, colors.size - 1.001f)
                 val a = u.toInt()
-                ColorUtils.blendARGB(colors[a], colors[a + 1], u - a)
+                ColorUtils.blendARGB(ColorUtils.blendARGB(colors[a], colors[a + 1], u - a), Color.WHITE, .8f)
             }
         val edges = IntArray(w * h)
-        val job = currentCoroutineContext()
-        for (y in 0 until h) {
-            if (y % 32 == 0) job.ensureActive()
-            for (x in 0 until w) {
-                val i = y * w + x
-                val raw = pixels[i]
-                if (outside[i] || Color.alpha(raw) < 36) {
-                    pixels[i] = 0
-                    continue
-                }
-                val a = if (x > 0) i - 1 else i
-                val b = if (x < w - 1) i + 1 else i
-                val u = if (y > 0) i - w else i
-                val v = if (y < h - 1) i + w else i
-                val boundary = outside[a] || outside[b] || outside[u] || outside[v]
-                val grad = abs(soft[b] - soft[a]) + abs(soft[v] - soft[u])
-                val ridge = abs(4 * gray[i] - soft[a] - soft[b] - soft[u] - soft[v])
-                val weight =
-                    if (boundary) 1f
-                    else ((grad * 1.3f + ridge * .27f - 18f) / 57f).coerceIn(0f, 1f)
-                val tint = ramp[x + y]
-                val tone = ((soft[i] - low).toFloat() / range).coerceIn(0f, 1f)
-                if (fullScene) {
-                    // Broad, low-contrast features (cheeks, hair, folds) disappear
-                    // in an edge map. Layer fine diagonal pencil marks over a tonal
-                    // underdrawing, then accent the contours without flattening the color.
-                    val shade = sqrt(tone)
-                    val hatch = if ((x + 2 * y) % 9 < 2) .16f else 0f
-                    val cross = if ((2 * x - y) % 13 == 0) .10f else 0f
-                    val contour = ((grad - 5) / 52f).coerceIn(0f, 1f)
-                    val strength = tone * .58f + shade * (hatch + cross + .12f) + contour * .46f
-                    val pen = ColorUtils.blendARGB(tint, Color.WHITE, .77f)
-                    edges[i] =
-                        ColorUtils.setAlphaComponent(
-                            pen,
-                            (strength * 255).roundToInt().coerceIn(0, 255),
-                        )
-                    pixels[i] = ColorUtils.blendARGB(raw, Color.BLACK, contour * .17f)
-                    continue
-                }
-                if (weight > .04f) {
-                    // Thin each ridge in the direction of the steepest gradient.
-                    val step = if (abs(soft[b] - soft[a]) > abs(soft[v] - soft[u])) 1 else w
-                    val peak =
-                        if (boundary || x < 2 || x >= w - 2 || y < 2 || y >= h - 2) true
-                        else {
-                            val here = abs(soft[i + step] - soft[i - step])
-                            here > abs(soft[i] - soft[i - 2 * step]) &&
-                                here >= abs(soft[i + 2 * step] - soft[i])
-                        }
-                    val edge = ColorUtils.blendARGB(tint, Color.WHITE, .4f)
-                    edges[i] =
-                        ColorUtils.setAlphaComponent(
-                            edge,
-                            (weight * if (peak) 236f else 49f).roundToInt(),
-                        )
-                }
-                val relief = if (original) raw or Color.BLACK else tint
-                val luminance = if (original) 1f else .26f + .74f * sqrt(tone)
-                val hatching = if (tone < .4f && (x + 2 * y) % 11 < 2) .13f else 0f
-                val light = (luminance - weight * .54f - hatching).coerceIn(.01f, 1f)
-                pixels[i] = ColorUtils.blendARGB(Color.BLACK, relief, light)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (outside[i] || Color.alpha(pixels[i]) < 36) {
+                pixels[i] = 0
+                continue
             }
+            edges[i] =
+                ColorUtils.setAlphaComponent(
+                    ramp[x + y],
+                    // Smooth shading under the lines gives the face and folds their form.
+                    (max(strength[i], .34f * form[i].coerceIn(0f, 1f).pow(1.8f)) * 255).roundToInt(),
+                )
+            // The painted plate keeps the picture's own colours.
+            val raw = pixels[i] or Color.BLACK
+            pixels[i] =
+                if (original) raw
+                else {
+                    val light = (.26f + .74f * sqrt(gray[i])) * (1 - .5f * strength[i])
+                    ColorUtils.blendARGB(Color.BLACK, ramp[x + y], light.coerceIn(.01f, 1f))
+                }
         }
         val ink = Bitmap.createBitmap(edges, w, h, Bitmap.Config.ARGB_8888)
         val color = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
