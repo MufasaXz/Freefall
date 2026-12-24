@@ -14,13 +14,10 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
-import androidx.core.net.toUri
 
 class LiveSettings : Activity() {
     internal companion object {
         const val CHOOSE_PLANNER = "dev.mufasaxz.freefall.control.control.CHOOSE_LIVE_PLANNER"
-        private const val JOYRIDE = "inc.fun.joyride"
         private const val MIC = 1
         private const val SCREEN = 2
     }
@@ -29,7 +26,6 @@ class LiveSettings : Activity() {
     private lateinit var notice: TextView
     private lateinit var problem: TextView
     private lateinit var action: Button
-    private lateinit var joyride: Button
     private val onStateChanged = { refresh() }
 
     // Bind both permission results to this tap. Never restore a grant after recreation.
@@ -56,9 +52,6 @@ class LiveSettings : Activity() {
                 visibility = View.GONE
             }
             action = button(R.string.live_start, R.id.live_action, primaryText)
-            joyride = button(R.string.live_joyride_open, R.id.live_joyride).apply {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.model_external, 0)
-            }
             val native = card {
                 line(title(R.string.live_native, 20), 0)
                 line(label(R.string.live_disclosure, 15))
@@ -67,16 +60,9 @@ class LiveSettings : Activity() {
                 line(problem)
                 line(action, 14)
             }
-            val external = card {
-                line(title(R.string.live_joyride, 20), 0)
-                line(label(R.string.live_joyride_detail, 15))
-                line(joyride, 14)
-            }
-            val chatGpt = ModelSession.current?.config?.provider == ModelProvider.CHATGPT
             setContentView(page {
                 header(R.string.live_sessions) { finish() }
-                line(if (chatGpt) external else native, 22)
-                line(if (chatGpt) native else external, 12)
+                line(native, 22)
             })
         }
     }
@@ -132,21 +118,6 @@ class LiveSettings : Activity() {
             else -> {
                 val request = Request(model, controls)
                 offer(R.string.live_start, getString(R.string.live_ready, model.config.model)) { begin(request) }
-            }
-        }
-
-        joyride.isEnabled = !active && pending == null
-        joyride.alpha = if (joyride.isEnabled) 1f else 0.5f
-        val app = packageManager.getLaunchIntentForPackage(JOYRIDE)
-        joyride.setText(if (app != null) R.string.live_joyride_open else R.string.live_joyride_github)
-        joyride.setOnClickListener {
-            if (!hasWindowFocus() || LiveCallService.active || pending != null) return@setOnClickListener
-            try {
-                startActivity(app ?: Intent(Intent.ACTION_VIEW, "https://github.com/fundotinc/joyride".toUri()))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.live_joyride_error, Toast.LENGTH_LONG).show()
-            } catch (_: SecurityException) {
-                Toast.makeText(this, R.string.live_joyride_error, Toast.LENGTH_LONG).show()
             }
         }
     }

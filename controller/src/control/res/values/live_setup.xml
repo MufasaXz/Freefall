@@ -3,9 +3,8 @@
     <item type="id" name="live_action" />
     <item type="id" name="live_notice" />
     <item type="id" name="live_problem" />
-    <item type="id" name="live_joyride" />
     <string name="live_sessions">Live sessions</string>
-    <string name="live_sessions_detail">GPT-Live in Blu or the separate Joyride app</string>
+    <string name="live_sessions_detail">Talk while Blu sees your screen, using your OpenAI key</string>
     <string name="live_native">GPT-Live 1.2</string>
     <string name="live_disclosure">With your approval, Blu shares your entire screen and mic with OpenAI for up to 10 minutes. This includes other apps and notifications, even with Share screenshots off.</string>
     <string name="live_billing">OpenAI bills calls and actions separately from ChatGPT. Tap Stop on Blu to end sharing.</string>
@@ -21,10 +20,5 @@
     <string name="live_end">End live session</string>
     <string name="live_cancelled">Screen sharing cancelled. No session started.</string>
     <string name="live_cannot_start">Couldn’t start sharing. Check your model and permissions, then try again.</string>
-    <string name="live_joyride">Open Joyride</string>
-    <string name="live_joyride_detail">Joyride is an experimental third-party app. Sign in there with a ChatGPT account that has access to its Freefall service. Joyride manages screen and mic sharing.</string>
-    <string name="live_joyride_open">Open Joyride</string>
-    <string name="live_joyride_github">View Joyride on GitHub</string>
-    <string name="live_joyride_error">Couldn’t open Joyride or its website.</string>
     <string name="live_private_apps">Full-screen sharing is off while you have excluded apps. You can still use voice and individual screen actions.</string>
 </resources>
