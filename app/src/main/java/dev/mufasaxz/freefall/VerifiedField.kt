@@ -85,8 +85,12 @@ internal fun Screen.submitEditor(
                     info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
             )
                 return false
-            if (KeyboardRequest.useEditorAction(info.imeOptions))
-                return runCatching { editorEnter(node, expected, searchOnly) }.getOrDefault(false)
+            // Shops often label the key Go or Done. Nothing was pressed when this returns false.
+            if (
+                KeyboardRequest.useEditorAction(info.imeOptions) &&
+                    runCatching { editorEnter(node, expected, false) }.getOrDefault(false)
+            )
+                return true
         }
     }
     return Build.VERSION.SDK_INT >= 30 &&
