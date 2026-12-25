@@ -241,10 +241,10 @@ internal class TourStage(context: Context) : View(context) {
     }
 
     private val card
-        get() = if (palette.dark) 0xff2a2344.toInt() else 0xffffffff.toInt()
+        get() = if (palette.dark) palette.tone(0xff2a2344.toInt()) else palette.tone(0xffffffff.toInt())
 
     private val faint
-        get() = if (palette.dark) 0xff554a7c.toInt() else 0xffd9d0f3.toInt()
+        get() = if (palette.dark) palette.tone(0xff554a7c.toInt()) else palette.tone(0xffd9d0f3.toInt())
 
     private fun props(c: Canvas, scene: Tour, t: Float, front: Boolean) {
         when (scene) {
@@ -359,7 +359,7 @@ internal class TourStage(context: Context) : View(context) {
             c.save()
             c.translate(0f, y + 25f)
             c.scale(rise * press, rise * press)
-            box(c, -84f, -25f, 168f, 50f, 15f, if (palette.dark) 0xff3a3160.toInt() else 0xfff1ebff.toInt())
+            box(c, -84f, -25f, 168f, 50f, 15f, if (palette.dark) palette.tone(0xff3a3160.toInt()) else palette.tone(0xfff1ebff.toInt()))
             box(c, -84f, -25f, 168f, 50f, 15f, TINTS[i], done)
             words(c, names[i], -62f, 6f, 16.5f, if (done > .5f) INK else palette.fg, centre = false)
             c.restore()

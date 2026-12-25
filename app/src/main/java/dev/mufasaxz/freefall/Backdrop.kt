@@ -6,7 +6,7 @@ import android.graphics.*
 import android.view.View
 import kotlin.math.*
 
-/** Violet dusk falls into black behind Blu, with a thin light down both edges. A chat dims it. */
+/** Violet dusk falls into black behind Blu. Ultron has a low fire instead. A chat dims it. */
 class Backdrop(c: Context) : View(c) {
     internal enum class Stage(val light: Float) {
         HOME(1f),
@@ -16,7 +16,6 @@ class Backdrop(c: Context) : View(c) {
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val colors = c.palette()
-    private var edges: Shader? = null
     private var fill: Shader? = null
     private var glow: Shader? = null
     private var plain: Shader? = null
@@ -87,7 +86,16 @@ class Backdrop(c: Context) : View(c) {
                 0f,
                 0f,
                 height,
-                if (colors.dark)
+                if (colors == Palette.ULTRON)
+                    // Dark above, with a low fire along the bottom.
+                    intArrayOf(
+                        0xff120304.toInt(),
+                        0xff0b0203.toInt(),
+                        0xff080102.toInt(),
+                        0xff1d0506.toInt(),
+                        0xff5c130d.toInt(),
+                    )
+                else if (colors.dark)
                     intArrayOf(
                         0xff504096.toInt(),
                         0xff5645ab.toInt(),
@@ -103,7 +111,7 @@ class Backdrop(c: Context) : View(c) {
                         0xfff8f7fc.toInt(),
                         0xfff8f7fc.toInt(),
                     ),
-                floatArrayOf(0f, .18f, .4f, .6f, .79f),
+                if (colors == Palette.ULTRON) floatArrayOf(0f, .2f, .5f, .78f, 1f) else floatArrayOf(0f, .18f, .4f, .6f, .79f),
                 Shader.TileMode.CLAMP,
             )
         glow =
@@ -111,18 +119,8 @@ class Backdrop(c: Context) : View(c) {
                 width * .46f,
                 height * .27f,
                 max(1f, max(width * .77f, height * .32f)),
-                if (colors.dark) 0xccb58bff.toInt() else 0xaafff7ff.toInt(),
-                if (colors.dark) 0x00b58bff else 0x00fff7ff,
-                Shader.TileMode.CLAMP,
-            )
-        edges =
-            LinearGradient(
-                0f,
-                0f,
-                width,
-                0f,
-                intArrayOf(0x49896aff, 0x009075fc, 0x009b7cff, 0x44b979ff),
-                floatArrayOf(0f, .09f, .91f, 1f),
+                if (colors == Palette.ULTRON) 0x3cff2a1a else if (colors.dark) 0xccb58bff.toInt() else 0xaafff7ff.toInt(),
+                if (colors == Palette.ULTRON) 0x00ff2a1a else if (colors.dark) 0x00b58bff else 0x00fff7ff,
                 Shader.TileMode.CLAMP,
             )
         plain =
@@ -158,10 +156,6 @@ class Backdrop(c: Context) : View(c) {
         c.drawPaint(p)
         p.shader = glow
         c.drawPaint(p)
-        val open = ((light - Stage.CHAT.light) / (1 - Stage.CHAT.light)).coerceIn(0f, 1f)
-        p.shader = edges
-        p.alpha = ((if (colors.dark) 148 else 50) * open).toInt()
-        c.drawPaint(p)
         p.shader = null
         p.alpha = 255
     }
@@ -179,12 +173,12 @@ class Backdrop(c: Context) : View(c) {
                 val at = LEVELS.lastIndex - i
                 val light = (LEVELS[at].at(t) / 68f).coerceIn(0f, 1f)
                 val high = 1 - HEIGHTS[at]
-                shades[i] =
+                shades[i] = colors.tone(
                     Color.rgb(
                         ((92 - 28 * high) * light).toInt(),
                         ((68 - 8 * high) * light).toInt(),
                         ((172 - 12 * high) * light).toInt(),
-                    )
+                    ))
                 stops[i] = (1.35f - HEIGHTS[at]) / 1.35f
             }
             dawn =

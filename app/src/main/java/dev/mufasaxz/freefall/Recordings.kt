@@ -12,7 +12,7 @@ import java.security.MessageDigest
  * offline and without spending anyone’s allowance.
  */
 internal object Recordings {
-    val voices = setOf("cute", "boy", "butler")
+    val voices = setOf("cute", "ultron")
 
     fun name(words: String): String =
         MessageDigest.getInstance("SHA-256")

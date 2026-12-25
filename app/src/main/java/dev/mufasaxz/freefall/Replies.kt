@@ -30,22 +30,15 @@ class Replies(private val sky: Sky) {
     val speaking
         get() = SystemClock.elapsedRealtime() < guardedUntil || tts?.isSpeaking == true || busy
 
-    private val male = Regex("en-(?:us-x-(?:iol|iom|tpd)|in-x-(?:end|ene)|gb-x-(?:rjs|gbb|gbd))")
-    private val british = Regex("en-gb-x-(?:rjs|gbb|gbd)")
     private val deep = Regex("en-(?:us-x-(?:iol|iom|tpd)|in-x-(?:end|ene))")
     private var worn: Pair<String, Boolean>? = null
     private val cache = SpokenCache()
 
-    /** False when this phone has no British voice, so the butler borrows another accent. */
-    var britishFound = true
-        private set
-
     /** Picks the installed voice that suits the chosen character. */
     private fun dress(voice: TextToSpeech): Boolean {
-        val butler = sky.butler
-        val boy = sky.voice == "boy"
+        val ultron = sky.ultron
         if (sky.hindi) dressHindi(voice)
-        val preferred = if (butler) "GB" else if (sky.indianEnglish) "IN" else "US"
+        val preferred = if (ultron) "US" else if (sky.indianEnglish) "IN" else "US"
         val local =
             voice.voices.orEmpty().filter {
                 it.locale.language == "en" &&
@@ -56,16 +49,13 @@ class Replies(private val sky: Sky) {
             local.maxByOrNull {
                 it.quality - it.latency / 4 +
                     (when {
-                        boy -> if (male.containsMatchIn(it.name)) 700 else 0
-                        !butler -> if (light.containsMatchIn(it.name)) 150 else 0
-                        british.containsMatchIn(it.name) -> 2000
+                        !ultron -> if (light.containsMatchIn(it.name)) 150 else 0
                         deep.containsMatchIn(it.name) -> 1500
                         else -> 0
                     }) +
                     if (it.locale.country == preferred) 1000
                     else if (it.locale.country == "US") 400 else 0
             } ?: return false
-        britishFound = choice.locale.country == "GB"
         voice.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -101,7 +91,8 @@ class Replies(private val sky: Sky) {
         // Put the usual voice back before the next English line.
         worn = null
         voice.setSpeechRate(1.04f)
-        voice.setPitch(when (sky.voice) { "butler" -> .84f; "boy" -> 1.12f; else -> 1.25f })
+        voice.setPitch(if (sky.ultron) .8f else 1.25f)
+        if (sky.ultron) return forged(text)
         guardedUntil = SystemClock.elapsedRealtime() + 650
         return voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "freefall-$turn") == TextToSpeech.SUCCESS
     }
@@ -238,6 +229,63 @@ class Replies(private val sky: Sky) {
         }
     }
 
+    /**
+     * Android's speech engine plays its own sound, so Ultron's lines are written to a private file
+     * first, given the metal effect and deleted. One sentence at a time keeps the wait short.
+     */
+    private fun forged(text: String): Boolean {
+        val voice = tts ?: return false
+        val id = turn
+        val parts = text.split(Regex("(?<=[.!?।])\\s+")).filter { it.any(Char::isLetterOrDigit) }
+        if (parts.isEmpty()) return false
+        val files = parts.indices.associate { "metal-$id-$it" to File(sky.cacheDir, "metal-$id-$it.wav") }
+        val last = files.keys.last()
+        busy = true
+        fun finish(name: String) {
+            files[name]?.delete()
+            if (name == last) sky.mainExecutor.execute {
+                if (id == turn) {
+                    busy = false
+                    guardedUntil = SystemClock.elapsedRealtime() + 250
+                }
+            }
+        }
+        voice.setOnUtteranceProgressListener(
+            object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(name: String) = Unit
+
+                override fun onDone(name: String) {
+                    val file = files[name] ?: return
+                    if (closed) return finish(name)
+                    worker.execute {
+                        runCatching {
+                            if (id == turn && sky.unlocked) {
+                                val (samples, rate) = MetalVoice.read(file)
+                                play(id, samples, rate)
+                            }
+                        }
+                        finish(name)
+                    }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(name: String) = finish(name)
+
+                override fun onStop(name: String, interrupted: Boolean) = finish(name)
+            }
+        )
+        parts.forEachIndexed { i, part ->
+            val name = "metal-$id-$i"
+            if (voice.synthesizeToFile(part, null, files.getValue(name), name) != TextToSpeech.SUCCESS) {
+                voice.stop()
+                files.values.forEach(File::delete)
+                busy = false
+                return false
+            }
+        }
+        return true
+    }
+
     private fun local(text: String) {
         if (!initialized.isCompleted) {
             queued = text
@@ -249,16 +297,16 @@ class Replies(private val sky: Sky) {
                 sky.show("Add Hindi in Android’s text-to-speech settings to hear this.")
             return
         }
-        val butler = sky.butler
+        val ultron = sky.ultron
         val tone = ReplyTone.of(text)
         // The voice can change in Settings while this speaker is alive.
         if (ready && worn != (sky.voice to sky.indianEnglish)) tts?.let { ready = dress(it) }
-        val boy = sky.voice == "boy"
-        val small = if (butler) LOW else if (boy) 1.06f else SMALL
+        val small = if (ultron) LOW else SMALL
         guardedUntil = SystemClock.elapsedRealtime() + 650
         if (ready) {
-            tts?.setSpeechRate(if (butler) 1.02f else tone.rate)
-            tts?.setPitch(if (butler) .84f else if (boy) tone.pitch * .94f else tone.pitch)
+            tts?.setSpeechRate(if (ultron) .94f else tone.rate)
+            tts?.setPitch(if (ultron) .8f else tone.pitch)
+            if (ultron && forged(text)) return
         }
         if (
             ready &&
@@ -294,7 +342,7 @@ class Replies(private val sky: Sky) {
                         for (line in chunks) {
                             if (id != turn || !sky.unlocked) break
                             if (line.none { it.isLetterOrDigit() }) continue
-                            val audio = engine.generate(line, 0, (if (butler) 1f else ReplyTone.of(line).rate) / small)
+                            val audio = engine.generate(line, 0, (if (ultron) 1f else ReplyTone.of(line).rate) / small)
                             if (id != turn || !sky.unlocked) break
                             check(audio.samples.isNotEmpty())
                             play(id, audio.samples, (audio.sampleRate * small).toInt())
@@ -328,7 +376,8 @@ class Replies(private val sky: Sky) {
         return OfflineTts(null, config).also { model = it }
     }
 
-    private fun play(id: Long, samples: FloatArray, sampleRate: Int, provider: CloudVoice? = null) {
+    private fun play(id: Long, voice: FloatArray, sampleRate: Int, provider: CloudVoice? = null) {
+        val samples = if (sky.ultron) MetalVoice.apply(voice, sampleRate) else voice
         val output =
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -385,7 +434,7 @@ class Replies(private val sky: Sky) {
         // Playing slightly fast raises the pitch, which makes the speaker sound smaller.
         const val TINY = 1.07f
         const val SMALL = 1.18f
-        // Playing slowly has the opposite effect, for the butler.
+        // Playing slowly has the opposite effect, for Ultron.
         const val LOW = .84f
     }
 

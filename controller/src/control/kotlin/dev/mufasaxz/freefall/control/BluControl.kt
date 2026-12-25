@@ -28,7 +28,10 @@ object BluControl {
         if (wasActive != usingMicrophone) microphoneChanged?.invoke(usingMicrophone)
     }
 
-    fun setCharacter(id: String) { SpokenAudio.character = SpokenAudio.Character.of(id) }
+    fun setCharacter(id: String) {
+        SpokenAudio.character = SpokenAudio.Character.of(id)
+        NeuralCore.chosen = SpokenAudio.character == SpokenAudio.Character.ULTRON
+    }
 
     fun setEnglish(indian: Boolean) {
         VoicePreference.language = if (indian) requireNotNull(SpeechLanguage.parse("en-IN"))
@@ -43,7 +46,7 @@ object BluControl {
     private fun name(session: ModelSession?) = when (session?.takeIf { it.homeRequests || it.config.account != null || it.config.provider.router && it.config.isValid }?.config?.provider) {
         ModelProvider.CHATGPT -> "ChatGPT"
         ModelProvider.AGENTROUTER -> "AgentRouter"
-        ModelProvider.OPENROUTER -> "OpenRouter"
+        ModelProvider.NVIDIA -> "NVIDIA"
         ModelProvider.GEMINI -> "Gemini"
         ModelProvider.OPENAI -> "OpenAI"
         else -> null

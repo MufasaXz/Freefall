@@ -2,13 +2,11 @@ package dev.mufasaxz.freefall
 
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAlertDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
@@ -18,24 +16,60 @@ class VoiceChoiceTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(all(v.getChildAt(i)))
     }
 
+    @org.junit.After
+    fun restore() = (RuntimeEnvironment.getApplication() as Sky).become(Persona.BLU)
+
     @Test
-    fun settingsOffersThreeVoicesAndRemembersTheChoice() {
+    fun choosingUltronChangesTheVoiceTheColoursAndTheName() {
         val sky = RuntimeEnvironment.getApplication() as Sky
         sky.prefs.edit().clear().putBoolean("metBlu9", true).putBoolean("setup", true).putBoolean("handsFree", false).commit()
-        assertFalse(sky.butler)
-        val ui = Robolectric.buildActivity(Main::class.java).setup().get()
-        Main::class.java.getDeclaredMethod("showPage", String::class.java).apply { isAccessible = true }.invoke(ui, "listening")
-        fun open() {
-            var row: View = all(ui.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Blu’s voice" }
-            while (!row.hasOnClickListeners()) row = row.parent as View
-            row.performClick()
+        assertFalse(sky.ultron)
+        val host = Robolectric.buildActivity(Main::class.java).setup()
+        val ui = host.get()
+        Main::class.java.getDeclaredMethod("showPage", String::class.java).apply { isAccessible = true }.invoke(ui, "settings")
+        all(ui.window.decorView).filterIsInstance<CharacterPicker>().single().getChildAt(1).performClick()
+        assertTrue(sky.ultron)
+        assertEquals(Palette.ULTRON, sky.palette())
+        assertTrue(dev.mufasaxz.freefall.control.NeuralCore.chosen)
+        assertEquals("Ultron can help. Say “Blu” or Hey Blu.", sky.named("Blu can help. Say “Blu” or Hey Blu."))
+        sky.become(Persona.BLU)
+        assertEquals("Blu can help.", sky.named("Blu can help."))
+    }
+
+    @Test
+    fun anOlderVoiceChoiceFallsBackToBlu() {
+        val sky = RuntimeEnvironment.getApplication() as Sky
+        for (old in listOf("boy", "butler")) {
+            sky.prefs.edit().putString("voice", old).commit()
+            assertEquals("cute", sky.voice)
+            assertNotEquals(Palette.ULTRON, sky.palette())
         }
-        open()
-        val list = (ShadowAlertDialog.getLatestAlertDialog()).listView
-        assertEquals(3, list.adapter.count)
-        list.performItemClick(list.adapter.getView(2, null, list), 2, 2)
-        assertTrue(sky.butler)
-        assertTrue(all(ui.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == "Butler" })
+    }
+
+    @Test
+    fun theMetalEffectAddsDepthWithoutClippingOrNoise() {
+        val rate = 24000
+        val tone = FloatArray(rate) { .4f * kotlin.math.sin(2 * Math.PI * 180 * it / rate).toFloat() }
+        val out = MetalVoice.apply(tone, rate)
+        assertEquals(tone.size, out.size)
+        assertEquals(.9f, out.maxOf { kotlin.math.abs(it) }, .001f)
+        assertTrue(out.all { it.isFinite() })
+        assertTrue(MetalVoice.apply(FloatArray(4800), rate).all { it == 0f })
+    }
+
+    @Test
+    fun theSpeechFileIsReadWhateverItsHeaderHolds() {
+        val file = java.io.File.createTempFile("voice", ".wav")
+        val data = java.nio.ByteBuffer.allocate(60).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        data.put("RIFF".toByteArray()).putInt(52).put("WAVE".toByteArray())
+        data.put("LIST".toByteArray()).putInt(4).putInt(0)
+        data.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(22050).putInt(44100).putShort(2).putShort(16)
+        data.put("data".toByteArray()).putInt(4).putShort(16384).putShort(-16384)
+        file.writeBytes(data.array().copyOf(data.position()))
+        val (samples, rate) = MetalVoice.read(file)
+        assertEquals(22050, rate)
+        assertArrayEquals(floatArrayOf(.5f, -.5f), samples, 0f)
+        file.delete()
     }
 
     @Test

@@ -931,12 +931,11 @@ class Engine(private val sky: Sky) {
                     sky.prefs.edit().putBoolean("hindi", hindi).apply()
                     return sky.generatedReply("This is how I sound. How is it?")
                 }
-            HouseRequest.voice(s)?.let { id ->
+            HouseRequest.persona(s)?.let { who ->
                 val ui = sky.ui
-                if (ui != null) return ui.wearVoice(id)
-                sky.prefs.edit().putString("voice", id).apply()
-                if (android.os.Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(id)
-                return sky.generatedReply("This is my new voice. How is it?")
+                if (ui != null) return ui.wear(who)
+                sky.become(who)
+                return sky.generatedReply(who.hello)
             }
             if (s in setOf("hello", "hi", "hey", "hi blu", "hello blu"))
                 return status("Hi! What can I do for you?")

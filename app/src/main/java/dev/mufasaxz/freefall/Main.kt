@@ -216,7 +216,7 @@ class Main : ComponentActivity() {
                         content.addView(pane, 0, LinearLayout.LayoutParams(-1, 0, 1f))
                         scroll.scrollTo(0, 0)
                         backdrop.show(Backdrop.Stage.CHAT)
-                        editor?.hint = "Message Blu"
+                        editor?.hint = sky.named("Message Blu")
                         arrange()
                     }
         sky.recent.forget()
@@ -251,7 +251,7 @@ class Main : ComponentActivity() {
                 if (child === transcript || child === caption) View.GONE else View.VISIBLE
         }
         arrange()
-        if (attachment == null) editor?.hint = "Ask Blu anything"
+        if (attachment == null) editor?.hint = sky.named("Ask Blu anything")
         refresh()
     }
 
@@ -980,7 +980,7 @@ class Main : ComponentActivity() {
 
     private fun label(s: String, size: Int = 16, color: Int = fg, bold: Boolean = false) =
         TextView(this).apply {
-            text = s
+            text = sky.named(s)
             textSize = size.toFloat()
             setTextColor(color)
             typeface = if (bold) strong else font
@@ -1213,11 +1213,24 @@ class Main : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(
             when (colors) {
-                Palette.NIGHT -> R.style.SkyDark
+                Palette.NIGHT, Palette.ULTRON -> R.style.SkyDark
                 Palette.DAY -> R.style.SkyTheme
             }
         )
         super.onCreate(savedInstanceState)
+        if (introduce) {
+            introduce = false
+            main.postDelayed(
+                {
+                    if (sky.ui === this && sky.unlocked) {
+                        prepareSpeech()
+                        spokenTurn = true
+                        sky.generatedReply(Persona.of(sky.voice).hello)
+                    }
+                },
+                500L,
+            )
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             // Remember the chosen appearance for the next launch, before any app code runs.
             splashScreen.setSplashScreenTheme(
@@ -1341,7 +1354,8 @@ class Main : ComponentActivity() {
                         "muse",
                         "router" -> showPage("providers")
                         "providers" -> showPage(if (onboarding) "controls" else aiParent())
-                        "setup" -> showPage("welcome")
+                        "character" -> showPage("welcome")
+                        "setup" -> showPage("character")
                         "controls" -> showPage("access")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
@@ -1748,6 +1762,7 @@ class Main : ComponentActivity() {
         if (next == "home" && prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         when (next) {
             "welcome" -> welcome()
+            "character" -> characterStep()
             "setup" -> languageStep()
             "access" -> voiceStep()
             "controls" -> controlsStep()
@@ -1811,7 +1826,7 @@ class Main : ComponentActivity() {
             content.translationY = 0f
             return
         }
-        if (next == "home" || next in setOf("setup", "access", "controls", "providers")) {
+        if (next == "home" || next in setOf("character", "setup", "access", "controls", "providers")) {
             content.alpha = 1f
             content.translationY = 0f
             var order = 0
@@ -1889,7 +1904,7 @@ class Main : ComponentActivity() {
             setPadding(dp(10), 0, dp(10), 0)
             fun state() {
                 val enabled = prefs.getBoolean("setupSpeech", true)
-                text = if (enabled) "Mute" else "Hear Blu"
+                text = if (enabled) "Mute" else sky.named("Hear Blu")
                 contentDescription = if (enabled) "Mute setup narration" else "Hear setup narration"
             }
             state()
@@ -1950,7 +1965,7 @@ class Main : ComponentActivity() {
                 prefs.edit().putBoolean("metBlu9", true).apply()
                 showPage(
                     when {
-                        !known -> "setup"
+                        !known -> "character"
                         !prefs.contains("handsFree") -> "access"
                         else -> "home"
                     }
@@ -1986,18 +2001,18 @@ class Main : ComponentActivity() {
             LinearLayout.LayoutParams(0, -2, 1f),
         )
         bar.addView(narrationControl(accent))
-        bar.addView(label("Step $index of 4", 14, muted, true))
+        bar.addView(label("Step ${index + 1} of 5", 14, muted, true))
         add(bar, gap = 0)
         val progress = LinearLayout(this)
-        repeat(4) { i ->
+        repeat(5) { i ->
             progress.addView(
                 View(this).apply {
                     background =
                         GradientDrawable().apply {
                             cornerRadius = dp(3).toFloat()
-                            setColor(if (i < index) accent else this@Main.colors.halo)
+                            setColor(if (i <= index) accent else this@Main.colors.halo)
                         }
-                    if (i == index - 1 && !settled && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    if (i == index && !settled && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                         pivotX = 0f
                         scaleX = .04f
                         animate()
@@ -2014,6 +2029,13 @@ class Main : ComponentActivity() {
             )
         }
         add(progress, gap = 6)
+        if (index == 0) {
+            narrate(Persona.of(sky.voice).hello, 420L)
+            space()
+            center(heading, 30, fg, true).accessibilityHeading()
+            center(body, 16, muted)
+            return
+        }
         if (index == 4) {
             narrate(
                 "Choose one service for me to use. You can connect another later in Settings.",
@@ -2111,89 +2133,45 @@ class Main : ComponentActivity() {
         if (change) sky.session?.changeAccent()
     }
 
-    private fun chooseCountry() {
-        val panel =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(8), dp(16), 0)
-            }
-        val input =
-            EditText(this).apply {
-                hint = "Search countries"
-                setSingleLine()
-                isSaveEnabled = false
-            }
-        val list = ListView(this)
-        panel.addView(input)
-        panel.addView(list, -1, dp(322))
-        val dialog =
-            AlertDialog.Builder(this)
-                .setTitle("Country for shopping")
-                .setView(panel)
-                .setNegativeButton("Cancel", null)
-                .create()
-        fun showCountries(term: String) {
-            val query = term.trim()
-            val choices =
-                Regions.codes.filter { code ->
-                    code.equals(query, true) || Regions.name(code).contains(query, true)
-                }
-            list.adapter =
-                ArrayAdapter(
-                    this,
-                    android.R.layout.simple_list_item_single_choice,
-                    choices.map(Regions::name),
-                )
-            list.choiceMode = ListView.CHOICE_MODE_SINGLE
-            val current = choices.indexOf(Regions.selected(sky))
-            if (current >= 0) {
-                list.setItemChecked(current, true)
-                if (query.isEmpty()) list.setSelection(current)
-            }
-            list.setOnItemClickListener { _, _, index, _ ->
-                dialog.dismiss()
-                region(choices[index])
-            }
-        }
-        input.doAfterTextChanged { showCountries(it.toString()) }
-        showCountries("")
-        dialog.show()
+    private fun characterStep() {
+        step(0, "Choose your assistant", "They can do the same things. The look and voice change.", "welcome")
+        space()
+        add(CharacterPicker(this, Persona.of(sky.voice), ::wear), gap = 22)
+        space()
+        center("Change this any time. Say “Switch to Ultron” or “Switch to Blu”.", 14, muted)
+        button("Continue", true) { showPage("setup") }
+    }
+
+    /** Changes the figure, colours and voice together. */
+    internal fun wear(who: Persona) {
+        if (who.id == sky.voice) return sky.generatedReply(who.hello)
+        endSpeech()
+        sky.become(who)
+        lastNarrated = ""
+        // The new page greets the person itself during setup.
+        introduce = page != "character"
+        recreate()
     }
 
     private fun languageStep() {
-        step(
-            1,
-            "Where are you?",
-            "This sets your accent, stores and currency.",
-            "welcome",
+        step(1, "Where are you?", "This sets your accent, stores and currency.", "character")
+        var code = Regions.selected(sky)
+        add(
+            CountryList(this, code) {
+                code = it
+                prefs.edit().putString("country", it).apply()
+                setAccent(it == "IN")
+                getSystemService(InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(content.windowToken, 0)
+            },
+            280,
+            16,
         )
-        space()
-        val now = Regions.selected(sky)
-        val common = listOf(Regions.suggested(), "IN", "US", "GB").distinct().take(2)
-        // A country picked from the full list takes the second place here.
-        for (code in if (now in common) common else common.take(1) + now)
-            choice(
-                R.drawable.globe,
-                Regions.name(code),
-                if (code == "IN") "Indian English and Hinglish" else "English",
-                code == now,
-            ) {
-                if (code != now) region(code)
-            }
-        choice(R.drawable.globe, "Another country", "Search the full list") { chooseCountry() }
-        space()
-        center("Change your accent later in Settings.", 14, muted)
         button("Continue", true) {
-            setAccent(now == "IN")
-            prefs.edit().putString("country", now).apply()
+            prefs.edit().putString("country", code).apply()
+            setAccent(code == "IN")
             showPage("access")
         }
-    }
-
-    private fun region(code: String) {
-        prefs.edit().putString("country", code).apply()
-        setAccent(code == "IN")
-        showPage("setup")
     }
 
     private fun voiceStep() {
@@ -2275,60 +2253,6 @@ class Main : ComponentActivity() {
     private fun accentLabel() =
         if (sky.hindi) "Hindi" else if (sky.indianEnglish) "English (India)" else "English (US)"
 
-    private fun voiceSample() =
-        when (sky.voice) {
-            "butler" -> "Good day. Everything is ready. How may I help?"
-            "boy" -> "Hey, I’m ready! What are we doing first?"
-            else -> "I’m here. What would you like to do next?"
-        }
-
-    private val voiceNames = mapOf("cute" to "Cute girl", "boy" to "Cheerful boy", "butler" to "Butler")
-
-    /** “Use the butler voice”, said or typed. */
-    internal fun wearVoice(id: String) {
-        prefs.edit().putString("voice", id).apply()
-        if (Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(sky.voice)
-        if (page == "listening") showPage(page)
-        prepareSpeech()
-        spokenTurn = true
-        sky.generatedReply(voiceSample())
-    }
-
-    private fun chooseVoice() {
-        AlertDialog.Builder(this)
-            .setTitle("Blu’s voice")
-            .setSingleChoiceItems(
-                arrayOf(
-                    "Cute girl  ·  Small, sweet and giggly",
-                    "Cheerful boy  ·  Bright, warm and playful",
-                    "Butler  ·  Calm, deep and precise",
-                ),
-                voiceNames.keys.indexOf(sky.voice),
-            ) { dialog, choice ->
-                dialog.dismiss()
-                prefs.edit().putString("voice", voiceNames.keys.elementAt(choice)).apply()
-                if (Build.VERSION.SDK_INT >= 31) BluControl.setCharacter(sky.voice)
-                showPage(page)
-                // Let the person hear the choice straight away.
-                prepareSpeech()
-                spokenTurn = true
-                sky.generatedReply(voiceSample())
-                main.postDelayed(
-                    {
-                        if (!CloudVoice.enabled)
-                            sky.show(
-                                if (sky.butler && oneShot?.britishFound == false)
-                                    "Connect Gemini to hear this voice in every reply. For a British accent without it, add English (UK) in Android’s text-to-speech settings."
-                                else "Connect Gemini to hear this voice in every reply. Until then, your phone’s own voice reads new answers."
-                            )
-                    },
-                    2500,
-                )
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun chooseAccent() {
         AlertDialog.Builder(this)
             .setTitle("Language")
@@ -2342,7 +2266,7 @@ class Main : ComponentActivity() {
                 showPage(page)
                 prepareSpeech()
                 spokenTurn = true
-                sky.generatedReply(voiceSample())
+                sky.generatedReply(Persona.of(sky.voice).hello)
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -3083,7 +3007,7 @@ class Main : ComponentActivity() {
         attachmentView = null
         arrange()
         if (page == "home") {
-            editor?.hint = if (chatting) "Message Blu" else "Ask Blu anything"
+            editor?.hint = sky.named(if (chatting) "Message Blu" else "Ask Blu anything")
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
@@ -3470,7 +3394,7 @@ class Main : ComponentActivity() {
     private fun connectedTo(item: ProviderChoice) =
         when (item) {
             ProviderChoice.MUSE -> sky.muse.paired
-            ProviderChoice.ROUTER -> linkedName("AgentRouter", "OpenRouter") != null
+            ProviderChoice.ROUTER -> linkedName("AgentRouter") != null
             ProviderChoice.CHATGPT -> linkedName("OpenAI", "ChatGPT") != null
             else -> linkedName(item.title) != null
         }
@@ -3710,7 +3634,8 @@ class Main : ComponentActivity() {
         fun enter() {
             when (selectedCard) {
                 ProviderChoice.MUSE -> showPage("muse")
-                ProviderChoice.ROUTER -> showPage("router")
+                ProviderChoice.ROUTER,
+                ProviderChoice.NVIDIA -> showPage("router")
                 else -> {
                     selectedAI =
                         if (selectedCard == ProviderChoice.GEMINI) CloudVoice.Provider.GEMINI
@@ -3721,21 +3646,19 @@ class Main : ComponentActivity() {
         }
         fun update() {
             val linked = connectedTo(selectedCard)
-            val routerName =
-                if (linked && selectedCard == ProviderChoice.ROUTER)
-                    linkedName("AgentRouter", "OpenRouter")
-                else null
-            action.text =
-                (if (linked) "Manage " else "Connect ") + (routerName ?: selectedCard.title)
+            action.text = (if (linked) "Manage " else "Connect ") + selectedCard.title
             description.text =
                 when (selectedCard) {
                     ProviderChoice.MUSE ->
                         "Pair once. Muse gets the first try at speech, chat and phone tasks."
                     ProviderChoice.GEMINI ->
-                        "Talk to Blu, ask about a photo or compare prices with Google."
+                        sky.named("Talk to Blu, ask about a photo or compare prices with Google.")
                     ProviderChoice.ROUTER ->
-                        if (linked) "Connected to $routerName · ${BluControl.standbyModel(routerName.orEmpty()) ?: BluControl.keyModelName}"
+                        if (linked) linkedModel(selectedCard)
                         else "Free chat models only. Your phone handles speech."
+                    ProviderChoice.NVIDIA ->
+                        if (linked) linkedModel(selectedCard)
+                        else "Nemotron, Qwen, GLM and more with one free key. Your phone handles speech."
                     ProviderChoice.CHATGPT ->
                         if (aiAvailable)
                             "Sign in to ChatGPT or use an OpenAI key for speech and photos."
@@ -3767,49 +3690,51 @@ class Main : ComponentActivity() {
         nav("Providers") { showPage("providers") }
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(option.icon(this), dp(40), dp(40))
-        row.addView(label(option.displayName, 28, fg, true).apply { setPadding(dp(14), 0, 0, 0) })
+        row.addView(label(option.title, 28, fg, true).apply { setPadding(dp(14), 0, 0, 0) })
         add(row, gap = 20)
     }
 
+    private fun linkedModel(option: ProviderChoice) =
+        "Connected to ${option.title} · ${BluControl.standbyModel(option.title) ?: BluControl.keyModelName}"
+
+    /** AgentRouter and NVIDIA both take one key and offer a list of models. */
     private fun routerSetup() {
-        providerHeader(ProviderChoice.ROUTER)
-        if (standbySetup("AgentRouter", "OpenRouter")) return
-        if (connectedTo(ProviderChoice.ROUTER)) {
-            text("Connected · ${BluControl.accountName} · ${BluControl.keyModelName}")
-            button("Disconnect ${BluControl.accountName}") {
+        val option = if (selectedCard == ProviderChoice.NVIDIA) ProviderChoice.NVIDIA else ProviderChoice.ROUTER
+        val nvidia = option == ProviderChoice.NVIDIA
+        val name = option.title
+        providerHeader(option)
+        if (standbySetup(name)) return
+        if (connectedTo(option)) {
+            text("Connected · $name · ${BluControl.keyModelName}")
+            button("Disconnect $name") {
                 BluControl.forgetProvider()
                 showPage("providers")
             }
             return
         }
         text(
-            "Create a key named Freefall and choose No expiration. Blu only uses models listed as free.",
+            if (nvidia) "Sign in at build.nvidia.com and choose Get API key. The free key has a request limit each minute."
+            else "Create a key named Freefall and choose No expiration. Blu only uses models listed as free.",
             15,
         )
-        button("Open AgentRouter") {
-            runCatching {
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://agentrouter.org/console/token"),
-                        )
-                    )
-                }
-                .onFailure { sky.show("Open agentrouter.org in a browser.") }
+        val site = if (nvidia) "https://build.nvidia.com/settings/api-keys" else "https://agentrouter.org/console/token"
+        button("Open $name") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(site))) }
+                .onFailure { sky.show("Open ${android.net.Uri.parse(site).host} in a browser.") }
         }
-        val field = secret("Paste your AgentRouter key")
+        val field = secret("Paste your $name key")
         text("Your key is saved encrypted on this phone until you disconnect.", 14)
         systemSpeechChoice()
         val feedback = text("", 14, accent)
-        button("Connect AgentRouter", true) {
+        button("Connect $name", true) {
             if (router != null) return@button
             val key = field.text.toString().trim()
-            if (key.length < 16 || !key.startsWith("sk-")) {
-                field.error = "Enter an AgentRouter key"
+            if (key.length < 16 || !key.startsWith(if (nvidia) "nvapi-" else "sk-")) {
+                field.error = if (nvidia) "An NVIDIA key starts with nvapi-" else "Enter an AgentRouter key"
                 return@button
             }
             field.text.clear()
-            val check = dev.mufasaxz.freefall.control.AgentRouterSetup()
+            val check = dev.mufasaxz.freefall.control.AgentRouterSetup(nvidia)
             router = check
             feedback.text = "Checking available models…"
             lifecycleScope.launch {
@@ -3823,7 +3748,7 @@ class Main : ComponentActivity() {
                     .onFailure {
                         feedback.text =
                             (it as? CloudVoice.Failure)?.detail
-                                ?: "Check your AgentRouter key and connection."
+                                ?: "Check your $name key and connection."
                     }
             }
         }
@@ -4302,7 +4227,7 @@ class Main : ComponentActivity() {
         val row = Composer(this).apply { composer = this }
         val input =
             EditText(this).apply {
-                hint = "Ask Blu anything"
+                hint = sky.named("Ask Blu anything")
                 typeface = font
                 isSaveEnabled = false
                 setHintTextColor(muted)
@@ -4511,7 +4436,9 @@ class Main : ComponentActivity() {
         if (page == "settings") {
             nav("Home") { showPage("home") }
             title("Settings")
-            tag("APPEARANCE")
+            tag("ASSISTANT")
+            add(CharacterPicker(this, Persona.of(sky.voice), ::wear), gap = 10)
+            if (!sky.ultron) tag("APPEARANCE")
             val options = listOf("Day", "Night")
             val selection = prefs.getString("theme", "Night")
             val group =
@@ -4547,7 +4474,7 @@ class Main : ComponentActivity() {
                 group.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
                 if (chosen) group.check(button.id)
             }
-            add(group)
+            if (!sky.ultron) add(group)
         } else nav("Settings") { showPage("settings") }
         fun section(name: String): LinearLayout {
             tag(name)
@@ -4715,7 +4642,7 @@ class Main : ComponentActivity() {
                 behavior.setting(
                     R.drawable.globe,
                     "More providers",
-                    "OpenRouter, Anthropic, DeepSeek and local models",
+                    "Anthropic, DeepSeek and local models",
                 ) {
                     startActivity(
                         Intent(this, dev.mufasaxz.freefall.control.ModelSettings::class.java)
@@ -4775,7 +4702,6 @@ class Main : ComponentActivity() {
             ) {
                 showPage("names")
             }
-            voice.setting(R.drawable.bubble, "Blu’s voice", voiceNames.getValue(sky.voice)) { chooseVoice() }
             voiceLabel =
                 button("End session") {
                     if (sky.session?.listening == true) {
@@ -5551,3 +5477,6 @@ internal fun attachment(context: Context, uri: android.net.Uri, fallback: String
         .apply { clipData = ClipData.newRawUri("Attachment", uri) }
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
+
+/** Set while the window is rebuilt in new colours, so the new assistant can say hello. */
+private var introduce = false

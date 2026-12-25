@@ -27,3 +27,12 @@ https://webrtc.googlesource.com/src/
 
 The WebRTC library uses the BSD 3-Clause license in WebRTC.txt.
 The Android distribution project includes the MIT license in WebRTC-SDK.txt.
+
+Open Ultron
+Copyright 2026 Nitish (https://github.com/codeWithNitish01/OpenUltron)
+Licensed under the Apache License, Version 2.0, included in Apache-2.0.txt.
+The orb artwork (NeuralCore) and the metal voice effect (MetalVoice) are adapted
+from this project. They were rewritten in Kotlin for Android.
+Open Ultron is a derivative work based on OpenJarvis, Copyright The OpenJarvis
+Authors and contributors (https://github.com/open-jarvis/OpenJarvis), also under
+the Apache License, Version 2.0.

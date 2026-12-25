@@ -17,7 +17,7 @@ class ScreenReaderChoiceTest {
 
     private fun connect(key: String) {
         ModelSession.current = ModelSession(
-            PlannerConfig(ModelProvider.OPENROUTER.url, "example/model", key, provider = ModelProvider.OPENROUTER), null)
+            PlannerConfig(ModelProvider.NVIDIA.url, "example/model", key, provider = ModelProvider.NVIDIA), null)
     }
 
     @After fun clear() { ModelSession.current = null }

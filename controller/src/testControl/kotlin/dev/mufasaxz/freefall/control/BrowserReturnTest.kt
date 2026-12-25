@@ -62,20 +62,27 @@ class BrowserReturnTest {
     }
 
     @Test
-    fun routerRegistrationAndCatalogue() {
-        val app = RuntimeEnvironment.getApplication()
-        val url =
-            ProviderLogin(ModelProvider.OPENROUTER, app)
-                .authorize("http://127.0.0.1:9876/auth/callback")
-        assertEquals("never", url.getQueryParameter("expiration"))
-        assertEquals("Freefall", url.getQueryParameter("key_label"))
+    fun routerCatalogue() {
         val bytes =
             """{"data":[{"id":"gpt-paid"},{"id":"other:free"},{"id":"deepseek-v4.1-flash","pricing":{"prompt":"0","completion":"0"}},{"id":"bad:free","pricing":{"request":"1"}},{"id":"ordinary","is_free":true},{"id":"qwen","pricing":{"prompt":0}},{"id":"other:free","free":false}]}"""
                 .toByteArray()
-        for (provider in listOf(ModelProvider.OPENROUTER, ModelProvider.AGENTROUTER)) {
+        for (provider in listOf(ModelProvider.AGENTROUTER)) {
             val models = parseModelIds(bytes, provider)
             assertEquals(listOf("deepseek-v4.1-flash", "ordinary"), models)
             assertEquals("deepseek-v4.1-flash", AgentRouterSetup.select(models))
+        }
+    }
+
+    @Test
+    fun nvidiaPicksAChatModelAndLeavesTheOthers() {
+        val names = listOf("nvidia/nemotron-3.5-embed-8b", "nvidia/llama-3.1-nemoguard-8b-topic-control", "nvidia/nvclip",
+            "nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash", "moonshotai/kimi-k3.1-pro", "bigcode/starcoder2-15b")
+        assertEquals("nvidia/nemotron-3.5-lightning-30b-a3b", AgentRouterSetup.quick(names).first())
+        assertEquals("moonshotai/kimi-k3.1-pro", AgentRouterSetup.capable(names).first())
+        assertTrue(AgentRouterSetup.quick(names).none { "embed" in it || "guard" in it || "clip" in it })
+        assertTrue(AgentRouterSetup.quick(listOf("nvidia/nvclip")).isEmpty())
+        for (key in listOf("sk-example-key-for-tests", "nvapi-")) assertThrows(IllegalArgumentException::class.java) {
+            AgentRouterSetup(nvidia = true).verify(key)
         }
     }
 

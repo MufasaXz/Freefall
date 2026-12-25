@@ -24,13 +24,19 @@ class SetupFlowTest {
     }
 
     @Test
-    fun everyStepFitsAndChoosingAnAccentKeepsTheScene() {
+    fun everyStepFitsForBothAssistants() {
+        for (who in Persona.entries) flow(who)
+    }
+
+    private fun flow(who: Persona) {
         val sky = RuntimeEnvironment.getApplication() as Sky
         sky.prefs.edit().clear().putBoolean("metBlu9", true).putBoolean("setupSpeech", false).commit()
+        sky.become(who)
+        assertEquals(who == Persona.ULTRON, sky.palette() == Palette.ULTRON)
         val host = Robolectric.buildActivity(Main::class.java).setup()
         val ui = host.get()
         val root = ui.findViewById<ViewGroup>(android.R.id.content)
-        val sheet = Bitmap.createBitmap(720 * 4, 1536, Bitmap.Config.ARGB_8888)
+        val sheet = Bitmap.createBitmap(720 * 6, 1536, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)
         fun frame(i: Int, millis: Long) {
             Shadows.shadowOf(ui.mainLooper).idleFor(Duration.ofMillis(millis))
@@ -50,32 +56,39 @@ class SetupFlowTest {
             while (!view.hasOnClickListeners()) view = view.parent as View
             view.performClick()
         }
+        fun fits(label: String) {
+            val go = all(root).filterIsInstance<TextView>().first { it.text.toString() == label }
+            val spot = IntArray(2).also(go::getLocationInWindow)
+            assertTrue("$label ends at ${spot[1] + go.height}", spot[1] + go.height <= 1536)
+        }
         frame(0, 20)
-        if (all(root).filterIsInstance<TextView>().any { it.text == "Meet Blu" }) tap("Continue")
-        frame(0, 2000)
-        val was = sky.indianEnglish
-        tap(if (was) "United States" else "India")
-        assertNotEquals(was, sky.indianEnglish)
-        // The page keeps its place instead of arriving again.
-        val rows = all(root).filterIsInstance<TextView>().first { it.text.toString() == "Another country" }
-        assertEquals(1f, (rows.parent.parent as View).alpha)
+        tap("Continue")
         frame(0, 2500)
-        val go = all(root).filterIsInstance<TextView>().first { it.text.toString() == "Continue" }
-        val spot = IntArray(2).also(go::getLocationInWindow)
-        assertTrue("Continue ends at ${spot[1] + go.height}", spot[1] + go.height <= 1536)
+        fits("Continue")
         tap("Continue")
-        frame(1, 20)
-        frame(1, 3000)
-        tap("Continue without hands-free")
-        frame(2, 20)
+        frame(1, 2500)
+        val list = all(root).filterIsInstance<android.widget.ListView>().single()
+        list.performItemClick(list, Regions.codes.indexOf("BR"), 0L)
+        assertEquals("BR", sky.prefs.getString("country", null))
+        assertFalse(sky.indianEnglish)
+        frame(1, 500)
+        fits("Continue")
+        tap("Continue")
         frame(2, 3000)
+        tap("Continue without hands-free")
+        frame(3, 3000)
         tap("Continue")
-        frame(3, 20)
-        frame(3, 2500)
+        frame(4, 2500)
         assertTrue(all(root).filterIsInstance<TextView>().any { it.text.startsWith("Connect ") })
+        sky.prefs.edit().putBoolean("setup", true).commit()
+        Main::class.java.getDeclaredMethod("showPage", String::class.java).apply { isAccessible = true }.invoke(ui, "home")
+        frame(5, 50)
+        frame(5, 3000)
+        frame(5, 50)
         System.getenv("SKY_RENDER_DIR")?.let {
-            File(it, "setup.png").outputStream().use { o -> sheet.compress(Bitmap.CompressFormat.PNG, 100, o) }
+            File(it, "setup-${who.id}.png").outputStream().use { o -> sheet.compress(Bitmap.CompressFormat.PNG, 100, o) }
         }
         host.pause().stop().destroy()
+        sky.become(Persona.BLU)
     }
 }

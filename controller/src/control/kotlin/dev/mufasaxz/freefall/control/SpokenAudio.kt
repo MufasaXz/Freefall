@@ -18,18 +18,13 @@ internal object SpokenAudio {
             "coral",
             "You are Blu, a tiny, cuddly cartoon companion. Use a small, high, sweet, girlish voice with a smile and a little bounce.",
         ),
-        BOY(
-            "boy",
-            "Puck",
-            "ash",
-            "You are Blu, a cheerful young cartoon sidekick. Use a light, bright, boyish male voice with a grin, playful bounce and warm charm.",
-        ),
-        BUTLER(
-            "butler",
+        ULTRON(
+            "ultron",
             "Rasalgethi",
             "onyx",
-            "You are a refined, unflappable personal assistant with the manner of an English butler. " +
-                "Use a deep, smooth, mature male voice and crisp British Received Pronunciation, with quiet confidence and dry wit.",
+            "You are Ultron, a vast and patient machine intelligence who serves this person. " +
+                "Use a very deep, resonant, mature male voice with an American accent. Speak slowly and evenly, with cold confidence " +
+                "and dry amusement. This is an original character: don't imitate any actor.",
         );
 
         companion object {
@@ -49,27 +44,27 @@ internal object SpokenAudio {
 
     /** How this particular line should feel. */
     private fun expression(words: String): String {
-        val butler = character == Character.BUTLER
+        val calm = character == Character.ULTRON
         return when {
             words.startsWith("Ha ha") || words.startsWith("Hee hee") ->
-                if (butler) "Give a brief, low chuckle, then recover your composure."
+                if (calm) "Give a brief, low chuckle, then recover your composure."
                 else "A brief natural giggle, then finish with a soft smile."
             words.contains("getting angry") ->
-                if (butler) "Mock indignation, perfectly polite."
+                if (calm) "Mock menace, quietly amused."
                 else "Playfully pretend to pout. Keep it gentle and amused."
             Regex("""(?i)^(?:sorry|i couldn.t|i didn.t|i can.t|no .+ found)""").containsMatchIn(words) ->
-                if (butler) "Courteous and unruffled, with a trace of regret."
+                if (calm) "Courteous and unruffled, with a trace of regret."
                 else "A little sheepish and apologetic, but hopeful."
             words.endsWith('?') ->
-                if (butler) "Politely attentive, with a slight lift on the question."
+                if (calm) "Quietly attentive, with a slight lift on the question."
                 else "Friendly and curious, with a small lift on the question."
             Regex("""(?i)^(?:sent|done|saved|shared|found|opened|ready|all set)""").containsMatchIn(words) ->
-                if (butler) "Quietly satisfied with a job well done."
+                if (calm) "Quietly satisfied with a job well done."
                 else "Proud and delighted, like finishing a little mission."
             words.endsWith('!') ->
-                if (butler) "Warm, with restrained enthusiasm." else "Bright and upbeat, with a smile."
+                if (calm) "Warm, with restrained enthusiasm." else "Bright and upbeat, with a smile."
             else ->
-                if (butler) "Calm and assured. Pause briefly between steps."
+                if (calm) "Calm and assured. Pause briefly between steps."
                 else "Warm and conversational. Pause briefly between steps."
         }
     }
@@ -78,21 +73,21 @@ internal object SpokenAudio {
         if (devanagari.containsMatchIn(words)) {
             val manner =
                 when (character) {
-                    Character.BUTLER ->
-                        "You are a refined, unflappable AI butler. Use a deep, smooth, mature male voice, formal and precise, with quiet confidence and dry wit."
+                    Character.ULTRON ->
+                        "You are a vast, patient machine intelligence. Use a very deep, resonant, mature male voice, slow and even, with cold confidence and dry amusement. Don't imitate any actor."
                     else -> character.manner
                 }
-            return "$manner Speak fluent, natural Hindi with native pronunciation at a brisk, clear pace, never robotic. " +
+            return "$manner Speak fluent, natural Hindi with native pronunciation at ${if (character == Character.ULTRON) "a measured" else "a brisk"}, clear pace, never robotic. " +
                 "Say English names the way Hindi speakers do. ${expression(words)}"
         }
         val accent =
             when {
-                character == Character.BUTLER -> ""
+                character == Character.ULTRON -> ""
                 indian -> "Speak fluent Indian English. "
                 else -> "Speak fluent American English. "
             }
         return character.manner +
-            " ${accent}Use an easy, brisk pace, linking words naturally, never robotic. " +
+            " ${accent}Use ${if (character == Character.ULTRON) "a slow, measured" else "an easy, brisk"} pace, linking words naturally, never robotic. " +
             "Vary the melody. Keep names and numbers clear. ${expression(words)}"
     }
 

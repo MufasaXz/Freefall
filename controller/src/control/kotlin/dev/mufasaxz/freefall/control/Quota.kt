@@ -135,7 +135,7 @@ internal object Quota {
         when (config.provider) {
             ModelProvider.GEMINI -> "Gemini"
             ModelProvider.OPENAI -> "OpenAI"
-            ModelProvider.OPENROUTER -> "OpenRouter"
+            ModelProvider.NVIDIA -> "NVIDIA"
             ModelProvider.AGENTROUTER -> "AgentRouter"
             ModelProvider.ANTHROPIC -> "Anthropic"
             ModelProvider.DEEPSEEK -> "DeepSeek"

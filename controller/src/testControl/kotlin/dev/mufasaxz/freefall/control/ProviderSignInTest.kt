@@ -2,7 +2,12 @@ package dev.mufasaxz.freefall.control
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ProviderSignInTest {
     @Test fun mismatchedOrAmbiguousCallbacksNeverYieldACode() {
         fun callback(query: String) = loginCallback("GET /auth/callback?$query HTTP/1.1", "pending")
@@ -19,14 +24,15 @@ class ProviderSignInTest {
     }
 
     @Test fun onlyTheRequestedProviderMayUseTheBrowserCredential() {
-        val account = ProviderAccount.openRouter("fake-test")
+        val account = ProviderAccount.restore(ModelProvider.CHATGPT, org.json.JSONObject()
+            .put("access", "fake-test").put("client", "client").put("refresh", "").put("expires", Long.MAX_VALUE))
         for (provider in ModelProvider.entries) {
             val config = PlannerConfig(provider.url, "model", provider = provider, account = account)
-            assertEquals(provider == ModelProvider.OPENROUTER, config.isValid)
+            assertEquals(provider == ModelProvider.CHATGPT, config.isValid)
         }
-        assertFalse(PlannerConfig(ModelProvider.OPENROUTER.url, "model", "other",
-            provider = ModelProvider.OPENROUTER, account = account).isValid)
-        assertNull(PlannerConfig("https://wrong.example/v1", "model", provider = ModelProvider.OPENROUTER,
+        assertFalse(PlannerConfig(ModelProvider.CHATGPT.url, "model", "other",
+            provider = ModelProvider.CHATGPT, account = account).isValid)
+        assertNull(PlannerConfig("https://wrong.example/v1", "model", provider = ModelProvider.CHATGPT,
             account = account).modelsEndpoint)
     }
 

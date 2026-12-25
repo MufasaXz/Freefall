@@ -8,6 +8,10 @@ import kotlin.math.*
 class BluFigure(private val context: Context) {
     val pose = BluPose()
 
+    /** Shows one character whatever is chosen, for the page where the person picks. */
+    var core: Boolean? = null
+    private val neural by lazy { NeuralCore() }
+
     private fun part(id: Int) =
         requireNotNull(context.getDrawable(id)).mutate().apply { setBounds(0, 0, 160, 160) }
 
@@ -59,6 +63,17 @@ class BluFigure(private val context: Context) {
         held: ((Canvas) -> Unit)? = null
     ) {
         if (size <= 0f || alpha <= 0f) return
+        if (core ?: NeuralCore.chosen) {
+            val layer = canvas.save()
+            if (alpha < 1f) canvas.saveLayerAlpha(x - size, y - size, x + size, y + size, (alpha * 255).roundToInt())
+            canvas.translate(x + pose.lean * size / 160, y - pose.lift * size / 160)
+            canvas.rotate(pose.roll)
+            canvas.scale(1 - pose.stretch * .65f, 1 + pose.stretch)
+            neural.draw(canvas, 0f, 0f, size * .45f, pose.effort, pose.voice, pose.gazeX * .05f)
+            canvas.restoreToCount(layer)
+            held?.invoke(canvas)
+            return
+        }
         val saved = canvas.save()
         place(canvas, x, y, size)
         if (alpha < 1f) canvas.saveLayerAlpha(-40f, -16f, 200f, 176f, (alpha * 255).roundToInt())

@@ -29,6 +29,9 @@ class BluPose {
     var openRight = 1f
     var pout = 0f
     var grin = 0f
+    /** How hard it is thinking, and how much sound it hears. */
+    var effort = 0f
+    var voice = 0f
 
     fun reset() {
         leftX = 20f
@@ -45,6 +48,8 @@ class BluPose {
         openRight = 1f
         pout = 0f
         grin = 0f
+        effort = 0f
+        voice = 0f
     }
 
     /** Carry the pose across an interruption, including a tap during another gesture. */
@@ -265,6 +270,7 @@ class BluPose {
     }
 
     fun think(seconds: Float, weight: Float) {
+        effort = weight
         val sway = sin(seconds * 1.9f)
         val glance = 7 + 3 * sin(seconds * 1.2f)
         arc(false, 96f + sway * 2f, 91f + 2f * sway, weight, 5f, 1f)
@@ -277,6 +283,7 @@ class BluPose {
 
     fun listen(level: Float, weight: Float) {
         val amount = level.coerceIn(0f, 1f)
+        voice = weight * (.25f + .75f * amount)
         arc(false, 136f + 3f * amount, 74f - 8f * amount, weight, 10f, 1f)
         leftX -= amount * 2 * weight
         leftY -= 7 * amount * weight

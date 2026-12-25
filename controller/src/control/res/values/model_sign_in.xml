@@ -4,7 +4,6 @@
     <string name="sign_in_title">Sign in with an account</string>
     <string name="sign_in_chatgpt">Continue with ChatGPT</string>
     <string name="sign_in_another">Use another ChatGPT account</string>
-    <string name="sign_in_openrouter">Continue with OpenRouter</string>
     <string name="sign_in_waiting">Waiting for browser sign-in…</string>
     <string name="sign_in_return">Freefall received your sign-in code. Return to Freefall to check account access.</string>
     <string name="sign_in_browser_cancelled">Sign-in was cancelled. Return to Freefall to try again.</string>
@@ -26,10 +25,7 @@
     <string name="sign_in_revoke_failed">Signed out on this phone. Check connected apps in ChatGPT to confirm revocation.</string>
     <string name="chatgpt_usage">Using ChatGPT plan</string>
     <string name="chatgpt_welcome">Eligible requests use your ChatGPT plan. You can review limits and manage usage in ChatGPT settings.</string>
-    <string name="openrouter_usage">Free chat models only. Manage your key in OpenRouter.</string>
-    <string name="openrouter_signed_out">Key removed from Freefall. You can revoke it in OpenRouter settings.</string>
     <item type="id" name="login_chatgpt" />
-    <item type="id" name="login_openrouter" />
     <item type="id" name="login_cancel" />
     <string name="sign_in_plan">Use your ChatGPT plan</string>
     <string name="sign_in_credits">Free models · No key expiry by default</string>

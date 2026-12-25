@@ -16,7 +16,8 @@ internal class BluHand {
             -4f,
             -7f,
             22f,
-            intArrayOf(0xfff3e6ff.toInt(), 0xffcbb0f1.toInt(), 0xff9b78d3.toInt()),
+            if (dev.mufasaxz.freefall.control.NeuralCore.chosen) intArrayOf(0xffffc0a4.toInt(), 0xffd8331f.toInt(), 0xff5c0d0c.toInt())
+            else intArrayOf(0xfff3e6ff.toInt(), 0xffcbb0f1.toInt(), 0xff9b78d3.toInt()),
             floatArrayOf(0f, .55f, 1f),
             Shader.TileMode.CLAMP,
         )

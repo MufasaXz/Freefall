@@ -20,8 +20,8 @@ class SpokenAudioTest {
                 for (p in Provider.entries) {
                     val raw = SpokenAudio.payload(p, "Where next?", true).toString()
                     assertTrue(raw.contains(if (p == Provider.GEMINI) who.gemini else who.openAI))
-                    assertEquals(who == SpokenAudio.Character.BUTLER, raw.contains("British"))
-                    assertEquals(who != SpokenAudio.Character.BUTLER, raw.contains("Indian English"))
+                    assertEquals(who == SpokenAudio.Character.ULTRON, raw.contains("slow, measured pace"))
+                    assertEquals(who != SpokenAudio.Character.ULTRON, raw.contains("Indian English"))
                 }
                 assertTrue(SpokenAudio.compatible("Hello.", false).toString().contains(who.gemini))
                 val feelings =
@@ -29,7 +29,7 @@ class SpokenAudioTest {
                         .map { SpokenAudio.payload(Provider.OPENAI, it, false).getString("instructions") }
                 assertEquals(feelings.size, feelings.toSet().size)
             }
-            assertEquals(3, SpokenAudio.Character.entries.map { it.gemini }.toSet().size)
+            assertEquals(2, SpokenAudio.Character.entries.map { it.gemini }.toSet().size)
             assertEquals(SpokenAudio.Character.CUTE, SpokenAudio.Character.of("unknown"))
         } finally {
             SpokenAudio.character = SpokenAudio.Character.CUTE

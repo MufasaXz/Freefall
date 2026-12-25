@@ -176,7 +176,7 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
         p.shader = null
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
-        p.color = 0xffa883f2.toInt()
+        p.color = (if (dev.mufasaxz.freefall.control.NeuralCore.chosen) 0xffff5a3c else 0xffa883f2).toInt()
         for (i in 1 until past.size) {
             val f = i / past.size.toFloat()
             p.strokeWidth = (1 + 5 * f) * u
@@ -188,7 +188,7 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
                 val t = ((since - ring * .1f) / .5f).coerceIn(0f, 1f)
                 if (t <= 0f) continue
                 p.strokeWidth = 3 * u * (1 - t) + .5f
-                p.color = if (ring == 0) Color.WHITE else 0xffb69bff.toInt()
+                p.color = if (ring == 0) Color.WHITE else (if (dev.mufasaxz.freefall.control.NeuralCore.chosen) 0xffff7a5c else 0xffb69bff).toInt()
                 p.alpha = (230 * (1 - t)).toInt()
                 c.drawCircle(at.x, at.y, (6 + 25 * t) * u, p)
             }
@@ -247,6 +247,8 @@ internal object PointerArt {
         }
     private val skin =
         LinearGradient(0f, 0f, 20f, 34f, 0xffeadcff.toInt(), 0xff8f63dc.toInt(), Shader.TileMode.CLAMP)
+    private val molten =
+        LinearGradient(0f, 0f, 20f, 34f, 0xffff7a50.toInt(), 0xff8a0f0e.toInt(), Shader.TileMode.CLAMP)
 
     fun draw(c: Canvas, p: Paint, blink: Float) {
         p.shader = null
@@ -259,9 +261,11 @@ internal object PointerArt {
         p.strokeWidth = 4.4f
         c.drawPath(arrow, p)
         p.style = Paint.Style.FILL
-        p.shader = skin
+        val ultron = dev.mufasaxz.freefall.control.NeuralCore.chosen
+        p.shader = if (ultron) molten else skin
         c.drawPath(arrow, p)
         p.shader = null
+        if (ultron) return
         // The pointer keeps Blu's face.
         p.color = 0xff1c1230.toInt()
         for (x in floatArrayOf(8.6f, 15.6f))
