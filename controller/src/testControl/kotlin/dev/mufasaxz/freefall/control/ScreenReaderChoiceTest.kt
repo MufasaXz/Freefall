@@ -20,7 +20,28 @@ class ScreenReaderChoiceTest {
             PlannerConfig(ModelProvider.NVIDIA.url, "example/model", key, provider = ModelProvider.NVIDIA), null)
     }
 
-    @After fun clear() { ModelSession.current = null }
+    @After fun clear() {
+        ModelSession.current = null
+        ModelSession.share(ScreenAccess.GOAL)
+    }
+
+    @Test fun agentModeIsOnUntilSomeoneTurnsItOffAndCoversLaterProviders() {
+        assertTrue(context.agentMode)
+        assertTrue(context.followUpVoiceEnabled)
+        context.applyAgentMode()
+        connect("local-test-key-one")
+        assertTrue(context.screenReaderAllowed())
+        assertFalse("Screenshots are a separate choice", context.agentVision)
+        context.sharesScreenshots = true
+        assertTrue(context.agentVision)
+        context.agentMode = false
+        assertFalse(context.agentScreenAccess)
+        assertFalse(context.screenReaderAllowed())
+        connect("local-test-key-two")
+        assertFalse(context.screenReaderAllowed())
+        context.agentMode = true
+        assertTrue(context.screenReaderAllowed())
+    }
 
     @Test fun theChoiceSurvivesARestartButNotAnotherKeyOrTurningItOff() {
         connect("local-test-key-one")

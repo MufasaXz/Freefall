@@ -47,8 +47,6 @@ class PipEntry : Activity() {
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
             when (intent.action) {
                 ASK_PIP -> if (!openPrompt()) startActivity(setup())
-                "dev.mufasaxz.freefall.control.quick.PIP_SETTINGS" -> startActivity(Intent(this, PipSettings::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
             }
         } finally {
             finish()

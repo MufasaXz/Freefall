@@ -13,7 +13,7 @@ Freefall has no account, no ads and no analytics of its own. There is no Freefal
 
 | When you | This is sent | To |
 | --- | --- | --- |
-| Connect an AI and ask something | Your request, photos you attach and any screen content you chose to share | The provider you connected |
+| Connect an AI and ask something | Your request, photos you attach and, while Agent mode is on (the default), the text and controls of the app on screen during a task. Screenshots only if you turn them on | The provider you connected |
 | Use the mic with **Online English speech** on | Your voice while you speak | Android’s speech service or your connected provider |
 | Compare prices or ask online | The search words | The search engine, shop or site |
 | Ask for a route or a song | The place or the song name | Google Maps, YouTube or the music app you named |

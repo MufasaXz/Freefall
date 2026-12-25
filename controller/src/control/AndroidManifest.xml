@@ -18,8 +18,6 @@
         <activity android:enabled="@bool/blu_controls" android:name=".PipEntry" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" android:taskAffinity=""
             android:noHistory="true" android:excludeFromRecents="true" />
-        <activity android:enabled="@bool/blu_controls" android:name=".PipEntrySettings" android:exported="false" android:theme="@style/PipTheme" />
-        <activity android:enabled="@bool/blu_controls" android:name=".PipSettings" android:exported="false" android:theme="@style/PipTheme" />
         <activity android:enabled="@bool/blu_controls" android:name=".LiveSettings" android:exported="false" android:theme="@style/PipTheme" />
         <service android:enabled="@bool/blu_controls" android:name=".LiveCallService" android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" android:stopWithTask="true" />

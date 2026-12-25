@@ -6,11 +6,4 @@
             android:targetPackage="dev.mufasaxz.skydive"
             android:targetClass="dev.mufasaxz.freefall.control.PipEntry" />
     </shortcut>
-    <shortcut android:shortcutId="pip_settings"
-        android:icon="@drawable/pip_shortcut_settings"
-        android:shortcutShortLabel="@string/pip_settings">
-        <intent android:action="dev.mufasaxz.freefall.control.quick.PIP_SETTINGS"
-            android:targetPackage="dev.mufasaxz.skydive"
-            android:targetClass="dev.mufasaxz.freefall.control.PipEntry" />
-    </shortcut>
 </shortcuts>

@@ -86,12 +86,17 @@ internal class ModelSession(
     @Volatile internal var fallbackModel: String? = null
     @Volatile internal var imageModels: List<String> = emptyList()
     @Volatile internal var speechModel: String? = null
-    @Volatile var access = ScreenAccess.GOAL
+    @Volatile var access = fitting(opening)
         set(value) {
             if (field != value) LiveCallService.revoke(this)
             field = value
         }
-    @Volatile var live = false
+    @Volatile var live = config.isRealtime && access != ScreenAccess.GOAL
+
+    /** Images only go to a model that accepts them. */
+    private fun fitting(level: ScreenAccess) =
+        if (level == ScreenAccess.IMAGES && !config.supportsVision) ScreenAccess.CONTROLS else level
+
     private var realtime: RealtimeChannel? = null
     private var prediction: PlannerClient? = null
 
@@ -186,11 +191,27 @@ internal class ModelSession(
         @Volatile private var paired: ModelSession? = null
         val tasks get() = paired ?: current
 
+        /** What a newly connected model may read, from the person's agent mode setting. */
+        @Volatile private var opening = ScreenAccess.GOAL
+
+        /** Applies agent mode to every connected provider and the ones connected later. Muse has its own choice. */
+        @Synchronized internal fun share(level: ScreenAccess) {
+            opening = level
+            for (session in kept() + listOfNotNull(current?.backup)) {
+                val next = session.fitting(level)
+                if (session.access == next) continue
+                session.access = next
+                session.live = session.config.isRealtime && next != ScreenAccess.GOAL
+                if (next == ScreenAccess.GOAL) session.earlyPlanning = false
+                session.cancelRealtime()
+            }
+        }
+
         @Synchronized fun useMuse(send: (suspend (String) -> String?)?, controls: Boolean) {
             val old = paired
             paired = send?.let {
                 ModelSession(PlannerConfig("", "Muse", provider = ModelProvider.MUSE), null, muse = it)
-                    .apply { if (controls) access = ScreenAccess.CONTROLS }
+                    .apply { access = if (controls) ScreenAccess.CONTROLS else ScreenAccess.GOAL }
             }
             old?.transport?.close()
         }
@@ -369,22 +390,30 @@ class ModelSettings : Activity() {
         setContentView(page {
             header(R.string.model_title) { finish() }
             if (problem != null) line(label(problem, 15, rose))
-            section(R.string.sign_in_title)
-            line(option(R.string.sign_in_chatgpt, R.string.sign_in_plan, R.drawable.model_chat,
-                R.drawable.model_external, R.id.login_chatgpt).apply {
-                setOnClickListener { signIn(ModelProvider.CHATGPT, consent = problem == R.string.sign_in_scope) }
-            }, 12)
-            val registrations = getSharedPreferences("model_registration", MODE_PRIVATE)
-            if (registrations.contains("client") || registrations.contains("pending_client")) {
-                line(button(R.string.sign_in_another).apply {
-                    setOnClickListener { signIn(ModelProvider.CHATGPT, true) }
-                })
+            if (problem != null) {
+                section(R.string.sign_in_title)
+                line(option(R.string.sign_in_chatgpt, R.string.sign_in_plan, R.drawable.model_chat,
+                    R.drawable.model_external, R.id.login_chatgpt).apply {
+                    setOnClickListener { signIn(ModelProvider.CHATGPT, consent = problem == R.string.sign_in_scope) }
+                }, 12)
+                val registrations = getSharedPreferences("model_registration", MODE_PRIVATE)
+                if (registrations.contains("client") || registrations.contains("pending_client")) {
+                    line(button(R.string.sign_in_another).apply {
+                        setOnClickListener { signIn(ModelProvider.CHATGPT, true) }
+                    })
+                }
             }
-            section(R.string.model_other_options)
-            line(option(R.string.provider_phone, R.string.model_on_phone, R.drawable.model_device,
+            // Listed only once Android confirms this phone can run it.
+            val phone = option(R.string.provider_phone, R.string.model_on_phone, R.drawable.model_device,
                 R.drawable.model_next).apply {
+                isGone = true
                 setOnClickListener { configure(ModelProvider.PHONE, null) }
-            }, 12)
+            }
+            line(phone, 12)
+            checkPhone {
+                val ready = phoneModelSetup() != PhoneSetup.UNAVAILABLE
+                runOnUiThread { phone.isGone = !ready }
+            }
             fun group(name: Int, detail: Int, icon: Int, id: Int, vararg providers: ModelProvider) {
                 val heading = option(name, detail, icon, R.drawable.model_expand, id)
                 val choices = column().apply {
@@ -415,8 +444,7 @@ class ModelSettings : Activity() {
                 line(choices, 0)
             }
             group(R.string.model_key_choice, R.string.model_key_options, R.drawable.model_key, R.id.model_keys,
-                ModelProvider.OPENAI, ModelProvider.ANTHROPIC, ModelProvider.GEMINI, ModelProvider.NVIDIA,
-                ModelProvider.AGENTROUTER, ModelProvider.DEEPSEEK)
+                ModelProvider.ANTHROPIC, ModelProvider.DEEPSEEK)
             group(R.string.model_server, R.string.model_server_hint, R.drawable.model_server, R.id.model_servers,
                 ModelProvider.OLLAMA, ModelProvider.LM_STUDIO, ModelProvider.CUSTOM)
             line(label(R.string.model_disclosure, 14).apply { gravity = Gravity.CENTER }, 20)
@@ -749,13 +777,13 @@ class ModelSettings : Activity() {
         setContentView(page {
             header(provider.title) {
                 cancelLogin()
-                providers()
+                finish()
             }
             line(label(R.string.sign_in_waiting), 24)
             line(button(android.R.string.cancel, R.id.login_cancel).apply {
                 setOnClickListener {
                     cancelLogin()
-                    providers()
+                    finish()
                 }
             })
         })
@@ -889,9 +917,6 @@ class ModelSettings : Activity() {
                     }
                 }
             })
-            line(button(R.string.model_change, R.id.model_provider).apply {
-                setOnClickListener { providers() }
-            })
             line(button(R.string.sign_in_out, R.id.model_reset, rose).apply {
                 setOnClickListener {
                     cancelLookup()
@@ -908,7 +933,7 @@ class ModelSettings : Activity() {
                         }
                         runOnUiThread { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
                     }
-                    providers()
+                    finish()
                 }
             })
         })
