@@ -384,6 +384,24 @@ class Engine(private val sky: Sky) {
         else service?.confirm(title, command, ::accept, reject)
     }
 
+    /** Every phone starts at once. Each owner's review settings still apply on that phone. */
+    private fun sendToPhones(jobs: List<PhoneJob>, mesh: Mesh) {
+        val links = jobs.flatMap { it.phones }.associateWith { mesh.peers[it] }
+        fun send() {
+            if (sky.session?.mesh !== mesh || !sky.unlocked || links.any { (peer, link) -> link == null || mesh.peers[peer] !== link })
+                return status("The connection changed. Try again.")
+            for (job in jobs) for (peer in job.phones) mesh.sendCommand(peer, job.command, together = true)
+            jobs.firstOrNull { it.here }?.let { dispatch(it.command, null, null, it.command, null) }
+        }
+        if (sky.reviews || jobs.any { it.phones.isNotEmpty() && !shareable(it.command) && DeviceControls.parse(it.command) == null })
+            guard(
+                "Send to ${links.keys.joinToString(" and ")}?",
+                jobs.filter { it.phones.isNotEmpty() }.joinToString("\n") { "${it.phones.joinToString(" and ")}: ${it.command}" },
+                ::send,
+            )
+        else send()
+    }
+
     private fun sendToPhone(request: PhoneTask, mesh: Mesh?) {
         val peer =
             request.peer
@@ -583,6 +601,12 @@ class Engine(private val sky: Sky) {
         if (!fromPeer) {
             val peers = mesh?.peers?.keys.orEmpty()
             val known = sky.prefs.getStringSet("known", emptySet()).orEmpty()
+            if (!sky.guide && mesh != null)
+                PhoneJob.parse(text, peers, mesh.aliases())?.let { jobs ->
+                    cancel()
+                    screen?.clear()
+                    return sendToPhones(jobs, mesh)
+                }
             val remote = PhoneTask.resolve(text, peers, known, mesh?.aliases().orEmpty())
             if (remote != null) {
                 if (sky.guide) return status("Choose “Do it for me” in Guide to use another phone.")
