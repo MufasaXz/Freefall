@@ -312,25 +312,9 @@ class BluRenderTest {
     }
 
     @Test
-    fun modelOptionsAndPhoneToolsOpenWithoutAModelOrMic() {
-        val options = Robolectric.buildActivity(dev.mufasaxz.freefall.control.PipSettings::class.java).setup()
-        val ui = options.get()
-        assertTrue(ui.resources.getBoolean(dev.mufasaxz.freefall.control.R.bool.blu_controls))
-        assertNotNull(ui.findViewById<View>(dev.mufasaxz.freefall.control.R.id.control_model))
-        assertNotNull(ui.findViewById<View>(dev.mufasaxz.freefall.control.R.id.control_access))
-        val root = ui.findViewById<ViewGroup>(android.R.id.content)
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(1536, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, 720, 1536)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-            .idleFor(Duration.ofSeconds(1))
-        render("control", 720, 1536, root::draw)
+    fun phoneCommandsOpenWithoutAModelOrMic() {
         assertFalse(dev.mufasaxz.freefall.control.BluControl.usingMicrophone)
         assertFalse(dev.mufasaxz.freefall.control.BluControl.submit("Open calendar"))
-        options.pause().stop().destroy()
-
         val tools = Robolectric.buildActivity(dev.mufasaxz.freefall.control.MainActivity::class.java).setup()
         val field = tools.get().findViewById<android.widget.EditText>(dev.mufasaxz.freefall.control.R.id.command)
         field.setText("18 × 4")
@@ -1130,12 +1114,13 @@ class BluRenderTest {
         all(root).first { it.contentDescription == "Settings" }.performClick()
         frame("settings")
         assertNotNull(find("Float Blu"))
-        assertNotNull(find("Phone tools"))
-        assertFalse(
-            all(root).filterIsInstance<TextView>().any {
-                it.text == "Shopping country" || it.text == "Gemini Nano"
-            }
-        )
+        for (kept in listOf("AI model", "Voice & listening", "Agent mode", "Preview before acting", "Android controls"))
+            assertNotNull(find(kept))
+        for (gone in listOf("Phone tools", "Models & access", "More providers", "Shopping country", "Gemini Nano"))
+            assertFalse(gone, all(root).filterIsInstance<TextView>().any { it.text.toString() == gone })
+        val switches = all(root).filterIsInstance<android.widget.CompoundButton>().associateBy { it.contentDescription }
+        assertTrue(switches.getValue("Agent mode").isChecked)
+        assertFalse(switches.getValue("Preview before acting").isChecked)
         fun openSetting(name: String) {
             ((find(name).parent as View).parent as View).performClick()
         }
@@ -1146,13 +1131,11 @@ class BluRenderTest {
         for (gone in listOf("Test spoken replies", "Voice examples", "Who taps", "Take the tour"))
             assertFalse(gone, all(root).filterIsInstance<TextView>().any { it.text.toString() == gone })
         ui.onBackPressedDispatcher.onBackPressed()
-        openSetting("Phone tools")
-        frame("phone-tools")
-        for (gone in listOf("Device shortcuts", "Circle to Search"))
-            assertFalse(gone, all(root).filterIsInstance<TextView>().any { it.text.toString() == gone })
-        ui.onBackPressedDispatcher.onBackPressed()
-        all(root).first { it.contentDescription == "Settings" }.performClick()
         openSetting("Voice & listening")
+        assertTrue(
+            all(root).filterIsInstance<android.widget.CompoundButton>()
+                .single { it.contentDescription == "Keep listening after a task" }.isChecked
+        )
         ui.onBackPressedDispatcher.onBackPressed()
         openSetting("Android controls")
         frame("android-controls")
@@ -1160,13 +1143,11 @@ class BluRenderTest {
         assertNotNull(find("Recent actions"))
         assertNotNull(find("Add Quick Settings tile"))
         ui.onBackPressedDispatcher.onBackPressed()
-        openSetting("AI & models")
+        openSetting("AI model")
         frame("models")
-        assertNotNull(find("More providers"))
-        val models = find("Models & access")
-        ((models.parent as View).parent as View).performClick()
+        find("Anthropic, DeepSeek or your own server").performClick()
         assertEquals(
-            dev.mufasaxz.freefall.control.PipSettings::class.java.name,
+            dev.mufasaxz.freefall.control.ModelSettings::class.java.name,
             org.robolectric.Shadows.shadowOf(ui).nextStartedActivity.component?.className,
         )
         assertFalse(

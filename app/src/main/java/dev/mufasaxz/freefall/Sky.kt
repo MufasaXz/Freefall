@@ -19,6 +19,7 @@ class Sky : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.prepare(this)
         // Typed tasks can run without the hands-free service. Drop their state on lock too.
         registerReceiver(
             object : BroadcastReceiver() {

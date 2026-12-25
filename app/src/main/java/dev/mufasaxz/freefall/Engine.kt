@@ -3567,7 +3567,7 @@ class Engine(private val sky: Sky) {
         val name =
             BluControl.modelName
                 ?: return status(
-                    "Choose a model in Settings under Models & access. You can still draw, launch apps and use phone tools."
+                    "Choose a model in Settings under AI model. You can still draw, launch apps and use phone tools."
                 )
         if (question.length !in 1..512) return status("Try a shorter request.")
         val access = sketch == null && BluControl.connected
@@ -3632,9 +3632,6 @@ class Engine(private val sky: Sky) {
 
     private var nanoJob: Job? = null
     private var nextNanoCheck = 0L
-    var nanoState = "Checking compatibility"
-        private set
-
     fun prepareModel(automatic: Boolean = false) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (
@@ -3644,8 +3641,7 @@ class Engine(private val sky: Sky) {
         )
             refreshApps()
         if (nanoJob?.isActive == true || automatic && now < nextNanoCheck) return
-        fun update(message: String, retryIn: Long = 60000L) {
-            nanoState = message
+        fun recheck(retryIn: Long = 60000L) {
             nextNanoCheck = android.os.SystemClock.elapsedRealtime() + retryIn
             sky.update()
         }
@@ -3661,7 +3657,6 @@ class Engine(private val sky: Sky) {
                         fun report(step: DownloadStep) {
                             downloading = true
                             progress = step
-                            nanoState = step.description
                             sky.downloads.report(SetupDownloads.Source.DEVICE, step)
                         }
                         if (state == FeatureStatus.DOWNLOADABLE) {
@@ -3689,7 +3684,7 @@ class Engine(private val sky: Sky) {
                                         event is DownloadStatus.DownloadFailed
                                 }
                             if (result is DownloadStatus.DownloadFailed) {
-                                update("Download interrupted · tap to retry")
+                                recheck()
                                 return@launch
                             }
                             state = ai.checkStatus()
@@ -3708,12 +3703,12 @@ class Engine(private val sky: Sky) {
                                         SetupDownloads.Source.DEVICE,
                                         DownloadStep.complete(),
                                     )
-                                update("Ready on device", 3600000)
+                                recheck(3600000)
                             }
-                            FeatureStatus.DOWNLOADING -> update("Downloading dependencies…", 0)
+                            FeatureStatus.DOWNLOADING -> recheck(0)
                             FeatureStatus.DOWNLOADABLE ->
-                                update("Waiting for download · tap to retry")
-                            else -> update("Not supported by Google on this phone", 300000)
+                                recheck()
+                            else -> recheck(300000)
                         }
                     } finally {
                         if (downloading && !installed)
@@ -3721,7 +3716,7 @@ class Engine(private val sky: Sky) {
                         ai.close()
                     }
                 } catch (_: Exception) {
-                    if (isActive) update("Couldn’t reach AICore · tap to retry")
+                    if (isActive) recheck()
                 }
             }
     }

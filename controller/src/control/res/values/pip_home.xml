@@ -19,7 +19,7 @@
     <string name="pip_live_vision_mode">Live mode on · Transcript, screen text and screenshots</string>
     <string name="pip_early_text_mode">Plan while listening · Screen text on submit</string>
     <string name="pip_early_vision_mode">Plan while listening · Text and screenshots on submit</string>
-    <string name="pip_settings">Models &amp; access</string>
+    <string name="pip_settings">Settings</string>
     <string name="pip_assistant">Assistant</string>
     <string name="pip_model">Model</string>
     <string name="pip_access">Accessibility</string>

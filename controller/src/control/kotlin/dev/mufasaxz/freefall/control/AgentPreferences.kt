@@ -5,7 +5,7 @@ import android.os.Build
 import androidx.core.content.edit
 
 internal var Context.followUpVoiceEnabled: Boolean
-    get() = getSharedPreferences("control_options", Context.MODE_PRIVATE).getBoolean("follow_up_voice", false)
+    get() = getSharedPreferences("control_options", Context.MODE_PRIVATE).getBoolean("follow_up_voice", true)
     set(value) = getSharedPreferences("control_options", Context.MODE_PRIVATE).edit {
         putBoolean("follow_up_voice", value)
     }
@@ -91,6 +91,31 @@ internal var Context.agentScreenAccess: Boolean
             session.cancelRealtime()
         }
     }
+
+private val Context.control get() = getSharedPreferences("control_options", Context.MODE_PRIVATE)
+
+/** The one switch for letting connected models read the app on screen. On until someone turns it off. */
+internal var Context.agentMode: Boolean
+    get() = control.getBoolean("agent_mode", true)
+    set(value) {
+        control.edit { putBoolean("agent_mode", value) }
+        if (!value) agentScreenAccess = false
+        applyAgentMode()
+    }
+
+/** Adds screen images to what agent mode shares, for models that accept them. */
+internal var Context.sharesScreenshots: Boolean
+    get() = control.getBoolean("screenshots", false)
+    set(value) {
+        control.edit { putBoolean("screenshots", value) }
+        applyAgentMode()
+    }
+
+internal fun Context.applyAgentMode() = ModelSession.share(when {
+    !agentMode -> ScreenAccess.GOAL
+    sharesScreenshots -> ScreenAccess.IMAGES
+    else -> ScreenAccess.CONTROLS
+})
 
 internal var Context.earlyPlanning: Boolean
     get() = ModelSession.tasks?.earlyPlanning == true && quickNavigation

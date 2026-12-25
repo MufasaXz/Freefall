@@ -260,7 +260,6 @@ class Main : ComponentActivity() {
     private var mic: ImageButton? = null
     private var setupVoice = false
     private var permissionLabel: TextView? = null
-    private var nanoLabel: TextView? = null
     private var voiceLabel: TextView? = null
     private var meter: MicMeter? = null
     private var headline: HomePrompt? = null
@@ -1358,7 +1357,6 @@ class Main : ComponentActivity() {
                         "controls" -> showPage("access")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
-                        "models",
                         "listening",
                         "android",
                         "names",
@@ -1426,7 +1424,7 @@ class Main : ComponentActivity() {
         }
         sky.syncStatus()
         restoreVoice()
-        if (page == "models") showPage("models") else devicesChanged()
+        if (page == "providers" && !onboarding) showPage("providers") else devicesChanged()
         sky.engine.resumeDrawing()
         sky.engine.desk.resumed()
         if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
@@ -1533,7 +1531,7 @@ class Main : ComponentActivity() {
             art?.work(scene, sky.fileCopies, download?.percent ?: -1)
             if (preparing) art?.contentDescription = download?.description
         }
-        if (page == "models" || page == "listening") {
+        if (page == "listening") {
             art?.visibility = if (download == null) View.GONE else View.VISIBLE
             art?.work(
                 if (download == null) null else ActivityArt.DOWNLOAD,
@@ -1613,7 +1611,6 @@ class Main : ComponentActivity() {
                 else View.VISIBLE
         permissionLabel?.text =
             if (sky.screen != null) "Screen assistance is on" else "Open Accessibility settings"
-        nanoLabel?.text = sky.engine.nanoState
         meter?.refresh()
         voiceLabel?.text = if (live) "End session" else "Enable hands-free voice"
         modeLabel?.apply {
@@ -1691,7 +1688,7 @@ class Main : ComponentActivity() {
         if (
             next == "providers" && page !in setOf("", "ai", "backup", "router", "muse", "providers")
         ) {
-            aiFromSettings = page == "models"
+            aiFromSettings = page == "settings"
             selectedCard =
                 ProviderChoice.entries.firstOrNull(::connectedTo) ?: ProviderChoice.GEMINI
         }
@@ -1748,7 +1745,6 @@ class Main : ComponentActivity() {
         saveDrawing = null
         status = null
         permissionLabel = null
-        nanoLabel = null
         voiceLabel = null
         meter = null
         mic = null
@@ -1809,7 +1805,6 @@ class Main : ComponentActivity() {
             "files" -> filesPage()
             "similar" -> similarPage()
             "lesson" -> lessonPage()
-            "models",
             "listening",
             "android",
             "settings" -> settings()
@@ -2161,8 +2156,7 @@ class Main : ComponentActivity() {
             step(1, "Talk to Blu", "Type, tap the mic or use a wake name.", "setup")
         } else {
             nav("Settings") { showPage("settings") }
-            title("Voice & access")
-            choice(R.drawable.wave, "Speech recognition", accentLabel()) { chooseAccent() }
+            title("Permissions")
         }
         val wake = if (Commands.isDefaultWake(sky.wake)) "Blu" else sky.wake
         tag("HANDS-FREE VOICE")
@@ -2201,10 +2195,6 @@ class Main : ComponentActivity() {
         } else {
             tag("OTHER APPS")
             screenOptions()
-            if (aiAvailable)
-                choice(R.drawable.bubble, "Connect AI", "Voice, chat and tasks") {
-                    showPage("providers")
-                }
         }
     }
 
@@ -3665,6 +3655,16 @@ class Main : ComponentActivity() {
         action = button("", true, ::enter)
         update()
         if (onboarding && connectedAI) button("Finish setup", true) { finishSetup() }
+        if (aiAvailable) {
+            if (!onboarding) {
+                val other = BluControl.keyModelName?.takeIf { BluControl.accountName == null }
+                button(other ?: "Anthropic, DeepSeek or your own server") {
+                    startActivity(if (other == null) BluControl.moreProviders(this) else BluControl.models(this))
+                }
+            }
+            if (BluControl.agentMode(this))
+                center("Agent mode is on. During a task, your model can read the app on screen.", 13, muted)
+        }
     }
 
     private fun providerHeader(option: ProviderChoice) {
@@ -3687,6 +3687,7 @@ class Main : ComponentActivity() {
         if (standbySetup(name)) return
         if (connectedTo(option)) {
             text("Connected · $name · ${BluControl.keyModelName}")
+            button("Change model") { startActivity(BluControl.models(this)) }
             button("Disconnect $name") {
                 BluControl.forgetProvider()
                 showPage("providers")
@@ -3705,7 +3706,7 @@ class Main : ComponentActivity() {
         }
         val field = secret("Paste your $name key")
         text("Your key is saved encrypted on this phone until you disconnect.", 14)
-        systemSpeechChoice()
+        text("Mic taps use Android’s speech service. It may process audio online.", 14)
         val feedback = text("", 14, accent)
         button("Connect $name", true) {
             if (router != null) return@button
@@ -3733,13 +3734,6 @@ class Main : ComponentActivity() {
                     }
             }
         }
-    }
-
-    private fun systemSpeechChoice() {
-        switchRow("Online English speech", prefs.getBoolean("androidSpeech", true)) {
-            prefs.edit().putBoolean("androidSpeech", it).apply()
-        }
-        text("Mic taps use Android’s speech service. It may process audio online.", 14, gap = 0)
     }
 
     private val museScan =
@@ -3906,7 +3900,7 @@ class Main : ComponentActivity() {
 
     private fun aiParent() =
         when {
-            aiFromSettings -> "models"
+            aiFromSettings -> "settings"
             prefs.getBoolean("setup", false) -> "home"
             else -> "access"
         }
@@ -3917,7 +3911,7 @@ class Main : ComponentActivity() {
     }
 
     internal fun connectionChanged() {
-        if (page in setOf("ai", "models", "backup")) showPage(if (page == "backup") "ai" else page)
+        if (page in setOf("ai", "backup")) showPage(if (page == "backup") "ai" else page)
         else refresh()
     }
 
@@ -3949,24 +3943,9 @@ class Main : ComponentActivity() {
             tag("VOICE")
             text(disclosure)
             switchRow("Use $name for voice", CloudVoice.enabled) { CloudVoice.enable(it) }
-            tag("SHARING WITH ${company.uppercase()}")
-            text("Choose what to share. Screens can contain private information.")
-            val options =
-                if (Build.VERSION.SDK_INT >= 34)
-                    arrayOf("Request only", "Visible controls", "Controls and screenshots")
-                else arrayOf("Request only", "Visible controls")
-            button(options[CloudVoice.sharing.coerceAtMost(options.lastIndex)] + "  ·  Change") {
-                AlertDialog.Builder(this)
-                    .setTitle("Share with $name")
-                    .setSingleChoiceItems(options, CloudVoice.sharing) { dialog, index ->
-                        dialog.dismiss()
-                        CloudVoice.sharing(index)
-                        showPage("ai")
-                    }
-                    .show()
+            BluControl.live(this)?.let { live ->
+                button("Live voice and screen") { startActivity(live) }
             }
-            if (aiAvailable && !BluControl.connected)
-                button("Enable Blu Control") { BluControl.toggle(this) }
             space()
             button("Disconnect $name") {
                 sky.recent.clear()
@@ -3979,6 +3958,7 @@ class Main : ComponentActivity() {
         if (!backup && !google && aiAvailable) {
             if (BluControl.accountName == "ChatGPT") {
                 text("${BluControl.keyModelName}  ·  Connected", 16, accent)
+                button("Change model") { startActivity(BluControl.models(this)) }
                 button("Disconnect ChatGPT") {
                     BluControl.forgetProvider()
                     back()
@@ -3989,14 +3969,14 @@ class Main : ComponentActivity() {
                 awaitingChatGpt = true
                 startActivity(BluControl.chatGpt(this))
             }
-            systemSpeechChoice()
+            text("Mic taps use Android’s speech service. It may process audio online.", 14)
             tag("OR USE AN OPENAI KEY")
         }
         if (backup) {
             title("Add backup key")
             text(
                 if (backup)
-                    "When this key fails, Blu switches and retries the request with the new one. Screen access resets."
+                    "When this key fails, Blu switches and retries the request with the new one."
                 else "Choose a provider for chat and tasks.",
                 16,
             )
@@ -4471,6 +4451,8 @@ class Main : ComponentActivity() {
             title: String,
             details: String = "",
             key: String? = null,
+            on: Boolean? = null,
+            changed: (Boolean) -> Unit = {},
             action: () -> Unit = {},
         ): TextView {
             if (childCount > 0)
@@ -4521,7 +4503,7 @@ class Main : ComponentActivity() {
                         )
                 }
             row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-            if (key != null) {
+            if (key != null || on != null) {
                 val toggle =
                     com.google.android.material.materialswitch.MaterialSwitch(this@Main).apply {
                         thumbTintList =
@@ -4534,10 +4516,11 @@ class Main : ComponentActivity() {
                                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                                 intArrayOf(colors.accent, colors.halo),
                             )
-                        isChecked = prefs.getBoolean(key, key != "review")
+                        isChecked = on ?: prefs.getBoolean(key, key != "review")
                         contentDescription = title
                         setOnCheckedChangeListener { _, on ->
-                            prefs.edit().putBoolean(key, on).apply()
+                            if (key != null) prefs.edit().putBoolean(key, on).apply()
+                            changed(on)
                         }
                     }
                 row.addView(toggle)
@@ -4560,11 +4543,33 @@ class Main : ComponentActivity() {
             val behavior = section("FREEFALL")
             behavior.setting(
                 R.drawable.bubble,
-                "AI & models",
-                BluControl.modelName ?: "Connect a provider",
+                "AI model",
+                when {
+                    sky.muse.preferred -> "Muse  ·  ${sky.muse.state.value}"
+                    BluControl.modelName == null -> "Connect a provider"
+                    BluControl.accountName == null -> BluControl.modelName.orEmpty()
+                    else -> BluControl.readerNames
+                },
             ) {
-                showPage("models")
+                showPage("providers")
             }
+            behavior.setting(R.drawable.wave, "Voice & listening", accentLabel()) {
+                showPage("listening")
+            }
+            if (aiAvailable)
+                behavior.setting(
+                    R.drawable.assistant,
+                    "Agent mode",
+                    "Your model reads the app on screen to finish a task.",
+                    on = BluControl.agentMode(this),
+                    changed = { BluControl.setAgentMode(this, it) },
+                )
+            behavior.setting(
+                R.drawable.shield,
+                "Preview before acting",
+                "Ask before sending, typing or tapping.",
+                "review",
+            )
             if (Build.VERSION.SDK_INT >= 31)
                 floatLabel =
                     behavior.setting(
@@ -4576,78 +4581,22 @@ class Main : ComponentActivity() {
                         BluControl.toggle(this)
                         refresh()
                     }
-            behavior.setting(R.drawable.wave, "Voice & listening", accentLabel()) {
-                showPage("listening")
-            }
-            behavior.setting(
-                R.drawable.shield,
-                "Preview before acting",
-                "Ask before Blu sends, types or taps. When off, Blu only asks if a name is unclear or it involves money, passwords or deleting.",
-                "review",
-            )
-            behavior.setting(R.drawable.phones, "Phone tools", sky.connections) {
-                showPage("devices")
-            }
             behavior.setting(
                 R.drawable.assistant,
                 "Android controls",
-                "Permissions and Quick Settings",
+                "Permissions, privacy and shortcuts",
             ) {
                 showPage("android")
             }
             return
         }
-        fun downloadArt() {
+        if (page == "listening") {
+            title("Voice & listening")
             art =
                 BluIntro(this, false).also {
                     it.visibility = View.GONE
                     add(it, 148, 6)
                 }
-        }
-        if (page == "models") {
-            title("AI & models")
-            downloadArt()
-            val behavior = section("PROVIDERS")
-            behavior.setting(
-                R.drawable.bubble,
-                if (connectedAI) "AI & voice" else "Connect AI",
-                when {
-                    sky.muse.preferred -> "Muse  ·  ${sky.muse.state.value}"
-                    CloudVoice.enabled -> "${CloudVoice.provider?.label} voice  ·  On"
-                    else -> BluControl.accountName ?: "Choose a provider"
-                },
-            ) {
-                showPage("providers")
-            }
-            if (aiAvailable)
-                behavior.setting(
-                    R.drawable.globe,
-                    "More providers",
-                    "Anthropic, DeepSeek and local models",
-                ) {
-                    startActivity(
-                        Intent(this, dev.mufasaxz.freefall.control.ModelSettings::class.java)
-                            .setAction("dev.mufasaxz.freefall.control.CHOOSE_PROVIDER")
-                    )
-                }
-            nanoLabel =
-                behavior.setting(R.drawable.nano, "Gemini Nano", sky.engine.nanoState) {
-                    sky.engine.prepareModel()
-                }
-            if (aiAvailable) {
-                behavior.setting(
-                    R.drawable.shield,
-                    "Models & access",
-                    BluControl.modelName ?: "Screen sharing and model settings",
-                ) {
-                    startActivity(BluControl.options(this))
-                }
-            }
-            return
-        }
-        if (page == "listening") {
-            title("Voice & listening")
-            downloadArt()
             val micStatus = label("", 15, fg, true)
             val strip =
                 LinearLayout(this).apply {
@@ -4672,9 +4621,10 @@ class Main : ComponentActivity() {
             )
             behavior.setting(
                 R.drawable.mic,
-                "Continue listening",
-                "Wait 45 seconds for a reply, or 12 when off.",
+                "Keep listening after a task",
+                "Say the next thing without the wake name.",
                 "followUp",
+                changed = { if (aiAvailable) BluControl.setKeepListening(this, it) },
             )
             behavior.setting(
                 R.drawable.wave,
@@ -4712,8 +4662,14 @@ class Main : ComponentActivity() {
         ) {
             activityReport()
         }
-        if (sky.screen == null)
-            system.setting(R.drawable.wave, "Drawings and wave over apps") { borderPermission() }
+        if (aiAvailable && Build.VERSION.SDK_INT >= 34)
+            system.setting(
+                R.drawable.photo,
+                "Share screenshots",
+                "Agent mode also sends screen images, for apps that hide their text.",
+                on = BluControl.screenshots(this),
+                changed = { BluControl.setScreenshots(this, it) },
+            )
         system.setting(R.drawable.assistant, "Default assistant") {
             val roles = getSystemService(android.app.role.RoleManager::class.java)
             val role = android.app.role.RoleManager.ROLE_ASSISTANT

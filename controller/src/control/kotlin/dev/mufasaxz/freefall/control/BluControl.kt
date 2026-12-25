@@ -40,7 +40,22 @@ object BluControl {
 
     fun home(context: Context) = Intent().setClassName(context.packageName, "dev.mufasaxz.freefall.Main")
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    fun options(context: Context) = Intent(context, PipSettings::class.java)
+    /** Call once at start, before saved providers are restored. */
+    fun prepare(context: Context) = context.applyAgentMode()
+    fun agentMode(context: Context) = context.agentMode
+    fun setAgentMode(context: Context, on: Boolean) { context.agentMode = on }
+    fun screenshots(context: Context) = context.sharesScreenshots
+    fun setScreenshots(context: Context, on: Boolean) { context.sharesScreenshots = on }
+    fun setKeepListening(context: Context, on: Boolean) {
+        context.followUpVoiceEnabled = on
+        if (!on) ControlService.connected?.turnOffVoiceFollowUp()
+    }
+    /** The connected model and its list of other models. */
+    fun models(context: Context) = Intent(context, ModelSettings::class.java)
+    fun moreProviders(context: Context) = models(context).setAction("dev.mufasaxz.freefall.control.CHOOSE_PROVIDER")
+    /** Live voice and screen, only for an OpenAI key that supports it. */
+    fun live(context: Context) = Intent(context, LiveSettings::class.java)
+        .takeIf { ModelSession.current?.config?.supportsLiveVideo == true }
     val modelName get() = ModelSession.tasks?.config?.model
     val keyModelName get() = ModelSession.current?.config?.model
     private fun name(session: ModelSession?) = when (session?.takeIf { it.homeRequests || it.config.account != null || it.config.provider.router && it.config.isValid }?.config?.provider) {
