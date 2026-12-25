@@ -43,6 +43,7 @@ class VerifiedFieldTest {
 
     @After
     fun stop() {
+        sky.prefs.edit().remove("review").commit()
         host.destroy()
     }
 
@@ -113,6 +114,7 @@ class VerifiedFieldTest {
 
     @Test
     fun sameLengthEditDuringReviewIsNeverOverwritten() {
+        sky.prefs.edit().putBoolean("review", true).commit()
         page("mine")
         sky.engine.run("type Hello world")
         page("ours")
@@ -146,6 +148,7 @@ class VerifiedFieldTest {
         assertEquals(1, attempts)
         assertTrue(sky.status, sky.status.contains("couldn’t verify"))
 
+        sky.prefs.edit().putBoolean("review", true).commit()
         page("before")
         sky.engine.run("type hello and press enter")
         page("edited")
@@ -164,7 +167,17 @@ class VerifiedFieldTest {
     }
 
     @Test
+    fun pasteGoesAheadWithoutAPreviewWhenPreviewsAreOff() {
+        page("")
+        sky.engine.run("paste")
+        clock.idleFor(Duration.ofSeconds(2))
+        assertFalse(screen.reviewing)
+        assertEquals(1, attempts)
+    }
+
+    @Test
     fun pasteRequiresReviewAndAnObservedChange() {
+        sky.prefs.edit().putBoolean("review", true).commit()
         page("")
         sky.engine.run("paste")
         assertEquals(0, attempts)

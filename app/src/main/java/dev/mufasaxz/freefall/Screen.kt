@@ -119,7 +119,55 @@ class Screen : AccessibilityService() {
     private var pill: android.widget.LinearLayout? = null
     private var line: android.widget.TextView? = null
 
+    private var finished = 0L
+    private var typing: Runnable? = null
+
+    /** The card at the top stays for a moment and writes what was done. */
+    internal fun done(text: String) {
+        if (!sky.unlocked || sky.ui != null || dialog != null || numbers != null) return
+        remove()
+        build(true)
+        val label = line ?: return
+        finished = android.os.SystemClock.uptimeMillis() + 3200L + 34L * text.length
+        val full = "✓  $text"
+        label.contentDescription = text
+        var shown = if (android.animation.ValueAnimator.areAnimatorsEnabled()) 1 else full.length
+        val step =
+            object : Runnable {
+                override fun run() {
+                    if (line !== label) return
+                    label.text = full.take(shown)
+                    val more = shown < full.length
+                    if (more) shown = minOf(full.length, shown + 2)
+                    else typing = Runnable { closeDone() }
+                    handler.postDelayed(typing ?: return, if (more) 32L else 3200L)
+                }
+            }
+        typing = step
+        step.run()
+    }
+
+    private fun remove() {
+        typing?.let(handler::removeCallbacks)
+        typing = null
+        finished = 0L
+        pill?.let { runCatching { wm.removeView(it) } }
+        pill = null
+        line = null
+    }
+
+    /** A new request, or time passing, ends the note. The working card returns if Blu is busy. */
+    internal fun closeDone() {
+        if (finished == 0L) return
+        remove()
+        progress()
+    }
+
     fun progress() {
+        if (finished != 0L) {
+            if (android.os.SystemClock.uptimeMillis() < finished + 500L && sky.unlocked && sky.ui == null) return
+            remove()
+        }
         val active =
             sky.unlocked && sky.ui == null && (sky.active || sky.engine.navigating) && !reviewing
         if (!active) {
@@ -128,6 +176,11 @@ class Screen : AccessibilityService() {
             line = null
             return
         }
+        build(false)
+        line?.text = sky.status.ifBlank { if (sky.active) "Listening…" else "Working…" }
+    }
+
+    private fun build(complete: Boolean) {
         if (pill == null) {
             val colors = palette()
             val row =
@@ -146,7 +199,7 @@ class Screen : AccessibilityService() {
                 android.widget.TextView(this).apply {
                     setTextColor(colors.fg)
                     textSize = 14f
-                    maxLines = 1
+                    maxLines = if (complete) 3 else 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
             row.addView(
@@ -154,7 +207,8 @@ class Screen : AccessibilityService() {
                 android.widget.LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(9) },
             )
             row.addView(label, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(
+            if (complete) row.setPadding(dp(7), dp(8), dp(16), dp(8))
+            else row.addView(
                 android.widget.TextView(this).apply {
                     text = "Stop"
                     textSize = 15f
@@ -175,7 +229,7 @@ class Screen : AccessibilityService() {
             )
             val params =
                 WindowManager.LayoutParams(
-                        minOf(dp(236), resources.displayMetrics.widthPixels - dp(28)),
+                        minOf(dp(if (complete) 320 else 236), resources.displayMetrics.widthPixels - dp(28)),
                         -2,
                         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -197,7 +251,6 @@ class Screen : AccessibilityService() {
                 row.animate().alpha(1f).translationY(0f).setDuration(180L).start()
             }
         }
-        line?.text = sky.status.ifBlank { if (sky.active) "Listening…" else "Working…" }
     }
 
     private var place: WindowManager.LayoutParams? = null

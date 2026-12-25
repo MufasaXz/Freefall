@@ -396,7 +396,11 @@ object Requests {
             if (pkg != null && !Regex("""(?i)\b(?:and|then)\b""").containsMatchIn(to))
                 return Request.Chat(pkg, to.trim(), body.trim(), true)
         }
-        val chat = parseRequest(raw)
+        val found = parseRequest(raw)
+        val chat =
+            if (found == null || found is Request.Chat && !found.send && !found.readLatest && spoken.containsMatchIn(raw))
+                MessageOrder.parse(raw)?.let { sorted(it) } ?: found
+            else found
         if (chat !is Request.Chat) return chat
         val to = chat.recipient.replaceFirst(pointed, "").ifBlank { chat.recipient }
         val body =
@@ -404,6 +408,15 @@ object Requests {
                 chat.body.replace(pronoun, "").trim()
             else chat.body
         return chat.copy(recipient = to, body = body)
+    }
+
+    /** “Say hi” asks to send it. “Write hi” leaves a draft. */
+    private val spoken = Regex("""(?i)\b(?:and|then|to|,) (?:say|tell|wish)\b|^(?:say|tell|wish)\b""")
+
+    internal fun sorted(parts: MessageOrder.Parts): Request.Chat? {
+        val pkg = Apps.messenger(parts.app) ?: return null
+        val to = cleanRecipient(parts.to).takeIf(::validRecipient) ?: return null
+        return Request.Chat(pkg, to, parts.body, true)
     }
 
     private fun parseRequest(raw: String): Request? {

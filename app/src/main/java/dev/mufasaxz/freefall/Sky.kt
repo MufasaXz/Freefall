@@ -335,7 +335,7 @@ class Sky : Application() {
         if (phrase && !Aloud.needed(english)) {
             // The spoken turn is over, even though the answer is only shown.
             ui?.answerVoice("")
-            if (ui == null && unlocked) screen?.feedback(text)
+            if (ui == null && unlocked) screen?.done(text)
             return
         }
         if (session?.listening == true) session?.talk(text, allowCloud, english.takeIf { phrase })

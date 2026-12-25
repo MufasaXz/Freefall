@@ -1102,7 +1102,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     node.actionList.any { it.id == Node.ACTION_PASTE } &&
                     !Goal.blocked(page.controls[index].hint)
             ) {
-                review(
+                if (reviews) review(
                     "Use the clipboard?",
                     "The field didn’t accept typing. Replace your clipboard with this text and paste it?\n\n$text",
                 )
@@ -1214,6 +1214,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 setOf("navigate up", "back", "go back", "back to chats", "back to chat list") ||
                 it.id in setOf("back_button", "back", "up", "action_bar_back"))
     }
+
+    private fun Page.archive() =
+        backFromChat() != null &&
+            controls.none { it.composer } &&
+            controls.any { it.top && !it.editable && it.name in setOf("archived chats", "archived", "archive") }
 
     private suspend fun leaveChat(page: Page) {
         stableAction(page.window, "Return to the conversation list and try again.") {
@@ -1518,7 +1523,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val manual = "Check the recipient and press Send in Messages."
         val (page, i) = waitFor(manual) { it.smsSend(number, body) ?: -1 }
         val before = nodes[i].rect()
-        review("Send a message to $number?", body)
+        if (reviews) review("Send a message to $number?", body)
         val fresh = snapshot() ?: throw Changed(manual)
         val button = fresh.smsSend(number, body) ?: throw Changed(manual)
         if (
@@ -1844,6 +1849,14 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             leaveChat(start)
             start = ready(true)
         }
+        // Search inside the archive only looks there, so go back to every chat first.
+        if (!current && start?.inChat(query) != true && start?.archive() == true) {
+            stableAction(start.window, "Return to the conversation list and try again.") {
+                if (it.archive()) it.backFromChat() else null
+            }
+            screen.settle(1500) { snapshot()?.archive() == false }
+            start = ready(true)
+        }
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
@@ -2005,7 +2018,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 next.window == window &&
                     next.field(chat.recipient)?.let { next.controls[it].value.isBlank() } == true
             )
-                return "Send pressed in $app."
+                return "Sent “${chat.body.take(60)}” to ${chat.recipient} on $app."
         }
         return "I tapped Send once. Please check the conversation."
     }
@@ -2023,7 +2036,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             }
         val box = nodes[i].rect()
         screen.glow(box, "Paste here")
-        review("Use this field?", "Check the highlighted destination. Nothing will be submitted.")
+        if (reviews) review("Use this field?", "Check the highlighted destination. Nothing will be submitted.")
         val fresh = snapshot() ?: throw Changed("The field changed.")
         if (
             fresh.window != p.window ||
@@ -2169,7 +2182,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             )
                 throw Changed("Open the matching product first.")
             screen.glow(nodes[idx].rect(), "$title · ${offer.display}")
-            if (!canCart || reviews) {
+            if (reviews) {
                 val bounds = nodes[idx].rect()
                 review("Open this product?", "$title\n${offer.display}")
                 val check = snapshot() ?: throw Changed("The product is unavailable.")
@@ -2217,7 +2230,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             throw Changed("Check the price and product on this page. I stopped before adding it.")
         val bounds = nodes[button].rect()
         screen.glow(bounds, "Add to bag")
-        review("Add to bag?", "$title\n${offer.display}")
+        if (reviews) review("Add to bag?", "$title\n${offer.display}")
         val fresh = snapshot() ?: throw Changed("The product changed.")
         val target = Offers.addButton(fresh) ?: throw Changed("The cart button changed.")
         if (
@@ -2639,7 +2652,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (index != 0) screen.awaitUpdate(120)
             when (action) {
                 is Workflow.Search -> {
-                    if (Dictation.requiresReview(action.query, reviews, null))
+                    if (reviews)
                         review("Search in ${plan.app?:pkg}?", action.query)
                     search(action.query)
                 }
@@ -2666,7 +2679,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             page.unique { it.editable && it.value.isEmpty() } ?: -1
                         }
                     val rect = nodes[i].rect()
-                    if (Dictation.requiresReview(action.value, reviews, null))
+                    if (reviews)
                         review("Type in ${plan.app?:pkg}?", action.value)
                     val fresh = snapshot() ?: throw Changed("Screen changed.")
                     val field = fresh.unique { it.editable && it.value.isEmpty() }
@@ -2713,7 +2726,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                         (reviews && !Commands.canAutoTap(label)) ||
                             Goal.blocked(label) ||
                             Goal.blocked(p.controls[i].id.replace('_', ' ')) ||
-                            !nodes[i].isClickable
+                            reviews && !nodes[i].isClickable
                     ) {
                         review(
                             "Tap “$label” in ${plan.app?:pkg}?",
@@ -2759,7 +2772,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (--budget < 0) throw Changed("Paused after fourteen actions.")
             when (step) {
                 is Goal.Search -> {
-                    if (reviews || Dictation.requiresReview(step.query, false, null))
+                    if (reviews)
                         review("Search in $app?", step.query)
                     search(step.query)
                     history += "searched"
@@ -2774,7 +2787,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             Goal.fieldIndex(it, step.field) ?: -1
                         }
                     val bounds = nodes[i].rect()
-                    if (reviews || Dictation.requiresReview(step.value, false, null))
+                    if (reviews)
                         review("Fill ${step.field?:"the empty field"} in $app?", step.value)
                     val fresh = snapshot() ?: throw Changed("That field disappeared.")
                     val j =
@@ -2863,7 +2876,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             val before = page.controls[i]
                             val bounds = nodes[i].rect()
                             screen.glow(bounds, proposed.label)
-                            review("Fill ${proposed.label} in $app?", proposed.value)
+                            if (reviews) review("Fill ${proposed.label} in $app?", proposed.value)
                             val fresh = snapshot() ?: throw Changed("The field disappeared.")
                             if (
                                 page.window != fresh.window ||
