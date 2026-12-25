@@ -176,6 +176,15 @@ class BluInkTest {
     }
 
     @Test
+    fun aDrawingInsideAFenceOrASentenceStillCounts() {
+        val rows = (0 until 9).joinToString(",") { "[4, 2.0, ${it * 9}.4, 8, ${it * 9 + 6}, 103]" }
+        for (reply in listOf("```json\n{\"draw\":[$rows]}\n```", "Here is your drawing: [$rows] Enjoy!")) {
+            connect(ModelProvider.GEMINI, events(reply))
+            assertEquals(reply, 9, BluInk().draw("a harbour")?.size)
+        }
+    }
+
+    @Test
     fun aThinDrawingIsTriedOnTheOtherProviderAndTheFullerOneWins() {
         val rich = connect(ModelProvider.OPENAI, events("""{"draw":[$page]}"""))
         val thin = connect(ModelProvider.GEMINI, events("""{"draw":[[4,2,8,8,90,90]]}"""), install = false)
