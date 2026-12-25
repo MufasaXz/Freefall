@@ -118,6 +118,66 @@ class SearchAnywhereTest {
         }
     }
 
+    /** A bar that shows a box and accepts words, but searches only after it has been opened. */
+    private fun sleepingBar(open: () -> Unit) {
+        fun draw(value: String): Unit = show(
+            node(value, 30, id = "bar_edit_text").apply {
+                isEditable = true
+                isClickable = true
+                hintText = "Search"
+                shadowOf(this).setOnPerformActionListener { action, args ->
+                    when (action) {
+                        Node.ACTION_SET_TEXT -> { log += "asleep"; draw(args.getCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString()) }
+                        Node.ACTION_CLICK -> { log += "opened"; open() }
+                    }
+                    true
+                }
+            },
+            node("91K", 300) { log += "WRONG" },
+        )
+        draw("")
+    }
+
+    @Test
+    fun aBarThatLooksReadyIsOpenedBeforeTyping() {
+        fun results(value: String) = show(
+            box(value) {},
+            node("", 200, kids = listOf(node(value, 200))) { log += "suggestion" },
+            node("", 300, kids = listOf(node("velvetquill", 300), node("Vee Q", 330))) { profile() },
+            node("", 400, kids = listOf(node("fan.page", 400), node("Velvetquill", 430))) { log += "WRONG" },
+        )
+        sleepingBar { show(box("") { results(it) }) }
+        assertEquals("$log", "Followed.", click("search velvetquill and follow").getOrElse { it.message })
+        assertTrue("$log", "asleep" !in log && "WRONG" !in log && "UNFOLLOW" !in log)
+        log.clear()
+        var found = ""
+        sleepingBar { show(box("") { found = it; results(it) }) }
+        wait { Navigation(screen, "example.place").search("blue mug") }.getOrThrow()
+        assertEquals("$log", "blue mug", found)
+        assertTrue("$log", "asleep" !in log)
+    }
+
+    @Test
+    fun aPromptWrittenAsOrdinaryTextIsStillASearchBox() {
+        for (prompt in listOf("Search Lumo Store", "What are you looking for?", "Marken und mehr")) {
+            var found = ""
+            fun field(value: String): Unit = show(
+                node("Back", 30, 0) {},
+                box(value, "") { found = it; field(it) }.apply { hintText = null },
+            )
+            show(node("Search for products", 30) { field(prompt) })
+            wait { Navigation(screen, "example.place").search("blue mug") }.getOrThrow()
+            assertEquals(prompt, "blue mug", found)
+            // The page may already be open, as on a second try.
+            found = ""
+            field(prompt)
+            wait { Navigation(screen, "example.place").search("red lamp") }.getOrThrow()
+            assertEquals(prompt, "red lamp", found)
+        }
+        // A message that starts with the same word stays a message.
+        assertFalse(Control("Search for my keys", editable = true, value = "Search for my keys").search)
+    }
+
     @Test
     fun wordsLostWithTheOldBoxAreTypedAgain() {
         social("velvet.quill", "Vee Q", keepFirst = false)

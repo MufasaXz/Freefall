@@ -18,12 +18,15 @@ data class Control(
     val link: Boolean = false,
 ) {
     val name = Commands.clean(label.replace(direction, ""))
-    val search
+    val search: Boolean
         get() =
             editable &&
                 (id.contains("search", true) ||
                     hint.contains("search", true) ||
                     Words.search(hint) ||
+                    Words.searchBar(hint) ||
+                    // Shops write the prompt as ordinary text. A message box never sits at the top.
+                    top && id !in ChatEditor.ids && !ChatEditor.prompt(hint) && !Words.composer(hint) && Words.searchBar(value) ||
                     value.isBlank() && (name.contains("search") || Words.search(name)))
 
     val searchButton
@@ -1237,7 +1240,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         }
         fun entry(p: Page) =
             if (returned && p.controls.any { it.composer }) -1
-            else p.searchField() ?: p.queryField(query) ?: p.searchControl(!chat) ?: -1
+            else p.searchField() ?: p.queryField(query) ?: p.searchControl(!chat)
+                ?: (if (chat) null else p.controls.indices.firstOrNull { nodes[it].isFocused && p.controls[it].run { editable && top && !composer } })
+                ?: -1
         fun opened(p: Page) =
             p.searchField() != null || p.queryField(query) != null ||
                 p.unique { it.editable && it.top && !it.composer } != null
@@ -1251,6 +1256,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 null
             }
         if (found == null) {
+            // The box may be open and simply not described. The keyboard still knows it.
+            if (screen.typeSearch(query)) return screen.root()?.windowId ?: throw Changed(lost)
             // Nothing is described as Search, so look at the page the way a person would.
             val at = screen.seenSearch() ?: throw Changed(lost)
             screen.cursor.fly(at)
@@ -1267,20 +1274,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             stableAction(page.window, "Search moved. Open the search box.", recover = true) {
                 it.searchControl(!chat)
             }
-        } else if (initial.value.isEmpty()) {
-            val editor = nodes[i]
-            if (
-                !editor.isFocused &&
-                    editor.actionList.any { it.id == Node.ACTION_FOCUS } &&
-                    editor.refresh() &&
-                    editor.editorValue().isEmpty() &&
-                    !editor.isPassword &&
-                    screen.root()?.windowId == page.window
-            ) {
-                screen.acted()
-                editor.performAction(Node.ACTION_FOCUS)
-                screen.awaitUpdate(70)
-            }
+        } else if (!nodes[i].isFocused && !Words.same(initial.value, query) && nodes[i].refresh() && !nodes[i].isPassword) {
+            screen.openBox(nodes[i])
         }
         val boxless = "I couldn’t find an editable search box."
         suspend fun field(limit: Long) =
@@ -1301,19 +1296,30 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 snapshot()?.let { now ->
                     now.searchControl(true)?.let { j -> touch(nodes[j].rect(), now.window) }
                 }
-                field(5300L)
+                try {
+                    field(5300L)
+                } catch (again: Changed) {
+                    if (screen.typeSearch(query)) return screen.root()?.windowId ?: throw again
+                    throw again
+                }
             }
         if (!Words.same(input.controls[field].value, query)) {
+            // A page can show a bar that only becomes a box when it is opened.
+            if (!nodes[field].isFocused) screen.openBox(nodes[field])
             // An old search is safe to replace. A message draft never reaches this point.
-            stableAction(
-                input.window,
-                "The search box changed.",
-                text = query,
-                replace = true,
-                alreadyFilled = { it.queryField(query) != null },
-            ) { p ->
-                p.searchField()
-                    ?: p.unique { it.editable && !it.composer && it.top && opener }
+            try {
+                stableAction(
+                    input.window,
+                    "The search box changed.",
+                    text = query,
+                    replace = true,
+                    alreadyFilled = { it.queryField(query) != null },
+                ) { p ->
+                    p.searchField()
+                        ?: p.unique { it.editable && !it.composer && it.top && opener }
+                }
+            } catch (e: Changed) {
+                if (chat || !screen.typeSearch(query, known = true)) throw e
             }
         }
         if (!chat) screen.submitSearch(query)

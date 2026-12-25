@@ -2,6 +2,7 @@ package dev.mufasaxz.freefall
 
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import android.view.inputmethod.EditorInfo
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
@@ -64,6 +65,65 @@ internal suspend fun Screen.seenSearch(): Rect? {
             }
         } ?: return null
     return lines.filter { Words.searchBar(it.first) }.minByOrNull { it.second.top }?.second
+}
+
+/** The box that has the cursor, if the keyboard is ready for it. */
+private fun Screen.cursorBox(): Node? =
+    root()?.let { nodes(it) }.orEmpty().firstOrNull { it.isEditable && it.isFocused && !it.isPassword }
+
+/**
+ * Opens a search bar the way a finger does. Some bars take words while they are closed and never
+ * search for them, so typing waits until a box really has the cursor.
+ */
+internal suspend fun Screen.openBox(node: Node): Boolean {
+    if (node.isFocused) return true
+    val root = root() ?: return false
+    val at = node.rect()
+    // Left of the middle, away from the camera, microphone and clear buttons at the end.
+    val x = at.left + at.width() * 2 / 5
+    val touched =
+        !at.isEmpty && inject(Touch("tap", listOf(x, at.centerY()), 60L), root.windowId, root.packageName?.toString().orEmpty())
+    if (touched && settle(1500) { Reading.read { cursorBox() } != null }) return true
+    if (!Reading.read { node.refresh() }) return Reading.read { cursorBox() } != null
+    acted()
+    if (!node.performAction(Node.ACTION_CLICK) && !node.performAction(Node.ACTION_FOCUS)) return false
+    return settle(700) { Reading.read { cursorBox() } != null }
+}
+
+/**
+ * Types through the keyboard connection, for boxes that refuse text or don’t describe themselves.
+ * Only an empty box that the app itself marks as a search is used, unless [known] is true.
+ */
+internal suspend fun Screen.typeSearch(query: String, known: Boolean = false): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 33) return false
+    val pkg = root()?.packageName?.toString() ?: return false
+    return withContext(Dispatchers.IO) {
+        runCatching {
+                val ime = inputMethod
+                val info = ime?.currentInputEditorInfo
+                val line = ime?.currentInputConnection
+                val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+                val hint = info?.hintText?.toString().orEmpty()
+                if (
+                    info == null || line == null || !ime.currentInputStarted || info.packageName != pkg ||
+                        secretInput(info.inputType) || ClickTask.secret(hint) ||
+                        action == EditorInfo.IME_ACTION_SEND ||
+                        !known && action != EditorInfo.IME_ACTION_SEARCH && !Words.searchBar(hint) ||
+                        line.getSurroundingText(200, 200, 0)?.text?.isEmpty() != true ||
+                        root()?.packageName?.toString() != pkg
+                )
+                    false
+                else {
+                    acted()
+                    line.commitText(query, 1, null)
+                    val typed = line.getSurroundingText(200, 200, 0)?.text?.let { Words.same(it.toString(), query) } == true
+                    if (typed && action in setOf(EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_GO))
+                        line.performEditorAction(action)
+                    typed
+                }
+            }
+            .getOrDefault(false)
+    }
 }
 
 /**
