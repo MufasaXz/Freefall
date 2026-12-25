@@ -1686,8 +1686,14 @@ class Engine(private val sky: Sky) {
         val action: () -> Unit = {
             if (text != null)
                 sequence = scope.launch { status(editor.apply(service, text, submit = true)) }
-            else if (service.submitEditor(field, value, searchOnly)) status("Enter pressed.")
-            else status("I couldn’t press Enter in that field.")
+            else
+                sequence =
+                    scope.launch {
+                        val done =
+                            service.raiseKeyboard(field) && service.tapEnterKey(search = searchOnly) ||
+                                service.submitEditor(field, value, searchOnly)
+                        status(if (done) "Enter pressed." else "I couldn’t press Enter in that field.")
+                    }
         }
         val risky =
             Goal.blocked(
@@ -3663,7 +3669,7 @@ class Engine(private val sky: Sky) {
         offlineDrawing(request)
     }
 
-    private fun offlineDrawing(request: DrawingRequest, afterCloud: Boolean = false) {
+    private fun offlineDrawing(request: DrawingRequest, afterCloud: Boolean = false, problem: String? = null) {
         if (!request.overlay || DrawingRequest.kitten(request.idea)) {
             Illustrations.detailed(request.idea)?.let {
                 return displayDrawing(request, null, it)
@@ -3673,7 +3679,7 @@ class Engine(private val sky: Sky) {
         if (path != null) return displayDrawing(request, path)
         if (afterCloud) {
             val reason =
-                "None of your connected models finished this drawing. Try again, or connect Gemini or OpenAI for full pictures."
+                "I couldn’t draw this yet. ${problem?.let { "$it. " }.orEmpty()}Check your connection and try again."
             sky.ui?.sketchFailed()
             sky.ui?.drawingFailed(reason)
             return status(reason)
@@ -3702,6 +3708,9 @@ class Engine(private val sky: Sky) {
         else offlineDrawing(request, afterCloud = true)
     }
 
+    // A model that hasn’t drawn a line by now is thinking or stuck.
+    private val PEN_WAIT = 18_000L
+
     private fun connectedDrawing(request: DrawingRequest, detailed: Boolean) {
         val active = BluInk()
         pen = active
@@ -3712,6 +3721,12 @@ class Engine(private val sky: Sky) {
         var started = false
         sky.show("Drawing…")
         fun stillHere() = pen === active && sky.unlocked && (current == null || sky.ui === current)
+        fun picture(found: Pair<WebPicture.Found, SketchLayers>) {
+            pen = null
+            active.cancel()
+            current!!.sketchPicture(request.idea, found.second)
+            status("Drawing ready. I traced the picture from Wikipedia’s “${found.first.title}” article.")
+        }
         fun preview(rows: List<BluInk.Stroke>) {
             if (!stillHere() || rows.isEmpty() || !previewHere) return
             if (!started) {
@@ -3722,8 +3737,13 @@ class Engine(private val sky: Sky) {
         }
         job =
             scope.launch {
-                val rows =
-                    withContext(Dispatchers.IO) {
+                // Gets ready alongside the model, so a slow or empty reply still ends in a drawing.
+                val spare =
+                    if (paper && detailed)
+                        async(Dispatchers.IO) { runCatching { WebPicture.sketch(request.idea) }.getOrNull() }
+                    else null
+                val drawing =
+                    async(Dispatchers.IO) {
                         runCatching {
                                 val full = { rows: List<BluInk.Stroke> ->
                                     !detailed || DrawingArt.detailed(rows)
@@ -3736,6 +3756,14 @@ class Engine(private val sky: Sky) {
                             }
                             .getOrNull()
                     }
+                if (spare != null && withTimeoutOrNull(PEN_WAIT) { drawing.join() } == null && !started) {
+                    val found = spare.await()
+                    if (found != null && !started && stillHere()) return@launch picture(found)
+                }
+                val rows = drawing.await()
+                if (spare != null && stillHere() && (rows.isNullOrEmpty() || !DrawingArt.detailed(rows)))
+                    spare.await()?.let { if (stillHere()) return@launch picture(it) }
+                spare?.cancel()
                 ensureActive()
                 if (!stillHere()) {
                     if (pen === active) cancelInk()
@@ -3746,7 +3774,7 @@ class Engine(private val sky: Sky) {
                     if (started) {
                         if (paper) current!!.sketchFailed() else sky.drawing.clear()
                     }
-                    return@launch offlineDrawing(request, afterCloud = true)
+                    return@launch offlineDrawing(request, afterCloud = true, problem = active.problem)
                 }
                 if (!started) return@launch displayDrawing(request, null, rows)
                 if (paper) {
@@ -3837,9 +3865,18 @@ class Engine(private val sky: Sky) {
                             else offlineDrawing(request, afterCloud = true)
                         }
                     } else
-                        status(
-                            "I need a drawing model for that. Try a landscape, cat, dog, heart or rainbow offline."
-                        )
+                        scope.launch {
+                            val ui = sky.ui.takeIf { !request.overlay }
+                            val found =
+                                ui?.let { withContext(Dispatchers.IO) { runCatching { WebPicture.sketch(idea) }.getOrNull() } }
+                            if (!sky.unlocked || sky.ui !== ui && ui != null) return@launch
+                            if (found == null)
+                                status("I need a drawing model for that. Try a landscape, cat, dog, heart or rainbow offline.")
+                            else {
+                                ui.sketchPicture(idea, found.second)
+                                status("Drawing ready. I traced the picture from Wikipedia’s “${found.first.title}” article.")
+                            }
+                        }
                 }
                 try {
                     val ai = Generation.getClient()

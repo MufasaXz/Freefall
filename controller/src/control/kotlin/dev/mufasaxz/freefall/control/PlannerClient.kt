@@ -437,6 +437,10 @@ internal class PlannerClient(
                 else -> {
                     // Some compatible endpoints always return a single JSON response.
                     val reply = response.bounded(MAX_REPLY_BYTES)
+                    if (turn?.artOnly == true && delta != null) runCatching {
+                        org.json.JSONObject(reply.decodeToString()).getJSONArray("choices").getJSONObject(0)
+                            .getJSONObject("message").getString("content")
+                    }.getOrNull()?.let(delta)
                     parsePlannerReply(reply, reply.size, goal, labels, turn != null, config.account != null)
                 }
             }

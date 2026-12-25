@@ -20,6 +20,10 @@ class BluInk {
     @Volatile private var request: PlannerClient? = null
     @Volatile private var cancelled = false
 
+    /** Why the last model gave no drawing, in a few plain words. */
+    @Volatile var problem: String? = null
+        private set
+
     fun cancel() {
         cancelled = true
         request?.cancel()
@@ -78,7 +82,7 @@ class BluInk {
         fun live() = !cancelled && ModelSession.held(model)
         val rows = java.util.Collections.synchronizedList(mutableListOf<InkStroke>())
         val strokes = mutableListOf<Stroke>()
-        val stream = InkStream { chunk ->
+        val stream = LooseInk { chunk ->
             if (live()) {
                 rows.addAll(chunk)
                 chunk.mapTo(strokes) { it.vector() }
@@ -101,6 +105,12 @@ class BluInk {
             val result = client.next(turn, stream::feed)
             if (!live()) return null
             val page = result.action as? AgentAction.Draw
+            val name = with(Quota) { model.following().label() }
+            problem = when (val error = result.error) {
+                null, PlannerError.INVALID_REPLY, PlannerError.OUTPUT_LIMIT -> "$name didn’t send a usable drawing"
+                PlannerError.CANCELLED -> "$name took too long"
+                else -> "$name ${Quota.reason(error, false)}"
+            }
             // A completed response must agree with every stroke seen in the preview.
             val final = page?.takeIf { it.canvas == null }?.drawing?.strokes
             if (final != null && rows.indices.none { rows[it] != final.getOrNull(it) }) {

@@ -120,6 +120,8 @@ Type or say “Draw a kitten” or “Draw a blank canvas”. **Ink** traces the
 
 Try “Draw Mona Lisa” in Freefall. Blu traces [three public domain paintings](artwork.md) locally, including The Starry Night and Girl with a Pearl Earring. For other subjects like “Taj Mahal” or a variation like “Mona Lisa in space”, Blu tries image generation when your connected Gemini or OpenAI account supports it. Generation can use your provider’s quota. If a model only returns a few marks, try attaching a reference photo.
 
+If no connected model finishes a drawing, Blu looks up the subject on Wikipedia and traces the picture at the top of that article. Only the subject you named is sent, and Blu says which article the picture came from.
+
 For a worked example, try “Solve 2x + 3 = 11” or “Draw a water molecule”. Both work offline. You can also attach a photo of a question and ask “Solve this”. Blu writes the question on the blackboard, thinks it over, then works through it in chalk and explains it aloud. Use **Ask a doubt** below the board to type or speak a question about the solution. The answer is added to the same board. Other questions and doubts need a connected AI. Tap the writing to skip ahead, or use **Replay**, **Mute** and the save button. Check the result, especially for small symbols or handwritten input.
 
 <p align="center"><img src="solution.png" width="230" alt="A solved equation on the blackboard with a doubt answered below it"> <img src="molecule.png" width="230" alt="Water bonding and a balanced equation"></p>

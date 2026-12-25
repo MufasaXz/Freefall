@@ -2926,6 +2926,9 @@ class Main : ComponentActivity() {
         openSketch(name, path, strokes, streaming, null)
     }
 
+    internal fun sketchPicture(name: String, picture: SketchLayers) =
+        openSketch(name, null, null, false, picture)
+
     private fun openSketch(
         name: String,
         path: Path?,
