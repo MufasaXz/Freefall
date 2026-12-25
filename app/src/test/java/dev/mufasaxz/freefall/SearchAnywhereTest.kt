@@ -118,6 +118,75 @@ class SearchAnywhereTest {
         }
     }
 
+    /** An app that ignores every request to search except the key on the keyboard. */
+    private fun keyboardOnly(described: Boolean): Result<String> {
+        shadowOf(screen).setCanDispatchGestures(true)
+        fun window(kind: Int, area: Rect, root: Node?) =
+            android.view.accessibility.AccessibilityWindowInfo.obtain().also {
+                shadowOf(it).apply { setType(kind); setBoundsInScreen(area); setRoot(root) }
+            }
+        val board = Rect(0, 1000, 720, 1600)
+        val keys = Node.obtain().apply { setBoundsInScreen(board); isVisibleToUser = true; packageName = "example.keys" }
+        fun key(name: String, x: Int, y: Int) = node(name, y, x).apply { setBoundsInScreen(Rect(x, y, x + 70, y + 60)) }
+        if (described) listOf(key("Search", 640, 1010), key("?123", 0, 1450), key(",", 80, 1450), key(".", 560, 1450), key("↵", 640, 1450))
+            .forEach { shadowOf(keys).addChild(it); seal.invoke(it, true) }
+        val open = window(2, board, if (described) keys else null)
+        fun keyboard(up: Boolean) = shadowOf(screen).setWindows(if (up) listOf(open) else emptyList())
+        keyboard(true)
+        fun typed(value: String): Unit = show(
+            box(value) { typed(it) },
+            // Suggestions keep changing the page, which isn't a search.
+            node("suggestion ${log.size}", 200) { log += "WRONG" },
+            node("Search and explore", 1500, id = "search_tab") { log += "WRONG" },
+        )
+        typed("")
+        var seen = shadowOf(screen).gesturesDispatched.size
+        val job = CoroutineScope(Dispatchers.Main).async { runCatching { Clicker(sky, screen).run(requireNotNull(ClickTask.parse("search velvet quill and follow them"))) } }
+        repeat(600) {
+            if (job.isCompleted) return@repeat
+            clock.idleFor(Duration.ofMillis(50))
+            val sent = shadowOf(screen).gesturesDispatched
+            while (seen < sent.size) {
+                val gesture = sent[seen++]
+                val at = android.graphics.RectF().also { gesture.description().getStroke(0).path.computeBounds(it, true) }
+                gesture.callback()?.onCompleted(gesture.description())
+                if (at.left > 620 && at.top > 1400) {
+                    log += "key"
+                    keyboard(false)
+                    show(
+                        node("velvet quill", 30, id = "action_bar_search_edit_text").apply { isEditable = true; hintText = "Search" },
+                        node("", 400, kids = listOf(node("velvet.quill", 400), node("Vee Q", 430))) { profile() },
+                    )
+                } else log += "WRONG key ${at.left},${at.top}"
+            }
+        }
+        assertTrue("$log", job.isCompleted)
+        @OptIn(ExperimentalCoroutinesApi::class) return job.getCompleted()
+    }
+
+    @Test
+    fun theRealKeyOnTheKeyboardRunsTheSearch() {
+        for (described in listOf(true, false)) {
+            log.clear()
+            val said = keyboardOnly(described).getOrElse { it.message }
+            assertEquals("$described $log", "Followed.", said)
+            assertEquals("$log", 1, log.count { it == "key" })
+            assertTrue("$log", log.none { it.startsWith("WRONG") })
+        }
+    }
+
+    @Test
+    fun theEnterKeyIsFoundInAnyLanguageAndNeverSends() {
+        val board = Rect(0, 1000, 720, 1600)
+        fun key(name: String, x: Int, y: Int) = KeyboardKey.Key(name, Rect(x, y, x + 70, y + 60))
+        val row = listOf(key("?123", 0, 1450), key(",", 80, 1450), key(".", 560, 1450))
+        val upper = listOf(key("z", 100, 1380), key("x", 180, 1380), key("⌫", 640, 1380))
+        assertEquals(1450, KeyboardKey.find(upper + row + key("जाएं", 640, 1450), board)?.rect?.top)
+        assertEquals("Go", KeyboardKey.find(upper + row + key("Go", 640, 1450), board)?.label)
+        assertNull(KeyboardKey.find(upper + row + key("Send", 640, 1450), board))
+        assertNull(KeyboardKey.find(listOf(key("Search", 640, 1010)), board))
+    }
+
     /** A bar that shows a box and accepts words, but searches only after it has been opened. */
     private fun sleepingBar(open: () -> Unit) {
         fun draw(value: String): Unit = show(

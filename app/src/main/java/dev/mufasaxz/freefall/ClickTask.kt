@@ -442,7 +442,11 @@ internal class Clicker(
         }
         // Some pages only offer a button.
         val button =
-            look(ClickTask.Click("Search")).filter { it.node?.isEditable != true && ClickTask.score(it.label, "Search") >= 96 }
+            look(ClickTask.Click("Search")).filter {
+                it.node?.isEditable != true && ClickTask.score(it.label, "Search") >= 96 &&
+                    // The Search tab at the bottom starts over instead of searching.
+                    (text.isEmpty() || it.rect.top < screen.resources.displayMetrics.heightPixels * .8f)
+            }
         if (button.isNotEmpty()) return click(ClickTask.Click("Search"), button.last())
         if (text.isEmpty()) throw Stop("Type something first.")
         // Pages without a Search key list their results while the words are typed.

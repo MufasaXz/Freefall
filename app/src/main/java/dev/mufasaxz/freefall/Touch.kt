@@ -99,9 +99,21 @@ internal suspend fun Screen.inject(touch: Touch, window: Int, packageId: String)
             }
     )
         return false
-    val gesture = touch.build(region) ?: return false
+    return perform(touch.build(region) ?: return false, touch.ms)
+}
+
+/** Presses one key of the open keyboard while [app] stays in front. */
+internal suspend fun Screen.tapKey(at: Rect, app: String): Boolean {
+    if (app == packageName || reviewing) return false
+    if (clear(at)) kotlinx.coroutines.delay(80)
+    if (blocks(at) || root()?.packageName?.toString() != app) return false
+    val spot = Touch("tap", listOf(at.centerX(), at.centerY()), 60L)
+    return perform(spot.build(Rect(at).apply { inset(-2, -2) }) ?: return false, spot.ms)
+}
+
+private suspend fun Screen.perform(gesture: GestureDescription, ms: Long): Boolean {
     acted()
-    return withTimeoutOrNull(touch.ms + 1200L) {
+    return withTimeoutOrNull(ms + 1200L) {
         suspendCancellableCoroutine { pending ->
             val callback =
                 object : AccessibilityService.GestureResultCallback() {
