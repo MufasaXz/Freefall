@@ -63,6 +63,11 @@ internal class ModelSession(
 ) {
     // Freefall Home explains automatic request routing on its Connect page.
     @Volatile internal var backup: ModelSession? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            if (held(this)) changed?.invoke()
+        }
     internal var quotaReported = false
     /** A stronger model from the same key, for drawings only. */
     @Volatile internal var artModel: String? = null
@@ -73,6 +78,11 @@ internal class ModelSession(
     @Volatile internal var successor: ModelSession? = null
     @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (held(this)) changed?.invoke()
+        }
     @Volatile internal var fallbackModel: String? = null
     @Volatile internal var imageModels: List<String> = emptyList()
     @Volatile internal var speechModel: String? = null
@@ -172,6 +182,18 @@ internal class ModelSession(
         private val spares = java.util.concurrent.CopyOnWriteArrayList<ModelSession>()
         internal val standby: List<ModelSession> get() = spares
 
+        /** Called after the connected providers change, so they can be saved. */
+        @Volatile internal var changed: (() -> Unit)? = null
+
+        /** Everything to keep for the next start, the chosen one first. */
+        @Synchronized internal fun kept(): List<ModelSession> = (listOfNotNull(current) + spares).distinct()
+
+        @Synchronized internal fun restore(sessions: List<ModelSession>) {
+            if (current != null || spares.isNotEmpty() || sessions.isEmpty()) return
+            current = sessions.first()
+            spares.addAll(sessions.drop(1))
+        }
+
         internal fun held(session: ModelSession) =
             session === paired || session === current || session in spares || session === current?.backup
 
@@ -207,6 +229,7 @@ internal class ModelSession(
             session.backup = null
             session.cancelRealtime()
             session.transport.close()
+            changed?.invoke()
         }
 
         /** Moves from a failed provider to [next]. The failed one stays connected and rests. */
@@ -224,6 +247,7 @@ internal class ModelSession(
                 field = value
                 value?.successor = null
                 if (value == null) spares.toList().forEach(::release)
+                changed?.invoke()
                 if (previous != null) LiveCallService.revoke(previous)
                 if (previous != null && previous in spares) {
                     previous.earlyPlanning = false

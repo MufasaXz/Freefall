@@ -11,7 +11,7 @@
     <string name="model_live_ready">实时模式默认关闭。保存后，可前往“设置”开启“智能体模式”和“实时模式”。</string>
     <string name="model_key">API 密钥（可选）</string>
     <string name="model_key_hint">粘贴 API 密钥</string>
-    <string name="model_memory">密钥仅保存在本次会话的内存中，只会发送到此服务器。</string>
+    <string name="model_memory">密钥加密保存在此手机上，只会发送到此服务器。</string>
     <string name="model_rates">费用估算（可选）</string>
     <string name="model_rate_hint">每百万词元的美元价格。请填写两项价格或全部留空。</string>
     <string name="model_in">输入</string>
