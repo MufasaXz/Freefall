@@ -139,8 +139,13 @@ internal suspend fun Screen.submitSearch(query: String): Boolean {
     fun look(all: List<Node>) = all.map { it.label() to it.rect() }
     suspend fun moved(before: List<Pair<String, Rect>>, limit: Long) = settle(limit) { look(page()) != before }
 
+    // Suggestions change the page too. A search that ran closes the keyboard or leaves the box.
+    suspend fun ran(limit: Long) =
+        settle(limit) { !keyboardOpen || Reading.read { box(page())?.isFocused != true } }
+
     var pressed = false
     var asked = 0
+    var keyed = false
     for (round in 0..5) {
         val (field, before) = Reading.read { page().let { box(it) to look(it) } }
         if (field == null) return pressed
@@ -152,13 +157,25 @@ internal suspend fun Screen.submitSearch(query: String): Boolean {
             awaitUpdate(80)
             continue
         }
+        // The key a person would press, on the keyboard itself.
+        if (!keyed && raiseKeyboard(field)) {
+            keyed = true
+            if (tapEnterKey() && ran(1500)) return true
+        }
         if (submitEditor(field, field.text?.toString().orEmpty(), searchOnly = true)) {
-            if (moved(before, 1500)) return true
+            if (moved(before, 1500) && (!keyboardOpen || ran(500))) return true
             pressed = true
             break
         }
         // The keyboard needs a moment to attach before its Search key exists.
         awaitUpdate(140)
+    }
+    if (keyboardOpen && Reading.read { box(page())?.isFocused == true } && tapEnterKey(guess = true)) {
+        if (ran(1500)) return true
+        // A layout with something else in that corner may have typed a character.
+        Reading.read { page().firstOrNull { it.isEditable && it.isFocused && !it.isPassword } }
+            ?.takeIf { it.text?.toString().orEmpty().startsWith(query) && !Words.same(it.text.toString(), query) }
+            ?.setTextAction(query)
     }
     val (field, all) = Reading.read { page().let { box(it) to it } }
     if (field == null) return pressed
