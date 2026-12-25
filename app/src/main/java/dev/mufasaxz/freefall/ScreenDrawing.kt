@@ -65,6 +65,10 @@ internal class ScreenDrawing(private val sky: Sky) {
 
     private var external = false
 
+    /** Over other apps a drawing is there to be used, and touches pass through it. */
+    private val stay
+        get() = if (external) 60_000L else 14_000L
+
     fun leaveActivity() {
         if (!external) clear()
     }
@@ -84,7 +88,7 @@ internal class ScreenDrawing(private val sky: Sky) {
         }
         if (drawing?.updateInk(strokes, append) != true) return false
         handler.removeCallbacks(clearLater)
-        handler.postDelayed(clearLater, 14000L)
+        handler.postDelayed(clearLater, stay)
         return true
     }
 
@@ -124,7 +128,7 @@ internal class ScreenDrawing(private val sky: Sky) {
             lock,
             android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
         )
-        handler.postDelayed(clearLater, 14000L)
+        handler.postDelayed(clearLater, stay)
         return true
     }
 }

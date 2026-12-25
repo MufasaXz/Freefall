@@ -52,6 +52,21 @@ class PhoneTaskTest {
         }
     }
 
+    @Test
+    fun severalPhonesStartTogetherAfterOneReview() = connected { sky, mesh, _, packets ->
+        val third = mutableListOf<JSONObject>()
+        mesh.peers["Phone 3"] = Mesh.Link("third", "Wi-Fi", { third.add(JSONObject(it)) }, {})
+        sky.prefs.edit().putBoolean("review", true).apply()
+        packets.clear()
+        sky.engine.run("draw a lantern on Phone 2 and write good evening on Phone 3")
+        fun sent(list: List<JSONObject>) = list.filter { it.optString("type") == "action" }.map { it.getString("value") }
+        assertTrue("Nothing is sent before the review", sent(packets).isEmpty() && sent(third).isEmpty())
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        clock.idle()
+        assertEquals(listOf("draw a lantern"), sent(packets))
+        assertEquals(listOf("write good evening on the screen"), sent(third))
+    }
+
     private fun installChrome(sky: Sky) {
         val pm = shadowOf(sky.packageManager)
         val component = ComponentName(BrowserTask.CHROME, "AndroidChrome")

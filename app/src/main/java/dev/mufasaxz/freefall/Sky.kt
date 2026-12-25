@@ -87,6 +87,7 @@ class Sky : Application() {
                 val workflow =
                     ConnectionRequest.sensitive(raw) ||
                         ConnectionRequest.parse(raw) != null ||
+                        session?.mesh?.let { PhoneJob.parse(text, it.peers.keys, it.aliases()) } != null ||
                         PhoneTask.resolve(
                             text,
                             session?.mesh?.peers?.keys.orEmpty(),

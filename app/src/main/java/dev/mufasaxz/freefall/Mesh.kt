@@ -1099,7 +1099,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
 
     internal val history = PhoneHistory(sky, this)
 
-    fun sendCommand(peer: String, text: String) {
+    fun sendCommand(peer: String, text: String, together: Boolean = false) {
         if (!sky.unlocked || !Commands.remoteAllowed(text)) return
         val link = peers[peer] ?: return sky.show("Device disconnected.")
         val id = token()
@@ -1123,7 +1123,7 @@ class Mesh(private val session: Session, private val sky: Sky) {
             if (outstanding[link] == id) {
                 outstanding.remove(link)
                 history.failed(link, id)
-                if (sky.unlocked && sky.transfer?.id == id)
+                if (sky.unlocked && (together || sky.transfer?.id == id))
                     sky.phoneStatus(
                         "No reply from $peer. Check that it’s unlocked and up to date.",
                         PhoneUpdate(

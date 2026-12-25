@@ -126,7 +126,7 @@ For a worked example, try “Solve 2x + 3 = 11” or “Draw a water molecule”
 
 <p align="center"><img src="solution.png" width="230" alt="A solved equation on the blackboard with a doubt answered below it"> <img src="molecule.png" width="230" alt="Water bonding and a balanced equation"></p>
 
-“Draw a cat on my screen”, “Write hello on my screen” and “Draw a smiley on Telegram” create temporary drawings. They let touches pass through. Say “clear” or wait 14 seconds. For external drawings, enable **Settings → Android controls → Drawings and wave over apps** or an accessibility service. The drawing permission alone does not grant control of other apps. “Circle inbox” and “Draw an arrow to search” need screen assistance.
+“Draw a cat on my screen”, “Write hello on my screen” and “Draw a smiley on Telegram” create temporary drawings. They let touches pass through. Say “clear” to remove them. Over other apps they stay for a minute, and inside Freefall for 14 seconds. For external drawings, enable **Settings → Android controls → Drawings and wave over apps** or an accessibility service. The drawing permission alone does not grant control of other apps. “Circle inbox” and “Draw an arrow to search” need screen assistance.
 
 <p align="center"><img src="canvas.png" width="235" alt="Kitten sketch in the editor"> <img src="control.png" width="235" alt="Model and screen sharing settings"></p>
 
@@ -180,7 +180,7 @@ With exactly one peer connected, use “my other phone” in a request. When two
 
 To move a short note, keep Freefall open on the source phone and say “Copy text from Phone 2 and paste it into Chrome on Phone 1” on the destination. The source chooses and reviews the text. The request expires after 90 seconds. The destination reviews the text and the empty field before pasting. The form stays unsubmitted. Passwords, one-time codes and authentication prompts belong on the original phone.
 
-Keep all phones unlocked during a request. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. Turning off **Preview before acting** on the receiving phone lets it start supported commands directly. The owner can set a link to review each request. Transfers, video and some private actions can still require approval. Check the result in the destination app.
+Keep all phones unlocked during a request. You can keep every phone busy with one sentence: “Open Maps on Phone 2 and draw a boat on Phone 3”, “Open Clock on all phones” or “Write good evening on both phones”. Drawings and writing appear over whatever app is open there, once that phone allows drawing over apps. Say “On Phone 2, play Kesariya on Spotify” or “Find unread emails from Maya in Gmail on Phone 3”. Turning off **Preview before acting** on the receiving phone lets it start supported commands directly. The owner can set a link to review each request. Transfers, video and some private actions can still require approval. Check the result in the destination app.
 
 Try “Click a picture on Phone 2”, then “Send that picture back”. Blu remembers that capture for up to five minutes on the same unlocked link. “Open Gallery on Phone 2 and send the latest three photos back” uses the newest photos Android lets Freefall read. The limit is ten. If you allow selected photos only, Blu stays within that selection.
 
