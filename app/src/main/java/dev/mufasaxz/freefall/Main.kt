@@ -1411,7 +1411,7 @@ class Main : ComponentActivity() {
             if (BluControl.connected && !BluControl.floating && sky.unlocked)
                 BluControl.toggle(this)
         }
-        sky.border.sync()
+        sky.syncStatus()
         restoreVoice()
         if (page == "models") showPage("models") else devicesChanged()
         sky.engine.resumeDrawing()
@@ -1465,7 +1465,7 @@ class Main : ComponentActivity() {
         transcript?.visibility = View.GONE
         photo?.close()
         if (sky.ui === this) sky.ui = null
-        sky.border.sync()
+        sky.syncStatus()
         super.onPause()
     }
 
@@ -4539,7 +4539,7 @@ class Main : ComponentActivity() {
                         setOnClickListener {
                             if (!chosen) {
                                 prefs.edit().putString("theme", option).apply()
-                                sky.border.restyle()
+                                sky.syncStatus()
                                 recreate()
                             }
                         }

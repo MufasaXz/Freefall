@@ -1048,7 +1048,7 @@ class BluRenderTest {
         val app = ui.application as Sky
         app.active = true
         app.show("Listening…")
-        app.border.sync()
+        app.syncStatus()
         ShadowSystemClock.advanceBy(Duration.ofMillis(350))
         frame("listening")
         app.show("Understanding…")
@@ -1059,7 +1059,7 @@ class BluRenderTest {
             frame("thinking")
         }
         app.active = false
-        app.border.sync()
+        app.syncStatus()
         app.show("")
         all(root).first { it.contentDescription == "Attach image" }.performClick()
         val picker = org.robolectric.Shadows.shadowOf(ui).nextStartedActivity

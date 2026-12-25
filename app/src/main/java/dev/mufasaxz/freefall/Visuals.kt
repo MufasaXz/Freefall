@@ -188,7 +188,6 @@ class Particles(c: Context) : Motion(c) {
 }
 
 class Edge(c: Context) : Motion(c) {
-    private val border = DotBorder(c)
     private val spectrum = c.palette().edge
     var tool = Tool.ARROW
     var started = 0L
@@ -306,7 +305,6 @@ class Edge(c: Context) : Motion(c) {
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
         val s = resources.displayMetrics.density
         if (built != started || oldW != w || oldH != h) prepare(w, h, s)
-        if (!(context.applicationContext as Sky).border.visible) border.draw(canvas, w, h, time, 0f)
         val p = paint
         val duration = if (illustration == null) 490f else 1350f
         val fraction =
