@@ -16,10 +16,14 @@ abstract class Motion(c: Context) : View(c) {
     override fun onDraw(canvas: Canvas) {
         if (ValueAnimator.areAnimatorsEnabled() && isShown) {
             time = (frameTime() % 600000L) / 1000f
-            postInvalidateOnAnimation()
+            val pause = pause()
+            if (pause > 0) postInvalidateDelayed(pause) else postInvalidateOnAnimation()
         }
         drawFrame(canvas, width.toFloat(), height.toFloat())
     }
+
+    /** Milliseconds between frames. Zero follows the display. */
+    protected open fun pause() = 0L
 
     abstract fun drawFrame(canvas: Canvas, w: Float, h: Float)
 }
