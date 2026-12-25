@@ -3798,7 +3798,7 @@ class Main : ComponentActivity() {
                 .onFailure { sky.show("Open agentrouter.org in a browser.") }
         }
         val field = secret("Paste your AgentRouter key")
-        text("Your key stays in memory for this session.", 14)
+        text("Your key is saved encrypted on this phone until you disconnect.", 14)
         systemSpeechChoice()
         val feedback = text("", 14, accent)
         button("Connect AgentRouter", true) {
@@ -4136,7 +4136,7 @@ class Main : ComponentActivity() {
         text(disclosure, 14, gap = 0)
         space()
         text(
-            "$company receives requests and photos you send. Chat can include four turns from this connection. Keys stay in memory for this session.",
+            "$company receives requests and photos you send. Chat can include four turns from this connection. Your key is saved encrypted on this phone until you disconnect.",
             14,
         )
         val notice =

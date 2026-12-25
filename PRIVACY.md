@@ -20,7 +20,7 @@ Freefall has no account, no ads and no analytics of its own. There is no Freefal
 | Use a linked phone | Commands and files you request | That phone, over your own Wi-Fi or Nearby link |
 | Turn on offline voice | A download request | The host of the voice files |
 
-Provider keys stay in memory for the session. Muse pairing details are protected with Android Keystore. Google’s Nearby and on-device text recognition libraries can send Google their own diagnostics under Google’s privacy policy. Each AI provider handles your requests under its own policy.
+Provider keys and sign-ins are saved on your phone, encrypted with Android Keystore, so they survive restarts and updates. They are left out of backups, and disconnecting a provider removes its saved key. Muse pairing details are protected with Android Keystore. Google’s Nearby and on-device text recognition libraries can send Google their own diagnostics under Google’s privacy policy. Each AI provider handles your requests under its own policy.
 
 ## Permissions
 

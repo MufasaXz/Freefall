@@ -59,6 +59,7 @@ class Sky : Application() {
             }
             .apply()
         if (Build.VERSION.SDK_INT >= 31) {
+            dev.mufasaxz.freefall.control.SavedConnections.start(this)
             dev.mufasaxz.freefall.control.CloudVoice.quotaNotice = { note ->
                 mainExecutor.execute {
                     if (unlocked) {

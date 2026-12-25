@@ -92,7 +92,7 @@ internal fun verifyIdentity(jwt: String, keys: JSONObject, client: String, nonce
 internal class ExpiredCode : RuntimeException()
 internal class PlanPermissionMissing : RuntimeException()
 
-// Credentials live only in the selected session. A registration is not a bearer token.
+// SavedConnections keeps these encrypted. A registration is not a bearer token.
 internal class ProviderAccount private constructor(
     val provider: ModelProvider,
     private var access: String,
@@ -108,7 +108,14 @@ internal class ProviderAccount private constructor(
             account.update(reply)
             return account
         }
+
+        fun restore(provider: ModelProvider, saved: JSONObject) = ProviderAccount(provider,
+            saved.required("access"), saved.getString("client"), saved.getString("refresh"), saved.getLong("expires"))
     }
+
+    /** Null once signed out. */
+    @Synchronized fun saved(): JSONObject? = if (access.isBlank()) null else JSONObject()
+        .put("access", access).put("client", client).put("refresh", refresh).put("expires", expires)
 
     private fun update(reply: JSONObject) {
         if (PLAN_SCOPE !in reply.required("scope").split(' ')) throw PlanPermissionMissing()
@@ -120,6 +127,8 @@ internal class ProviderAccount private constructor(
         expires = System.currentTimeMillis() / 1000 + lifetime
         access = token
         refresh = replacement
+        // Each refresh can replace the last token, so the saved one has to follow.
+        ModelSession.changed?.invoke()
     }
 
     @Synchronized fun bearer(
@@ -149,6 +158,7 @@ internal class ProviderAccount private constructor(
     private fun clear() {
         access = ""
         refresh = ""
+        ModelSession.changed?.invoke()
     }
 
     @Synchronized fun signOut() {
