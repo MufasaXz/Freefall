@@ -37,6 +37,7 @@ object Commands {
             raw.trim()
                 .trimEnd('!', '?', '.')
                 .replace(Regex("""(?i)^(?:zara |jara |please )+"""), "")
+        HindiRequest.parse(source)?.let { return it }
         // Keep position requests intact before the broad "app name + kholo" rule.
         if (RowRequest.parse(source) != null) return source
         // Whole-command patterns only. Never translate embedded dictation.

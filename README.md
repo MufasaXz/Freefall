@@ -21,7 +21,7 @@
 - **A teacher with a blackboard.** Blu writes the solution in chalk, line by line. Replay it, or ask a doubt about any step.
 - **Half a file name is enough.** Blu looks through Downloads, Documents, Pictures and the rest, then opens or shares the file. If several match, you pick.
 - **Similar photos, found on the phone.** Attach a picture and say “Send similar pics from my gallery”. The comparison never leaves your device.
-- **Three voices.** Cute girl, cheerful boy, or Butler, calm, deep and British. Each one laughs, wonders and celebrates with the words. All three speak Hindi too.
+- **Two assistants.** Blu is small, sweet and playful. Ultron is a glowing core with a deep, metallic voice and its own dark red theme. Choose one during setup or say “Switch to Ultron”. Both speak Hindi too.
 - **Blu asks instead of stopping.** If a name, button or page isn’t there, Blu tries again, then asks you and carries on from your answer.
 - **Drawings you watch being made.** Blu’s hand follows every line, in ink or color.
 
@@ -34,13 +34,15 @@
 | “Open GitHub in a new tab” | Uses your browser |
 | “Compare prices for these shoes” with a photo | Checks local stores |
 | “Dusra result kholo” | Follows Hindi and Indian English too |
+| “जयपुर का रास्ता दिखाओ” or “Start navigation to the airport” | Starts the route in Google Maps |
+| “बैकग्राउंड में गाना चला दो” | Finds a song on YouTube and plays it |
 
 <img src="docs/flow.png" width="100%" alt="Blu routes voice, text and photos to Android controls or your connected AI provider, then returns an answer or performs an action.">
 
 ## Start
 
 1. Install the APK on Android 10 or later. Floating Blu and ChatGPT sign-in need Android 12.
-2. Follow setup. Connect Gemini, ChatGPT, Muse or AgentRouter, then let Blu show you around.
+2. Follow setup. Choose Blu or Ultron, connect Gemini, ChatGPT, Muse, AgentRouter or NVIDIA, then let Blu show you around.
 3. To link phones, open **Phones** on each one. Show the code on the first and scan it with the next.
 
 The [guide](docs/guide.md) covers every command, setup detail and build step.
