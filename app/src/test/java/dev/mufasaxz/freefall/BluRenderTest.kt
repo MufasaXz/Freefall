@@ -110,6 +110,24 @@ class BluRenderTest {
     }
 
     @Test
+    fun paintingArmsStayOnTheirOwnSides() {
+        val hero = BluIntro(context, false).apply { work(ActivityArt.PAINT) }
+        hero.layout(0, 0, 680, 422)
+        // Waiting, dipping, reaching, two sweeps, the far corner and the proud step back.
+        val beats = listOf(.02f, .25f, .56f, .9f, 1.3f, 1.65f, 3.2f, 4.6f, 7.9f)
+        render("painting", 680 * 3, 422 * 3) { c ->
+            c.drawColor(0xff4b3485.toInt())
+            beats.forEachIndexed { i, at ->
+                hero.timeline = { at }
+                c.save()
+                c.translate(680f * (i % 3), 422f * (i / 3))
+                hero.draw(c)
+                c.restore()
+            }
+        }
+    }
+
+    @Test
     fun dependencyMotionContinuesThroughVerificationAndCheersWhenReady() {
         val sky = context as Sky
         sky.prefs

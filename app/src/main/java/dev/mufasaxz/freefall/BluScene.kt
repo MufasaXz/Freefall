@@ -501,8 +501,9 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
             tint(hues[i], fade)
             c.drawPath(path, p)
         }
-        var tipX = -26f
-        var tipY = 34f
+        // Between strokes the brush waits in the paint jar on the easel, on the right arm's own side.
+        var tipX = JAR_X
+        var tipY = JAR_Y
         if (painting) {
             shape(stage)
             sweeps()
@@ -528,41 +529,53 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
         // Two small swirls while the brush is in the paint.
         val dip = if (painting) hold(local, .06f, .16f, .38f, .5f) else 0f
         if (!painting) {
-            tipX += (4f - tipX) * proud
-            tipY += (-34f - tipY) * proud
+            tipX += (6f - tipX) * proud
+            tipY += (-46f - tipY) * proud
         }
-        tipX += 4 * dip * sin(local * 26f)
-        tipY += 2 * dip * cos(local * 26f)
+        tipX += 2.2f * dip * sin(local * 26f)
+        tipY += 1.4f * dip * cos(local * 26f)
         // Hold the brush further back for the far side of the canvas.
-        val gripX = tipX - 25f - (tipX - 22f).coerceAtLeast(0f) * .42f + 4f * proud
-        val gripY = tipY + 17f + 8f * proud
+        // The hand comes down on the jar from above and holds lower while it paints.
+        val gripX = tipX - 21f - (tipX - 22f).coerceAtLeast(0f) * .6f + 3f * proud
+        val gripY = tipY - 17f + 27f * brushOn + 40f * proud
         pose(blu, t, 5f)
         blu.pose.apply {
             roll = 2.4f * brushOn * sin(local * 9f) - 3f * proud
-            lean = 4f * brushOn
+            lean = (4f + (tipX - 22f).coerceIn(0f, 70f) * .13f) * brushOn
             gazeX = (tipX * .12f).coerceIn(-6f, 9f)
             gazeY = (tipY * .2f).coerceIn(-7f, 9f)
             lift += 8f * proud * abs(sin(beat * 7f))
             grin += .5f * proud
             if (proud > 0f) openRight = min(openRight, 1f - proud)
         }
-        touch(blu, false, -53f, 40f, cx, cy, size)
+        touch(blu, false, -101f, 38f, cx, cy, size)
         touch(blu, true, gripX, gripY, cx, cy, size)
+        fun jar() {
+            panel(c, JAR_X - 7.5f, JAR_Y - 2f, 15f, 12f, 3.5f, 0xffe9defd.toInt())
+            panel(c, JAR_X - 7.5f, JAR_Y - 2f, 15f, 4.2f, 2.1f, hues[min(stage, hues.lastIndex)])
+        }
+        // In front of the bristles while they are in the paint, behind the arm while it reaches over.
+        if (brushOn >= .2f) jar()
         blu.draw(c, cx, cy, size) {
-            // The palette rests on the left palm.
+            // The left arm hugs the palette to Blu's side.
             tint(0xffffd293.toInt())
-            it.drawOval(-62f, 27f, -14f, 52f, p)
+            it.drawOval(-104f, 29f, -54f, 54f, p)
             tint(0xffd9a765.toInt())
-            it.drawCircle(-49f, 44f, 3f, p)
+            it.drawCircle(-80f, 47f, 3f, p)
             for (i in hues.indices) {
                 tint(hues[i])
-                it.drawCircle(-47f + i * 8.5f, 33f + 3 * sin(i * 1.4f), 3.9f, p)
+                it.drawCircle(-84f + i * 7.4f, 36f + 2.5f * sin(i * 1.4f), 3.6f, p)
             }
-            line(it, gripX - 7, gripY + 5, tipX - 6, tipY + 4.2f, 4.2f, deep)
-            line(it, tipX - 10, tipY + 7, tipX - 5, tipY + 3.5f, 5f, 0xfffaf1ff.toInt())
+            // One straight brush through the palm, whichever way the hand holds it.
+            val dx = tipX - gripX
+            val dy = tipY - gripY
+            val tail = min(.4f, 9f / hypot(dx, dy).coerceAtLeast(1f))
+            line(it, gripX - dx * tail, gripY - dy * tail, tipX - dx * .24f, tipY - dy * .24f, 4.2f, deep)
+            line(it, tipX - dx * .4f, tipY - dy * .4f, tipX - dx * .16f, tipY - dy * .16f, 5f, 0xfffaf1ff.toInt())
             tint(hues[min(stage, hues.lastIndex)])
             it.drawCircle(tipX - 1, tipY + .6f, 4.2f, p)
         }
+        if (brushOn < .2f) jar()
         glint(c, 26f, -58f, 7f * proud, gold)
         glint(c, 108f, -45f, 5.5f * proud, lavender)
         glint(c, 98f, 48f, 4.5f * proud, mint)
@@ -847,6 +860,8 @@ internal class BluScene(context: Context, private val blu: BluFigure) {
     internal companion object {
         const val SHOP_LOOP = 4.8f
         const val STROKE = 1.75f
+        private const val JAR_X = 19f
+        private const val JAR_Y = 29f
         const val PAINT_LOOP = STROKE * 4 + 2.2f
         const val SHARE_LOOP = 3.3f
     }
