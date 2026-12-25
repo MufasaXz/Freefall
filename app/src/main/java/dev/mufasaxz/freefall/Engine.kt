@@ -2501,7 +2501,7 @@ class Engine(private val sky: Sky) {
 
     private fun allowReading(next: () -> Unit) =
         guard(
-            "Let ${BluControl.modelName} read app screens?",
+            "Let ${BluControl.readerNames} read app screens?",
             "The words and buttons in the app you are using go to your model while Blu works out the steps. Password fields and the apps you excluded are left out. You can turn this off in Blu’s settings.",
             next,
         )
@@ -3672,10 +3672,11 @@ class Engine(private val sky: Sky) {
         val path = Markings.illustration(request.idea)
         if (path != null) return displayDrawing(request, path)
         if (afterCloud) {
+            val reason =
+                "None of your connected models finished this drawing. Try again, or connect Gemini or OpenAI for full pictures."
             sky.ui?.sketchFailed()
-            return status(
-                "I couldn’t get enough detail for this sketch. Attach a reference photo and ask me to draw it."
-            )
+            sky.ui?.drawingFailed(reason)
+            return status(reason)
         }
         illustrate(request)
     }
@@ -3694,13 +3695,20 @@ class Engine(private val sky: Sky) {
         if (sky.status == "Drawing…") sky.show("")
     }
 
+    /** For the Sketchbook page, when no image model could paint the subject. */
+    internal fun sketchByHand(idea: String) {
+        val request = DrawingRequest(idea, false)
+        if (BluControl.modelName != null) connectedDrawing(request, DrawingArt.needsDetail(idea))
+        else offlineDrawing(request, afterCloud = true)
+    }
+
     private fun connectedDrawing(request: DrawingRequest, detailed: Boolean) {
         val active = BluInk()
         pen = active
         val current = sky.ui
         val paper = current != null && !request.overlay
-        // Hold complex pages until the completed drawing passes the detail check.
-        val previewHere = request.destination == null && !detailed
+        // Lines appear as the model writes them, so a detailed page never looks stuck.
+        val previewHere = request.destination == null
         var started = false
         sky.show("Drawing…")
         fun stillHere() = pen === active && sky.unlocked && (current == null || sky.ui === current)
@@ -3717,13 +3725,14 @@ class Engine(private val sky: Sky) {
                 val rows =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                                if (previewHere) {
-                                    active.draw(request.idea) { strokes ->
+                                val full = { rows: List<BluInk.Stroke> ->
+                                    !detailed || DrawingArt.detailed(rows)
+                                }
+                                if (previewHere)
+                                    active.draw(request.idea, full) { strokes ->
                                         sky.mainExecutor.execute { preview(strokes) }
                                     }
-                                } else active.draw(request.idea)?.takeIf {
-                                    !detailed || DrawingArt.detailed(it)
-                                }
+                                else active.draw(request.idea, full)?.takeIf(full)
                             }
                             .getOrNull()
                     }
@@ -3742,7 +3751,11 @@ class Engine(private val sky: Sky) {
                 if (!started) return@launch displayDrawing(request, null, rows)
                 if (paper) {
                     current!!.updateSketch(rows, true)
-                    status("Drawing ready. Tap Save PNG to keep it.")
+                    status(
+                        if (!detailed || DrawingArt.detailed(rows))
+                            "Drawing ready. Tap Save PNG to keep it."
+                        else "This is the most detail your models gave me. Ask again for another try."
+                    )
                 } else if (sky.drawing.updateInk(rows)) sky.show("Say clear to dismiss.")
                 else displayDrawing(request, null, rows)
             }

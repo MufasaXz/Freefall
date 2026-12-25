@@ -4,8 +4,8 @@ import okhttp3.Response
 import org.json.JSONObject
 
 /**
- * Only explicit provider rejections can spend a second key. Never interpret generic 429s, transient
- * burst limits, declined credentials or an interrupted stream as empty credit.
+ * Decides when a request moves to another connected provider. An empty quota is told apart from a
+ * short burst limit, because it rests for much longer. A refusal or an accepted answer never moves.
  */
 internal object Quota {
     private val exhaustedCodes =
@@ -61,31 +61,77 @@ internal object Quota {
                 ("limit: 0" in message || "retry" !in message)
     }
 
-    /** Executed once per empty session. Backups start with request-only access. */
-    fun promote(session: ModelSession): ModelSession? =
+    /** How long a provider is left alone. Null means another provider would not help. */
+    fun rest(error: PlannerError, empty: Boolean): Long? =
+        when {
+            empty -> 30 * 60_000L
+            else ->
+                when (error) {
+                    PlannerError.LIMIT,
+                    PlannerError.TEMPORARY,
+                    PlannerError.TIMEOUT -> 60_000L
+                    PlannerError.NETWORK -> 30_000L
+                    PlannerError.HTTP -> 5 * 60_000L
+                    PlannerError.KEY,
+                    PlannerError.SIGN_IN,
+                    PlannerError.RESTRICTED -> 10 * 60_000L
+                    else -> null
+                }
+        }
+
+    fun reason(error: PlannerError, empty: Boolean) =
+        when {
+            empty -> "quota is empty"
+            else ->
+                when (error) {
+                    PlannerError.LIMIT -> "reached its limit"
+                    PlannerError.TIMEOUT -> "took too long"
+                    PlannerError.NETWORK -> "couldn’t be reached"
+                    PlannerError.KEY,
+                    PlannerError.SIGN_IN,
+                    PlannerError.RESTRICTED -> "turned down the key"
+                    else -> "isn’t working right now"
+                }
+        }
+
+    /**
+     * Rests a failed provider and moves to the next connected one: its own backup key first, then
+     * the other providers. A backup key starts with request-only access.
+     */
+    fun promote(
+        session: ModelSession,
+        rest: Long = 30 * 60_000L,
+        reason: String = "quota is empty",
+        allowed: (ModelSession) -> Boolean = { true },
+    ): ModelSession? =
         synchronized(ModelSession) {
+            if (!ModelSession.held(session)) return null
+            session.restUntil = android.os.SystemClock.elapsedRealtime() + rest
             if (ModelSession.current !== session) return null
-            val next = session.backup
-            session.backup = null
+            val spare = session.backup?.takeIf(allowed)
+            val next = spare ?: ModelSession.standby.firstOrNull { !it.resting && allowed(it) }
             val old = session.label()
             if (next != null) {
-                next.voiceConsent = next.voiceConsent && session.voiceConsent
-                ModelSession.current = next
+                if (spare != null) {
+                    session.backup = null
+                    next.voiceConsent = next.voiceConsent && session.voiceConsent
+                }
+                ModelSession.switch(session, next)
             }
-            if (!session.quotaReported || next != null) {
-                session.quotaReported = true
+            if (next != null || reason == "quota is empty" && !session.quotaReported) {
+                if (next == null) session.quotaReported = true
                 val change =
                     when {
-                        next == null -> "Add another key in Settings."
+                        next == null -> "Connect another provider in Settings."
                         next.label() == old -> "I switched to your backup key."
                         else -> "I switched to ${next.label()}."
                     }
-                CloudVoice.quotaNotice?.invoke("$old quota is empty. $change")
+                CloudVoice.quotaNotice?.invoke("$old $reason. $change")
             }
             next
         }
 
-    private fun ModelSession.label() =
+    internal fun ModelSession.label() =
         when (config.provider) {
             ModelProvider.GEMINI -> "Gemini"
             ModelProvider.OPENAI -> "OpenAI"

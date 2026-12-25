@@ -2540,7 +2540,7 @@ class Main : ComponentActivity() {
                                         val prompt =
                                             "Create one richly detailed, finished illustration of the subject. Composition: the whole subject clearly visible, centred, filling most of the frame, with a simple setting that suits it. Drawing: confident, clean contour lines of varied weight, correct anatomy, proportions and perspective, and the features that make this subject recognisable. Detail: real texture such as fur, feathers, hair, fabric folds, leaves, stone or metal, drawn where the light catches it. Colour: rich, layered and natural, with one clear light source, soft shadow and highlights. Preserve the likeness and pose of any photo supplied. Follow any style named in the request. No text, captions, signature, border or frame. Subject: " +
                                                 question.take(1200)
-                                        val bytes = client.generateImage(prompt, jpg)
+                                        val bytes = client.generateImage(prompt, jpg, patience = 45)
                                         val bitmap =
                                             try {
                                                 ImageStudio.preview(bytes).preview
@@ -2574,6 +2574,14 @@ class Main : ComponentActivity() {
                         openSketch("Illustration", null, null, false, painted)
                         return@launch
                     }
+                    if (photo == null) {
+                        // No image model was free. The connected chat models draw it line by line.
+                        studying = null
+                        studyJob = null
+                        studyStatus?.text = "Sketching it by hand…"
+                        sky.engine.sketchByHand(question)
+                        return@launch
+                    }
                 }
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
@@ -2603,9 +2611,6 @@ class Main : ComponentActivity() {
                     val strokes = BluInk.decode(Study.unpack(raw))
                     if (strokes != null && DrawingArt.detailed(strokes))
                         return@launch sketch("Illustration", strokes = strokes)
-                    if (photo == null) Illustrations.detailed(question)?.let {
-                        return@launch sketch(question, strokes = it)
-                    }
                 } else {
                     val parsed = Study.parse(raw) ?: local
                     if (parsed != null) return@launch display(parsed)
@@ -2947,6 +2952,13 @@ class Main : ComponentActivity() {
                 alpha = 1f
             }
         }
+    }
+
+    /** Ends the Sketchbook's painting animation when there is nothing to show. */
+    internal fun drawingFailed(reason: String) {
+        if (page != "lesson" || lesson != null) return
+        studyBloom?.visibility = View.GONE
+        studyStatus?.text = reason
     }
 
     internal fun sketchFailed() {
@@ -3455,10 +3467,29 @@ class Main : ComponentActivity() {
     private fun connectedTo(item: ProviderChoice) =
         when (item) {
             ProviderChoice.MUSE -> sky.muse.paired
-            ProviderChoice.ROUTER -> BluControl.accountName in setOf("AgentRouter", "OpenRouter")
-            ProviderChoice.CHATGPT -> BluControl.accountName in listOf("OpenAI", "ChatGPT")
-            else -> BluControl.accountName == item.title
+            ProviderChoice.ROUTER -> linkedName("AgentRouter", "OpenRouter") != null
+            ProviderChoice.CHATGPT -> linkedName("OpenAI", "ChatGPT") != null
+            else -> linkedName(item.title) != null
         }
+
+    private fun linkedName(vararg names: String) =
+        (listOfNotNull(BluControl.accountName) + BluControl.standbyNames).firstOrNull { it in names }
+
+    /** Manages a provider that is connected behind the first one. */
+    private fun standbySetup(vararg names: String): Boolean {
+        val name = linkedName(*names)?.takeIf { it != BluControl.accountName } ?: return false
+        text("Connected · ${BluControl.standbyModel(name)}", 16, accent)
+        text("Blu uses ${BluControl.accountName} first and moves here if it fails.")
+        button("Use $name first", true) {
+            BluControl.useFirst(name)
+            showPage("providers")
+        }
+        button("Disconnect $name") {
+            BluControl.disconnect(name)
+            showPage("providers")
+        }
+        return true
+    }
 
     private fun finishSetup() {
         if (!onboarding || !connectedAI || !sky.unlocked || sky.ui !== this) return
@@ -3669,7 +3700,7 @@ class Main : ComponentActivity() {
         else {
             nav("Back") { showPage(aiParent()) }
             title("Connect AI")
-            text("Choose a service for Blu.", 16)
+            text("Connect more than one and Blu switches by itself when one fails.", 16)
         }
         lateinit var action: TextView
         lateinit var description: TextView
@@ -3688,7 +3719,8 @@ class Main : ComponentActivity() {
         fun update() {
             val linked = connectedTo(selectedCard)
             val routerName =
-                if (linked && selectedCard == ProviderChoice.ROUTER) BluControl.accountName
+                if (linked && selectedCard == ProviderChoice.ROUTER)
+                    linkedName("AgentRouter", "OpenRouter")
                 else null
             action.text =
                 (if (linked) "Manage " else "Connect ") + (routerName ?: selectedCard.title)
@@ -3699,7 +3731,7 @@ class Main : ComponentActivity() {
                     ProviderChoice.GEMINI ->
                         "Talk to Blu, ask about a photo or compare prices with Google."
                     ProviderChoice.ROUTER ->
-                        if (linked) "Connected to $routerName · ${BluControl.keyModelName}"
+                        if (linked) "Connected to $routerName · ${BluControl.standbyModel(routerName.orEmpty()) ?: BluControl.keyModelName}"
                         else "Free chat models only. Your phone handles speech."
                     ProviderChoice.CHATGPT ->
                         if (aiAvailable)
@@ -3738,6 +3770,7 @@ class Main : ComponentActivity() {
 
     private fun routerSetup() {
         providerHeader(ProviderChoice.ROUTER)
+        if (standbySetup("AgentRouter", "OpenRouter")) return
         if (connectedTo(ProviderChoice.ROUTER)) {
             text("Connected · ${BluControl.accountName} · ${BluControl.keyModelName}")
             button("Disconnect ${BluControl.accountName}") {
@@ -3986,6 +4019,7 @@ class Main : ComponentActivity() {
         val provider = selectedAI
         val name = provider.label
         val google = provider == CloudVoice.Provider.GEMINI
+        if (!backup && (if (google) standbySetup("Gemini") else standbySetup("OpenAI", "ChatGPT"))) return
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
             "$company receives voice commands after a mic tap or wake phrase, plus guidance and replies for speech. Wake detection stays on your phone. API fees may apply."
@@ -4053,7 +4087,7 @@ class Main : ComponentActivity() {
             title("Add backup key")
             text(
                 if (backup)
-                    "When quota runs out, Blu switches once and retries the request with this key. Screen access resets."
+                    "When this key fails, Blu switches and retries the request with the new one. Screen access resets."
                 else "Choose a provider for chat and tasks.",
                 16,
             )

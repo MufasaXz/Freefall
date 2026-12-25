@@ -125,7 +125,7 @@ internal class ControlRunner(private val service: ControlService, private val pa
                 fun focused() = tree.selectionSource() == source && !service.keyboardVisible()
                 fun handoff(step: Open) {
                     if (elapsedRealtime() - started >= Session.LIFETIME_MS) fail(R.string.preview_expired, true)
-                    else if (model != null && ModelSession.tasks !== model) fail(R.string.model_cancelled, true)
+                    else if (model != null && !model.inUse) fail(R.string.model_cancelled, true)
                     else if (!focused()) fail(R.string.screen_changed, true)
                     else navigate(step)
                 }
@@ -185,7 +185,7 @@ internal class ControlRunner(private val service: ControlService, private val pa
                 } else {
                     askModel(model, text, before.shareableLabels()) { proposals ->
                         read(tree::snapshot) { latest ->
-                            if (ModelSession.tasks !== model) fail(R.string.model_cancelled)
+                            if (!model.inUse) fail(R.string.model_cancelled)
                             else if (latest != before) fail(R.string.screen_changed, true)
                             else advance(before, ControlPlan(proposals, true, false, started))
                         }
@@ -197,7 +197,7 @@ internal class ControlRunner(private val service: ControlService, private val pa
     }
 
     private fun askModel(model: ModelSession, text: String, labels: List<String>, ready: (List<ControlStep>) -> Unit) {
-        if (ModelSession.tasks !== model) return fail(R.string.model_cancelled)
+        if (!model.inUse) return fail(R.string.model_cancelled)
         plannerInputError(text, labels)?.let {
             return fail(if (it == PlannerError.REFUSED) R.string.model_refused else R.string.model_invalid)
         }
@@ -207,13 +207,13 @@ internal class ControlRunner(private val service: ControlService, private val pa
         panel.working(service.getString(R.string.model_pending, model.config.model))
         service.requests.execute {
             if (job != generation) return@execute
-            if (ModelSession.tasks !== model) request.cancel()
+            if (!model.inUse) request.cancel()
             val reply = request.plan(text, labels)
             main.post {
                 if (job != generation || client !== request) return@post
                 client = null
                 bill = "\n" + model.usage(service, reply.usage)
-                if (ModelSession.tasks !== model) return@post fail(R.string.model_cancelled)
+                if (!model.inUse) return@post fail(R.string.model_cancelled)
                 reply.problem()?.let { return@post fail(it) }
                 if (reply.steps.size > 1 && reply.steps.any { it is Point || it is Open }) {
                     return@post fail(R.string.model_format)

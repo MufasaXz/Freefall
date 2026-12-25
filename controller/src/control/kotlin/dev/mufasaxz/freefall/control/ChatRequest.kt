@@ -3,16 +3,23 @@ package dev.mufasaxz.freefall.control
 /** Home chat has no screen, destination or tool dispatcher, including for advanced providers. */
 class ChatRequest {
     private val session = ModelSession.current
-    private val cloud = if (CloudVoice.connected) CloudVoice() else null
+    // A router can be first while Gemini waits behind it. Chat stays with the first one.
+    private val cloud =
+        when (session?.config?.provider) {
+            ModelProvider.GEMINI,
+            ModelProvider.OPENAI -> if (CloudVoice.connected) CloudVoice() else null
+            else -> null
+        }
     @Volatile private var running: PlannerClient? = null
     @Volatile private var cancelled = false
 
     fun stillConnected(): Boolean =
         !cancelled &&
-            (cloud?.stillConnected() ?: (session != null && ModelSession.current === session))
+            session != null &&
+            ModelSession.current === session.following()
 
     val switched
-        get() = cloud?.switched == true
+        get() = session != null && session.following() !== session
 
     fun cancel() {
         cancelled = true
@@ -23,9 +30,14 @@ class ChatRequest {
     fun reply(question: String, prompt: String, newPrompt: String): String {
         check(stillConnected())
         cloud?.let {
-            return it.reply(prompt, newPrompt = newPrompt)
+            try {
+                return it.reply(prompt, newPrompt = newPrompt)
+            } catch (failure: CloudVoice.Failure) {
+                // The next provider may be one that only answers through the planner.
+                if (!failure.movable || !switched || !stillConnected()) throw failure
+            }
         }
-        val active = checkNotNull(session)
+        val active = checkNotNull(session).following()
         val text = question.trim()
         if (!standaloneMessage(text) || active.config.isRealtime)
             throw CloudVoice.Failure("Try a shorter question or choose a text model.")

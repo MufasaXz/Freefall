@@ -1,7 +1,9 @@
 package dev.mufasaxz.freefall.control
 
 import android.graphics.Path
+import android.os.SystemClock
 import androidx.annotation.WorkerThread
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -14,7 +16,6 @@ class BluInk {
     class Stroke(val path: Path, val color: Int, val width: Float)
 
     private val session = ModelSession.tasks
-    @Volatile private var retry: BluInk? = null
     private val started = AtomicBoolean()
     @Volatile private var request: PlannerClient? = null
     @Volatile private var cancelled = false
@@ -22,68 +23,106 @@ class BluInk {
     fun cancel() {
         cancelled = true
         request?.cancel()
-        retry?.cancel()
     }
 
-    private fun connected() =
-        !cancelled &&
-            session != null &&
-            ModelSession.tasks === session &&
-            session.config.isValid &&
-            !session.config.isRealtime
-
     /**
-     * Calls [preview] on this worker with cumulative complete rows. The final result reuses those
-     * rows. Discard previews if the request fails, is cancelled or returns invalid art.
+     * Calls [preview] on this worker with the complete rows so far. A later try replaces them.
+     *
+     * A small or busy model can stall, stop early or return a few loose lines. Each try has a time
+     * limit, a drawing that was cut short keeps its finished strokes, and anything [accept] turns
+     * down moves on to the next connected model. The fullest page wins if none is accepted.
      */
     @WorkerThread
-    fun draw(prompt: String, preview: ((List<Stroke>) -> Unit)? = null): List<Stroke>? {
-        val model = session ?: return null
-        if (!started.compareAndSet(false, true) || !connected()) return null
+    fun draw(
+        prompt: String,
+        accept: (List<Stroke>) -> Boolean = { true },
+        preview: ((List<Stroke>) -> Unit)? = null,
+    ): List<Stroke>? {
+        val first = session ?: return null
+        if (!started.compareAndSet(false, true) || cancelled || !ModelSession.held(first)) return null
         val subject = prompt.trim()
         val goal = "Draw $subject"
         if (subject.isEmpty() || !standaloneMessage(goal)) return null
         val turn =
             AgentTurn(goal, null, emptyList(), emptyList(), standalone = true, artOnly = true)
-        val rows = mutableListOf<InkStroke>()
+        val until = SystemClock.elapsedRealtime() + TOTAL_MS
+        val tried = mutableSetOf<Pair<ModelSession, Boolean>>()
+        var best: List<Stroke>? = null
+        while (!cancelled && tried.size < 4 && SystemClock.elapsedRealtime() < until) {
+            // The strongest model of every provider first, then the quick ones behind them.
+            val models = ModelSession.choices()
+            val waiting =
+                (models.map { it to (it.artModel != null) } +
+                        models.filter { it.artModel != null }.map { it to false })
+                    .filterNot { it in tried }
+            val next = waiting.firstOrNull() ?: break
+            tried.add(next)
+            val model = next.first
+            val rows = attempt(model, next.second, turn, waiting.size > 1, preview)
+            // The request itself may have moved on to another provider.
+            model.following().takeIf { it !== model }?.let { tried.add(it to false) }
+            if (cancelled) return null
+            if (rows != null && accept(rows)) return rows
+            if (rows != null && rows.size > (best?.size ?: 0)) best = rows
+        }
+        return best?.takeUnless { cancelled }
+    }
+
+    private fun attempt(
+        model: ModelSession,
+        strong: Boolean,
+        turn: AgentTurn,
+        alternatives: Boolean,
+        preview: ((List<Stroke>) -> Unit)?,
+    ): List<Stroke>? {
+        fun live() = !cancelled && ModelSession.held(model)
+        val rows = java.util.Collections.synchronizedList(mutableListOf<InkStroke>())
         val strokes = mutableListOf<Stroke>()
-        val stream =
-            preview?.let { emit ->
-                InkStream { chunk ->
-                    if (connected()) {
-                        rows.addAll(chunk)
-                        chunk.mapTo(strokes) { it.vector() }
-                        emit(strokes.toList())
-                    }
-                }
+        val stream = InkStream { chunk ->
+            if (live()) {
+                rows.addAll(chunk)
+                chunk.mapTo(strokes) { it.vector() }
+                preview?.invoke(strokes.toList())
             }
-        var next: ModelSession? = null
-        val client = model.newRequest { next = it }
+        }
+        val client = model.newRequest(drawing = strong)
         request = client
-        return try {
-            if (!connected()) return null
-            val result = client.next(turn, stream?.let { it::feed })
-            // No device action or accepted stream is replayed. Only the rejected paper request
-            // can start again on this session's verified standby connection.
-            if (next != null && rows.isEmpty() && !cancelled && ModelSession.tasks === next) {
-                val alternate = BluInk()
-                retry = alternate
-                if (cancelled || alternate.session !== next) return null
-                return alternate.draw(prompt, preview)
-            }
-            val page = result.action as? AgentAction.Draw ?: return null
-            if (!connected() || page.canvas != null) return null
+        val limits =
+            listOf(
+                clock.schedule(
+                    { if (rows.isEmpty()) client.cancel() },
+                    if (alternatives) FIRST_LINE_MS else PAGE_MS,
+                    TimeUnit.MILLISECONDS,
+                ),
+                clock.schedule({ client.cancel() }, PAGE_MS, TimeUnit.MILLISECONDS),
+            )
+        try {
+            if (!live()) return null
+            val result = client.next(turn, stream::feed)
+            if (!live()) return null
+            val page = result.action as? AgentAction.Draw
             // A completed response must agree with every stroke seen in the preview.
-            val finalRows = page.drawing.strokes
-            if (rows.indices.any { rows[it] != finalRows.getOrNull(it) }) return null
-            for (i in rows.size until finalRows.size) strokes.add(finalRows[i].vector())
-            strokes.takeIf { connected() }
+            val final = page?.takeIf { it.canvas == null }?.drawing?.strokes
+            if (final != null && rows.indices.none { rows[it] != final.getOrNull(it) }) {
+                for (i in rows.size until final.size) strokes.add(final[i].vector())
+                return strokes
+            }
+            return strokes.takeIf { result.action == null && it.size >= KEEP }
         } finally {
+            limits.forEach { it.cancel(false) }
             request = null
         }
     }
 
     companion object {
+        private const val FIRST_LINE_MS = 25_000L
+        private const val PAGE_MS = 75_000L
+        private const val TOTAL_MS = 100_000L
+        // Enough finished strokes to be a picture when the connection drops part way.
+        private const val KEEP = 8
+        private val clock =
+            java.util.concurrent.ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
+
         /** Strictly one validated drawing, including for multimodal requests. */
         fun decode(raw: String): List<Stroke>? {
             if (raw.length !in 1..24000) return null

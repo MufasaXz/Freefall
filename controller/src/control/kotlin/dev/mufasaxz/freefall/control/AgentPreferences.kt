@@ -48,10 +48,31 @@ private val PlannerConfig.reader: String
 internal fun Context.screenReaderAllowed(): Boolean {
     if (agentScreenAccess) return true
     val config = ModelSession.tasks?.config ?: return false
-    val kept = getSharedPreferences("control_options", Context.MODE_PRIVATE).getString("screen_reader", null)
-    if (kept != config.reader) return false
+    if (config.reader !in screenReaders) return false
     agentScreenAccess = true
     return true
+}
+
+private val Context.screenReaders: Set<String>
+    get() = getSharedPreferences("control_options", Context.MODE_PRIVATE)
+        .getStringSet("screen_readers", null).orEmpty().toSet()
+
+/** The same choice for the providers Blu can switch to. True when none of them still has to be asked about. */
+internal fun Context.standbyReadersAllowed(): Boolean {
+    val kept = screenReaders
+    for (session in ModelSession.standby) {
+        if (session.access == ScreenAccess.GOAL && session.config.reader in kept) session.access = ScreenAccess.CONTROLS
+    }
+    return ModelSession.standby.none { it.access == ScreenAccess.GOAL }
+}
+
+internal fun Context.allowAllReaders() {
+    agentScreenAccess = true
+    for (session in ModelSession.standby) if (session.access == ScreenAccess.GOAL) session.access = ScreenAccess.CONTROLS
+    val names = ModelSession.standby.map { it.config.reader }
+    getSharedPreferences("control_options", Context.MODE_PRIVATE).edit {
+        putStringSet("screen_readers", screenReaders + names)
+    }
 }
 
 internal var Context.agentScreenAccess: Boolean
@@ -59,8 +80,10 @@ internal var Context.agentScreenAccess: Boolean
     set(value) {
         val session = ModelSession.tasks ?: return
         session.access = if (value) ScreenAccess.CONTROLS else ScreenAccess.GOAL
+        if (!value) ModelSession.standby.forEach { it.access = ScreenAccess.GOAL }
         getSharedPreferences("control_options", Context.MODE_PRIVATE).edit {
-            if (value) putString("screen_reader", session.config.reader) else remove("screen_reader")
+            if (value) putStringSet("screen_readers", screenReaders + session.config.reader)
+            else remove("screen_readers")
         }
         if (!value) {
             session.earlyPlanning = false

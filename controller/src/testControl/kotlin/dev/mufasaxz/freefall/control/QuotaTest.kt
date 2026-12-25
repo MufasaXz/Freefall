@@ -76,6 +76,78 @@ class QuotaTest {
         assertFalse(client.stillConnected())
     }
 
+    private fun router() =
+        ModelSession(
+            PlannerConfig(
+                ModelProvider.AGENTROUTER.url, "example-flash", "sk-example-router-key",
+                provider = ModelProvider.AGENTROUTER,
+            ),
+            null,
+        ).apply { homeRequests = true }
+
+    @Test
+    fun aSecondProviderKeepsTheFirstConnectedAndEitherCanTakeOver() {
+        CloudVoice.quotaNotice = { notifications.add(it) }
+        CloudVoice(GEMINI).connect("example-primary-for-test", CloudVoice.HYDROGEN, true)
+        val gemini = ModelSession.current!!
+        val other = router()
+        ModelSession.connect(other)
+        assertEquals("AgentRouter", BluControl.accountName)
+        assertEquals(listOf("Gemini"), BluControl.standbyNames)
+        // Photos, speech and search still have the provider that can do them.
+        assertEquals(GEMINI, CloudVoice.provider)
+
+        assertSame(gemini, Quota.promote(other, 60_000, "reached its limit"))
+        assertSame(gemini, other.following())
+        assertTrue(other.inUse)
+        assertEquals(listOf("AgentRouter"), BluControl.standbyNames)
+        assertEquals("AgentRouter reached its limit. I switched to Gemini.", notifications.single())
+        // The first one is still resting, so a second failure has nowhere to go and doesn't loop.
+        assertNull(Quota.promote(gemini, 60_000, "took too long"))
+        assertSame(gemini, ModelSession.current)
+        other.restUntil = 0
+        assertSame(other, Quota.promote(gemini, 60_000, "took too long"))
+        assertSame(other, other.following())
+
+        BluControl.forgetProvider()
+        assertSame(gemini, ModelSession.current)
+        assertFalse(other.inUse)
+        BluControl.forgetProvider()
+        assertNull(ModelSession.current)
+    }
+
+    @Test
+    fun aBusyOrRejectedProviderHandsChatToTheOther() {
+        for (status in listOf(401, 408, 429, 503)) {
+            ModelSession.current = null
+            val client = start()
+            var calls = 0
+            assertEquals("ok", client.withBackup { if (calls++ == 0) throw CloudVoice.Failure("no", status) else "ok" })
+            assertEquals(OPENAI, CloudVoice.provider)
+        }
+    }
+
+    @Test
+    fun screenContentsOnlyMoveToAProviderThatWasAllowed() {
+        val first = router()
+        CloudVoice(GEMINI).connect("example-primary-for-test", CloudVoice.HYDROGEN, true)
+        val second = ModelSession.current!!
+        ModelSession.connect(first)
+        first.access = ScreenAccess.CONTROLS
+        assertNull(Quota.promote(first) { it.access != ScreenAccess.GOAL })
+        assertSame(first, ModelSession.current)
+        second.access = ScreenAccess.CONTROLS
+        assertSame(second, Quota.promote(first) { it.access != ScreenAccess.GOAL })
+    }
+
+    @Test
+    fun drawingsUseTheMostCapableListedModel() {
+        val models = listOf("deepseek-v4-flash", "glm-5", "gpt-5-mini", "tts-large")
+        assertEquals("deepseek-v4-flash", AgentRouterSetup.select(models))
+        assertEquals("glm-5", AgentRouterSetup.artist(models))
+        assertNull(AgentRouterSetup.artist(listOf("deepseek-v4-flash", "gpt-5-mini")))
+    }
+
     @Test
     fun noBackupDoesNotNagOrLoop() {
         val client = start()
@@ -105,13 +177,13 @@ class QuotaTest {
     }
 
     @Test
-    fun duplicateKeysRateLimitsAndDisconnectsDoNotTriggerSwitch() {
+    fun duplicateKeysRefusalsAndDisconnectsDoNotTriggerSwitch() {
         val client = start()
         assertThrows(CloudVoice.Failure::class.java) {
             CloudVoice(GEMINI).connect("example-primary-for-test", CloudVoice.HYDROGEN, true, true)
         }
         assertThrows(CloudVoice.Failure::class.java) {
-            client.withBackup<Unit> { throw CloudVoice.Failure("rate", 429) }
+            client.withBackup<Unit> { throw CloudVoice.Failure("refused", 400) }
         }
         assertEquals(GEMINI, CloudVoice.provider)
         assertThrows(CloudVoice.Failure::class.java) {

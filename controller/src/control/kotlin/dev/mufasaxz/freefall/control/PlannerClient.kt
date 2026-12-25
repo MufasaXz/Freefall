@@ -23,7 +23,7 @@ import okhttp3.Response
 
 internal const val PLANNER_MAX_TOKENS = 512
 internal const val AGENT_MAX_TOKENS = 1024
-internal const val DRAW_MAX_TOKENS = 4096
+internal const val DRAW_MAX_TOKENS = 8192
 internal const val PHONE_DRAW_MAX_TOKENS = 1536
 internal fun outputBudget(turn: AgentTurn?, phone: Boolean = false): Int = when {
     turn == null -> PLANNER_MAX_TOKENS
@@ -249,16 +249,22 @@ internal class PlannerClient(
     private val session: ModelTransport? = null,
     private val fallbackModel: String? = null,
     private val muse: (suspend (String) -> String?)? = null,
-    private val onQuota: (() -> Unit)? = null
+    // Error, whether the quota is empty, the turn, and whether visible labels are part of it.
+    private val rotate: ((PlannerError, Boolean, AgentTurn?, Boolean) -> PlannerClient?)? = null
 ) {
     private val transport = session ?: ModelTransport()
     private val started = AtomicBoolean()
     private val stopped = AtomicReference<PlannerError?>()
     private val active = AtomicReference<Call?>()
     private var exhausted = false
+    @Volatile private var streamed = false
+    @Volatile private var replacement: PlannerClient? = null
+    @Volatile private var abandoned = false
     private val phoneJob = if (config.phone || config.provider == ModelProvider.MUSE) Job() else null
 
     fun cancel() {
+        abandoned = true
+        replacement?.cancel()
         if (stopped.compareAndSet(null, PlannerError.CANCELLED)) {
             phoneJob?.cancel()
             active.get()?.let { call -> Dispatchers.IO.asExecutor().execute(call::cancel) }
@@ -291,7 +297,21 @@ internal class PlannerClient(
     ): PlannerResult {
         val budget = if (turn != null && (turn.artOnly || turn.goal.startsWith("draw ", true)))
             DRAW_TIMEOUT_MS else TIMEOUT_MS
-        return execute(budget, { PlannerResult(error = it) }) {
+        val watched = delta?.let { emit -> { text: String -> streamed = true; emit(text) } }
+        val result = attempt(budget, goal, shared, turn, watched)
+        // Nothing was produced yet, so the same request can go to another connected provider.
+        val error = result.error ?: return result
+        if (streamed || abandoned) return result
+        val other = rotate?.invoke(error, exhausted, turn, shared.isNotEmpty()) ?: return result
+        replacement = other
+        if (abandoned) return PlannerResult(error = PlannerError.CANCELLED)
+        return if (turn == null) other.plan(goal, shared) else other.next(turn.copy(image = null), delta)
+    }
+
+    private fun attempt(
+        budget: Int, goal: String, shared: List<String>, turn: AgentTurn?, delta: ((String) -> Unit)?
+    ): PlannerResult =
+        execute(budget, { PlannerResult(error = it) }) {
             if (config.provider == ModelProvider.MUSE) {
                 if (turn?.image != null || muse == null) return@execute PlannerResult(error = PlannerError.REFUSED)
                 val messages = turn?.messages(ModelProvider.MUSE) ?: plannerMessages(goal, shared)
@@ -311,11 +331,10 @@ internal class PlannerClient(
                 val alternate = fallbackModel ?: throw e
                 val unavailable = e.reason == PlannerError.HTTP && e.status in setOf(400, 404, 415, 422) ||
                     e.reason == PlannerError.TEMPORARY && e.status == 503
-                if (!unavailable || config.provider != ModelProvider.GEMINI || alternate == config.model) throw e
+                if (!unavailable || config.provider != ModelProvider.GEMINI && !config.provider.router || alternate == config.model) throw e
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta, alternate)
             }
         }
-    }
 
     private fun <T> execute(budget: Int, failed: (PlannerError) -> T, work: () -> T): T {
         stopped.get()?.let { return failed(it) }
@@ -341,8 +360,6 @@ internal class PlannerClient(
             transport.end(this)
             if (session == null) transport.close()
         }
-        // A planner may have completed earlier steps. Switch only for subsequent requests.
-        if (exhausted && stopped.get() == null) onQuota?.invoke()
         return stopped.get()?.let(failed) ?: result
     }
 

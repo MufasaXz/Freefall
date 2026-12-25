@@ -5,6 +5,7 @@ class AgentRouterSetup {
     @Volatile private var client: PlannerClient? = null
     @Volatile private var cancelled = false
     @Volatile private var verified: PlannerConfig? = null
+    private var strong: String? = null
 
     fun cancel() {
         cancelled = true
@@ -26,13 +27,17 @@ class AgentRouterSetup {
             ?: throw CloudVoice.Failure(if (catalogue.error == PlannerError.KEY)
                 "Check your AgentRouter key." else "No free chat model was listed for this key. Check your router’s model list.")
         check(!cancelled)
+        strong = artist(catalogue.models.map { it.id }).takeIf { it != name }
         verified = PlannerConfig(provider.url, name, token, provider = provider)
     }
 
     fun connect() {
         val config = checkNotNull(verified)
         check(!cancelled && config.isValid)
-        ModelSession.current = ModelSession(config, null).apply { homeRequests = true }
+        ModelSession.connect(ModelSession(config, null).apply {
+            homeRequests = true
+            artModel = strong
+        })
         verified = null
     }
 
@@ -45,6 +50,17 @@ class AgentRouterSetup {
                 chat.lastOrNull { it.contains(hint, ignoreCase = true) }?.let { return it }
             }
             return chat.firstOrNull()
+        }
+
+        /** The most capable listed model. A drawing needs one more than it needs the quickest. */
+        fun artist(names: List<String>): String? {
+            val able = names.filter {
+                it.validModelId() && !Regex("(?i)audio|image|embed|tts|whisper|realtime|moderation|transcrib|video|vision-only|flash|mini|nano|lite|haiku|air|\\b[1-9][0-9]?b\\b").containsMatchIn(it)
+            }
+            for (hint in listOf("sonnet", "opus", "gpt-6", "gpt-5", "gemini", "glm", "deepseek", "kimi", "qwen", "claude")) {
+                able.lastOrNull { it.contains(hint, ignoreCase = true) }?.let { return it }
+            }
+            return null
         }
 
         // Never guess price from a model family. Reject conflicting fee metadata.
