@@ -10,7 +10,7 @@ internal suspend fun settled(
     limit: Long,
     pause: suspend (Long) -> Unit,
     clock: () -> Long = SystemClock::elapsedRealtime,
-    done: () -> Boolean,
+    done: suspend () -> Boolean,
 ): Boolean {
     val end = clock() + limit
     while (true) {

@@ -27,7 +27,9 @@ internal class Instagram private constructor(val username: String, val follow: B
         val candidates =
             controls.withIndex().filter { (_, c) ->
                 c.name in setOf("follow", "follow back", "following", "requested") &&
-                    (c.clickable || c.name in setOf("following", "requested"))
+                    (c.clickable || c.name in setOf("following", "requested")) &&
+                    // “Following” is also the caption under the number of accounts.
+                    !Regex("count|label|stat|following_container").containsMatchIn(c.id)
             }
         val button =
             candidates

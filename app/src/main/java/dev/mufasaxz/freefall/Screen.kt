@@ -175,7 +175,7 @@ class Screen : AccessibilityService() {
             )
             val params =
                 WindowManager.LayoutParams(
-                        minOf(dp(324), resources.displayMetrics.widthPixels - dp(28)),
+                        minOf(dp(236), resources.displayMetrics.widthPixels - dp(28)),
                         -2,
                         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -187,6 +187,7 @@ class Screen : AccessibilityService() {
                         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                         y = dp(8)
                     }
+            place = params
             if (runCatching { wm.addView(row, params) }.isFailure) return
             pill = row
             line = label
@@ -197,6 +198,22 @@ class Screen : AccessibilityService() {
             }
         }
         line?.text = sky.status.ifBlank { if (sky.active) "Listening…" else "Working…" }
+    }
+
+    private var place: WindowManager.LayoutParams? = null
+
+    /** Search boxes sit at the top and Send at the bottom. The card moves away from both. */
+    internal fun clear(bounds: Rect): Boolean {
+        val overlay = pill ?: return false
+        val params = place ?: return false
+        val height = overlay.height.coerceAtLeast(dp(52)) + dp(56)
+        val screenHeight = resources.displayMetrics.heightPixels
+        val top = params.gravity and Gravity.BOTTOM != Gravity.BOTTOM
+        val covered = if (top) bounds.top < height + dp(24) else bounds.bottom > screenHeight - height - dp(96)
+        if (!covered) return false
+        params.gravity = (if (top) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+        params.y = if (top) dp(96) else dp(8)
+        return runCatching { wm.updateViewLayout(overlay, params) }.isSuccess
     }
 
     internal fun blocks(bounds: Rect): Boolean {
@@ -243,12 +260,12 @@ class Screen : AccessibilityService() {
         }
         val before = changes.value
         val changed = withTimeoutOrNull(ms) { changes.first { it != before } } != null
-        if (changed) delay(25)
+        if (changed) delay(Reading.rest())
         return changed
     }
 
-    internal suspend fun settle(limit: Long, done: () -> Boolean): Boolean =
-        settled(limit, { awaitUpdate(it) }, done = done)
+    internal suspend fun settle(limit: Long, done: suspend () -> Boolean): Boolean =
+        settled(limit, { awaitUpdate(it) }) { done() }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (
@@ -308,7 +325,7 @@ class Screen : AccessibilityService() {
         }
     }
 
-    internal val cursor by lazy { BluCursor(this) }
+    internal val cursor by lazy { BluCursor(this) { clear(it) } }
 
     fun acted() {
         lastAction = SystemClock.elapsedRealtime()
@@ -739,7 +756,7 @@ class Screen : AccessibilityService() {
                     answer.result.textBlocks.flatMap { block ->
                         block.lines.mapNotNull { line ->
                             val box = line.boundingBox ?: return@mapNotNull null
-                            frame.map(box, bitmap.width, bitmap.height)?.let { line.text to it }
+                            frame.map(box, bitmap.width, bitmap.height)?.takeUnless(::blocks)?.let { line.text to it }
                         }
                     }
                 else emptyList()

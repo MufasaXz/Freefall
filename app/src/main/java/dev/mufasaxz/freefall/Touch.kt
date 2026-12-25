@@ -88,6 +88,7 @@ internal suspend fun Screen.inject(touch: Touch, window: Int, packageId: String)
     val pad = if (touch.kind.startsWith("pinch")) region.width() / 5 else 1
     val area = Rect(x - pad, y - 1, x + pad, y + 1)
     if (touch.points.size == 4) area.union(touch.points[2], touch.points[3])
+    if (clear(area)) kotlinx.coroutines.delay(80)
     if (
         blocks(area) ||
             windows.any {
