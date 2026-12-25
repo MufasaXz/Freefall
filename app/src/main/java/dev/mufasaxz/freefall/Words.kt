@@ -53,6 +53,23 @@ internal object Words {
 
     fun search(text: String) = label(text) in search
 
+    private val otherSearch =
+        Regex("""\b(?:voice|image|camera|photo|lens|history|clear|close|cancel|recent|saved|results?|filters?|settings|by)\b""")
+    private val asking =
+        Regex("""^(?:what are you looking for|what do you want to (?:buy|find|eat|watch|order)|looking for something|find (?:products?|items?|anything)|type to search|start typing)\b""")
+
+    /** A box that says what it finds, such as “Search for products” or “उत्पाद खोजें”. */
+    fun searchBar(text: String): Boolean {
+        val t = label(text).trimEnd('?', '"', '”')
+        if (t.isEmpty() || t.length > 70 || otherSearch.containsMatchIn(t)) return false
+        return t in search ||
+            asking.containsMatchIn(t) ||
+            search.any { w ->
+                if (w.all { it.code < 128 }) w.length > 3 && (t.startsWith("$w ") || t.endsWith(" $w"))
+                else t.startsWith(w) || t.endsWith(w)
+            }
+    }
+
     fun send(text: String) = label(text) in send
 
     fun next(text: String) = label(text) in next

@@ -2476,6 +2476,16 @@ class Engine(private val sky: Sky) {
                 task = ClickTask(listOf(ClickTask.Search(named.groupValues[1])) + request.steps.drop(1))
             }
         }
+        if (first is ClickTask.Follow) {
+            val (name, place) = Requests.onApp(first.name)
+            if (place != null && appIntent(place, false) != null) {
+                val exact = name.startsWith("@") || name.any { it == '.' || it == '_' || it.isDigit() }
+                if (request.steps.size == 1 && exact)
+                    Instagram.parse("follow $name on $place")?.let { return instagram(it) }
+                app = place
+                task = ClickTask(listOf(ClickTask.Search(name.removePrefix("@")), ClickTask.Follow(name.removePrefix("@"))) + request.steps.drop(1))
+            }
+        }
         sky.show("On it…")
         val old = root?.packageName?.toString()
         if (app != null) {

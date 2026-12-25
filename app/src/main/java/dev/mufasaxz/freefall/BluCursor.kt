@@ -12,7 +12,10 @@ import kotlin.math.*
 import kotlinx.coroutines.delay
 
 /** Floating Blu turns into a pointer, travels to each control and turns back afterwards. */
-internal class BluCursor(private val service: AccessibilityService) {
+internal class BluCursor(
+    private val service: AccessibilityService,
+    private val makeWay: (Rect) -> Unit = {},
+) {
     private var view: Pointer? = null
     private val wm
         get() = service.getSystemService(WindowManager::class.java)
@@ -49,7 +52,9 @@ internal class BluCursor(private val service: AccessibilityService) {
     }
 
     fun fly(bounds: Rect) {
-        if (!bounds.isEmpty) show()?.fly(bounds.exactCenterX(), bounds.exactCenterY())
+        if (bounds.isEmpty) return
+        makeWay(bounds)
+        show()?.fly(bounds.exactCenterX(), bounds.exactCenterY())
     }
 
     /** Waits for the visible trip, which stays short so Blu remains quick. */
@@ -218,7 +223,11 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
             android.os.Handler(android.os.Looper.getMainLooper()).post(gone)
             return
         }
-        if (ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
+        val moving = shape < 1f || since < .7f || going || now - left < length + 180
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            // At rest only the blink changes, so leave the frames to the app underneath.
+            if (moving) postInvalidateOnAnimation() else postInvalidateDelayed(90)
+        }
         else if (leaving != 0L) postDelayed(gone, 400)
     }
 }

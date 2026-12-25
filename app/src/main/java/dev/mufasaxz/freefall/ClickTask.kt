@@ -365,12 +365,15 @@ internal class Clicker(
                 // The last step already waited for its page, so only let it settle.
                 if (i > 0) screen.awaitUpdate(70)
                 when (step) {
-                    is ClickTask.Click -> click(step)
+                    is ClickTask.Click -> {
+                        click(step)
+                        searched = ""
+                    }
                     is ClickTask.Scroll ->
                         if (!scroll(step.down)) throw Stop("There’s nothing more to scroll here.")
                     is ClickTask.Write -> write(step.text)
                     is ClickTask.Submit -> submit(step.search)
-                    is ClickTask.Search -> search(step.query)
+                    is ClickTask.Search -> search(step.query, task.steps.getOrNull(i + 1) is ClickTask.Follow)
                     is ClickTask.Follow -> if (!follow(step.name)) known = true
                     is ClickTask.Launch -> screen.awaitUpdate(400)
                     ClickTask.Message -> message()
@@ -396,11 +399,18 @@ internal class Clicker(
     }
 
     private var typed = ""
+    private var searched = ""
 
-    private fun fields() =
-        root()?.let { screen.nodes(it) }.orEmpty().filter {
-            it.isEditable && it.isEnabled && it.isVisibleToUser && !it.isPassword
+    private suspend fun page(): List<Node> =
+        Reading.read {
+            root()?.let { screen.nodes(it) }.orEmpty().filter { it.isEnabled && it.isVisibleToUser && !it.rect().isEmpty }
         }
+
+    private suspend fun outline() = page().let { all -> Reading.read { all.map { it.label() to it.rect() } } }
+
+    private suspend fun fields() = page().filter { it.isEditable && !it.isPassword }
+
+    private fun Node.typed() = if (isShowingHintText) "" else text?.toString().orEmpty().trim()
 
     private fun about(node: Node) =
         listOf(node.label(), node.hintText.text(), node.viewIdResourceName.text().substringAfterLast('/').replace('_', ' '))
@@ -410,72 +420,229 @@ internal class Clicker(
         var field: Node? = null
         screen.settle(1800) {
             field = fields().singleOrNull { it.isFocused }
-            field?.text?.isNotBlank() == true
+            field?.typed()?.isNotEmpty() == true
         }
         val node = field
-        val text = node?.takeUnless { it.isShowingHintText }?.text?.toString().orEmpty()
-        val before = root()?.let { r -> screen.nodes(r).map { it.label() } }
-        if (node != null && text.isNotBlank()) {
+        val text = node?.typed().orEmpty()
+        if (search && text.isNotEmpty()) {
+            screen.cursor.press()
+            if (screen.submitSearch(text)) return
+        } else if (node != null && text.isNotEmpty()) {
+            val before = outline()
             screen.cursor.fly(node.rect())
             screen.cursor.arrive()
             screen.cursor.press()
-            if (screen.submitEditor(node, text, search)) {
-                screen.settle(1600) { root()?.let { r -> screen.nodes(r).map { it.label() } } != before }
+            if (screen.submitEditor(node, node.text.text(), false)) {
+                screen.settle(1600) { outline() != before }
                 return
             }
         }
         // Some pages only offer a button.
         val button =
             look(ClickTask.Click("Search")).filter { it.node?.isEditable != true && ClickTask.score(it.label, "Search") >= 96 }
-        if (button.isEmpty()) throw Stop(if (text.isBlank()) "Type something first." else "I typed it, but this page has no Search or Enter.")
-        click(ClickTask.Click("Search"), button.last())
+        if (button.isNotEmpty()) return click(ClickTask.Click("Search"), button.last())
+        if (text.isEmpty()) throw Stop("Type something first.")
+        // Pages without a Search key list their results while the words are typed.
+        if (!search || page().none { !it.isEditable && who(it, text) > 0 })
+            throw Stop("I typed it, but this page has no Search or Enter.")
     }
 
-    private suspend fun search(query: String) {
-        fun box() =
-            fields().let { all ->
-                all.firstOrNull { about(it).contains("search", true) } ?: all.singleOrNull { it.isFocused }
-            }
+    private fun searches(node: Node) =
+        about(node).contains("search", true) || Words.searchBar(node.hintText.text()) ||
+            Words.searchId(node.viewIdResourceName.text().substringAfterLast('/'))
+
+    private suspend fun box(query: String = ""): Node? =
+        fields().let { all ->
+            all.firstOrNull(::searches)
+                ?: all.firstOrNull { query.isNotEmpty() && Words.same(it.typed(), query) }
+                ?: all.singleOrNull { it.isFocused }
+        }
+
+    private suspend fun search(query: String, person: Boolean = false) {
         // A search tab often opens a page with the real box on it.
-        repeat(2) {
-            if (box() == null) {
-                click(ClickTask.Click("Search", 1))
-                screen.settle(2200) { box() != null }
+        val pressed = mutableSetOf<Pair<String, Rect>>()
+        var asked = false
+        while (box() == null) {
+            check()
+            var next: Node? = null
+            screen.settle(if (pressed.isEmpty()) 4200 else 1500) {
+                next = page().let { all -> Reading.read { searchOpeners(all) } }
+                    .firstOrNull { (it.label() to it.rect()) !in pressed }
+                next != null || box() != null
             }
+            if (box() != null) break
+            val opener = next?.takeIf { pressed.size < 4 }
+            // An icon without a name can still be read off the screen.
+            val seen = if (opener == null && !asked) screen.seenSearch() else null
+            when {
+                opener != null -> {
+                    pressed += opener.label() to opener.rect()
+                    click(ClickTask.Click("Search"), Target("Search", opener.rect(), opener, true), true)
+                }
+                seen != null -> {
+                    asked = true
+                    click(ClickTask.Click("Search"), Target("Search", seen, null, true), true)
+                }
+                asked && pressed.isNotEmpty() -> throw Stop("I can’t find the search box here.")
+                else -> {
+                    asked = true
+                    pressed += "" to Rect()
+                    click(ClickTask.Click("Search", 1))
+                }
+            }
+            screen.settle(2200) { box() != null }
         }
         write(query, box() ?: throw Stop("I can’t find the search box here."))
-        submit(true)
+        // Apps swap the box for another while it opens, and the words can be lost with it.
+        for (again in 0..1) {
+            if (screen.settle(1200) { fields().any { Words.same(it.typed(), query) } }) break
+            box()?.takeIf { it.typed().isEmpty() }?.let { write(query, it) } ?: break
+        }
+        if (fields().none { Words.same(it.typed(), query) } && box() != null)
+            throw Stop("The search box didn’t keep what I typed.")
+        searched = query
+        // Many apps list the account while the name is typed. Submitting would leave that list.
+        if (person && screen.settle(2200) { people(query, emptySet()).any { it.rank > 10 } }) return
+        screen.submitSearch(query)
         screen.awaitUpdate(250)
     }
 
-    /** Returns false when the account was followed before Blu got there. */
-    private suspend fun follow(name: String): Boolean {
-        fun state(want: Int) =
-            root()?.let { screen.nodes(it) }.orEmpty().filter {
-                it.isEnabled && it.isVisibleToUser && !it.rect().isEmpty && ClickTask.followState(it.label()) == want
-            }.distinctBy { (press(it) ?: it).rect() }
-        fun belongs(node: Node): Boolean {
-            if (name.isEmpty() || ClickTask.score(node.label().substringAfter(' ', ""), name) >= 60) return true
-            // The row around the button says whose it is. Stop before a row that holds several.
-            return generateSequence(node.parent) { it.parent }.take(4)
-                .takeWhile { row -> screen.nodes(row).count { ClickTask.followState(it.label()) > 0 } <= 1 }
-                .any { row -> screen.nodes(row).any { ClickTask.score(it.label(), name) >= 60 } }
-        }
-        for (round in 0..1) {
-            var found = emptyList<Node>()
-            var done = false
-            screen.settle(if (round == 0) 3000 else 5000) {
-                found = state(2).filter(::belongs)
-                done = found.isEmpty() && state(1).any(::belongs)
-                found.isNotEmpty() || done
+    private fun squash(text: String) =
+        text.lowercase().filter { it.isLetterOrDigit() || Character.getType(it).let { t -> t == 6 || t == 8 } }
+
+    /** 3 is the same username, 2 the same name, 1 somebody similar and 0 somebody else. */
+    private fun who(node: Node, name: String): Int {
+        val label = node.label()
+        if (label.isBlank()) return 0
+        val want = squash(name)
+        return label.split('\n', ',', '·', '•', '|').maxOf { part ->
+            val said = part.trim()
+            when {
+                want.isEmpty() || said.isEmpty() -> 0
+                squash(said) == want -> if (' ' in said) 2 else 3
+                ClickTask.score(said, name) >= 60 -> 1
+                else -> 0
             }
-            if (done) return false
-            if (found.isNotEmpty()) {
+        }
+    }
+
+    private class Person(val target: Target, val rank: Int, val exact: Boolean, val lines: List<String>)
+
+    /** Rows for [name] below the search box. An account has more to say than a suggested search. */
+    private suspend fun people(name: String, skip: Set<String>): List<Person> {
+        val all = page()
+        return Reading.read {
+            val top = all.filter { it.isEditable }.maxOfOrNull { it.rect().bottom } ?: 0
+            val found =
+                all.filter { !it.isEditable && it.rect().top >= top && ClickTask.followState(it.label()) == 0 }
+                    .map { it to who(it, name) }
+                    .filter { it.second > 0 }
+                    .groupBy { (press(it.first) ?: it.first).rect() }
+                    .map { (_, group) ->
+                        val (node, match) = group.maxBy { it.second }
+                        val row = press(node) ?: node
+                        val lines =
+                            (screen.nodes(row).map { it.label() } + node.label().split('\n', ',', '·', '•'))
+                                .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        val rich = lines.size - (if (node.label() in lines && lines.size > 1 && node.label().contains(Regex("[\n,·•]"))) 1 else 0) > 1
+                        val rank = if (rich && match > 1) 10 + match else if (match > 1) 5 + match else match
+                        Person(Target(node.label(), node.rect(), node, match > 1), rank, match > 1, lines)
+                    }
+                    .filter { "${it.target.label}|${it.target.rect.top}" !in skip }
+            val best = found.maxOfOrNull { it.rank } ?: 0
+            found.filter { it.rank == best }.sortedBy { it.target.rect.top }
+        }
+    }
+
+    private val sections = setOf("accounts", "people", "users", "profiles", "channels", "अकाउंट", "लोग", "cuentas", "personas", "contas", "pessoas", "akun", "orang", "comptes", "personnes", "konten", "personen")
+
+    private class Button(val node: Node, val state: Int, val match: Int)
+
+    /** Follow buttons on this page. [match] says whether the row or the page belongs to [name]. */
+    private suspend fun buttons(name: String, also: List<String> = emptyList()): List<Button> {
+        val all = page()
+        return Reading.read {
+            val state =
+                all.filter { !it.isEditable }.map { it to ClickTask.followState(it.label()) }
+                    .filter { (n, s) -> s == 2 || s == 1 && !counted(n) }
+                    .distinctBy { (n) -> (press(n) ?: n).rect() }
+                    .sortedBy { (n) -> n.rect().top }
+            // A profile shows its own button first, then other people to follow.
+            val heading =
+                if (all.any { it.isEditable && it.typed().isNotEmpty() }) 0
+                else state.firstOrNull()?.let { (first) ->
+                    all.filter { it.rect().top <= first.rect().top && ClickTask.followState(it.label()) == 0 }
+                        // The row that opened this page may have shown a username the page repeats instead.
+                        .maxOfOrNull { n -> maxOf(who(n, name), also.maxOfOrNull { who(n, it) }?.takeIf { it > 1 } ?: 0) }
+                } ?: 0
+            state.mapIndexed { i, (node, s) ->
+                val row =
+                    generateSequence(node.parent) { it.parent }.take(4)
+                        .takeWhile { r -> screen.nodes(r).count { ClickTask.followState(it.label()) > 0 && !counted(it) } <= 1 }
+                        .maxOfOrNull { r -> screen.nodes(r).filter { !it.isEditable && ClickTask.followState(it.label()) == 0 }.maxOfOrNull { who(it, name) } ?: 0 } ?: 0
+                val own = who(node, name).coerceAtLeast(if (ClickTask.score(node.label().substringAfter(' ', ""), name) >= 60) 1 else 0)
+                Button(node, s, if (name.isEmpty()) 3 else maxOf(row, own, if (i == 0) heading else 0))
+            }
+        }
+    }
+
+    /** “210 following” is a number on a profile, not a button that says you follow them. */
+    private fun counted(node: Node): Boolean {
+        val id = node.viewIdResourceName.text().substringAfterLast('/')
+        if (Regex("count|stat|following_container|following_label").containsMatchIn(id)) return true
+        val row = node.parent ?: return false
+        return row.childCount in 2..3 &&
+            (0 until row.childCount).any { row.getChild(it)?.label()?.matches(Regex("""[\d.,\s]+[KMBkmb]?""")) == true }
+    }
+
+    /** Returns false when the account was followed before Blu got there. */
+    private suspend fun follow(asked: String): Boolean {
+        val name = asked.ifEmpty { searched }
+        val opened = mutableSetOf<String>()
+        var lines = emptyList<String>()
+        for (round in 0..5) {
+            var found = emptyList<Button>()
+            var rows = emptyList<Person>()
+            screen.settle(if (round == 0 || opened.isNotEmpty()) 5000 else 3000) {
+                found = buttons(name, lines).filter { it.match > 0 }
+                rows = if (name.isEmpty()) emptyList() else people(name, opened)
+                found.any { it.match > 1 } || rows.any { it.exact }
+            }
+            val best = found.maxOfOrNull { it.match } ?: 0
+            // An exact account further down beats a similar name with a button.
+            if (best > 1 || best == 1 && rows.none { it.exact }) {
+                val mine = found.filter { it.match == best }
+                val able = mine.filter { it.state == 2 }
+                if (able.isEmpty()) return false
                 val step = ClickTask.Click("Follow")
-                click(step, pick(step, found.map { Target(it.label(), it.rect(), it, true) }), true)
+                val target = pick(step, able.map { Target(it.node.label(), it.node.rect(), it.node, true) })
+                click(step, target, true)
+                val at = target.rect
+                if (!screen.settle(3000) {
+                    buttons(name, lines).none { it.state == 2 && it.match == best && Rect.intersects(it.node.rect(), at) }
+                }) throw Stop("I pressed Follow, but it didn’t change. Please check.")
                 return true
             }
-            if (round == 0 && name.isNotEmpty()) click(ClickTask.Click(name)) else break
+            if (name.isEmpty()) break
+            val tab =
+                if (rows.any { it.exact && it.rank > 10 } || "tab" in opened) null
+                else page().firstOrNull { Words.plain(it.label()) in sections && press(it) != null }
+            if (tab != null) {
+                opened += "tab"
+                click(ClickTask.Click(tab.label()), Target(tab.label(), tab.rect(), tab, true), true)
+                continue
+            }
+            if (rows.isEmpty()) {
+                if (opened.isEmpty() && asked.isNotEmpty() && searched.isEmpty() && page().let { all -> all.any(::searches) || Reading.read { searchOpeners(all) }.isNotEmpty() }) {
+                    search(name, true)
+                    continue
+                }
+                break
+            }
+            val person = pick(ClickTask.Click(name), rows.map { it.target })
+            opened += "${person.label}|${person.rect.top}"
+            lines = rows.firstOrNull { it.target === person }?.takeIf { it.rank > 10 }?.lines.orEmpty()
+            click(ClickTask.Click(name), person, person.sure)
         }
         val (kind, other) =
             help(Stop("I can’t see a Follow button here."), "I can’t see a Follow button here. Whose account is it?")
@@ -483,20 +650,20 @@ internal class Clicker(
     }
 
     private suspend fun message() {
-        fun composer() = fields().any { !about(it).contains("search", true) }
+        suspend fun composer() = fields().any { !about(it).contains("search", true) }
         if (composer()) return
         click(ClickTask.Click("Message"))
         if (!screen.settle(5000) { composer() }) throw Stop("The chat didn’t open.")
     }
 
     private suspend fun send(text: String) {
-        fun box() = fields().firstOrNull { !it.isShowingHintText && it.text?.toString()?.trim() == text.trim() }
+        suspend fun box() = fields().firstOrNull { !it.isShowingHintText && it.text?.toString()?.trim() == text.trim() }
         if (text.isBlank() || box() == null) throw Stop("The message changed, so I didn’t send it.")
         var buttons = emptyList<Node>()
         screen.settle(2500) {
             buttons =
-                root()?.let { screen.nodes(it) }.orEmpty().filter {
-                    !it.isEditable && it.isEnabled && it.isVisibleToUser && press(it) != null &&
+                page().filter {
+                    !it.isEditable && press(it) != null &&
                         ClickTask.sendButton(it.label(), it.viewIdResourceName.text())
                 }.distinctBy { (press(it) ?: it).rect() }
             buttons.isNotEmpty()
@@ -512,18 +679,24 @@ internal class Clicker(
             .takeWhile { it.windowId == node.windowId && it.isEnabled && !it.isPassword }
             .firstOrNull { it.isVisibleToUser && it.isClickable }
 
-    private fun look(step: ClickTask.Click): List<Target> {
+    private suspend fun look(step: ClickTask.Click): List<Target> = Reading.read { matches(step) }
+
+    private fun matches(step: ClickTask.Click): List<Target> {
         val page = root() ?: return emptyList()
         val area = page.rect()
         val hits =
             screen.nodes(page).mapNotNull { node ->
                 val r = node.rect()
                 if (r.isEmpty || !Rect.intersects(area, r) || !node.isEnabled) return@mapNotNull null
+                // The words Blu just typed are not the result it is looking for.
+                if (node.isEditable && node.typed().isNotEmpty() && Words.same(node.typed(), step.name)) return@mapNotNull null
                 val label = node.label().ifBlank { node.hintText?.toString().orEmpty() }
                 val s = ClickTask.score(label, step.name, node.viewIdResourceName.orEmpty())
                 if (s == 0) null else Triple(node, label, s)
             }
-        if (hits.isEmpty()) return emptyList()
+        if (hits.isEmpty())
+            return if (!Words.search(step.name)) emptyList()
+            else searchOpeners(screen.nodes(page)).take(1).map { Target(it.label().ifBlank { "Search" }, it.rect(), it, true) }
         // A label and the row around it are one control.
         val grouped =
             hits
@@ -658,7 +831,7 @@ internal class Clicker(
         val rect = if (target.node != null) target.node.rect() else target.rect
         if (rect.isEmpty) throw Stop("${target.label} moved. Try again.")
         if (rect != target.rect) screen.cursor.fly(rect)
-        val before = screen.nodes(page).map { it.label() to it.rect() }
+        val before = outline()
         screen.cursor.press()
         screen.acted()
         val node = target.node?.let(::press)
@@ -687,7 +860,7 @@ internal class Clicker(
                 throw Stop("Something is covering ${target.label}.")
         }
         screen.settle(1100) {
-            root()?.let { r -> r.windowId != window || screen.nodes(r).map { it.label() to it.rect() } != before } ?: true
+            outline() != before || root()?.windowId != window
         }
     }
 

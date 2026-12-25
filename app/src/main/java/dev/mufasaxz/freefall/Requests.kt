@@ -298,6 +298,20 @@ sealed interface Request {
 }
 
 object Requests {
+    private val placed = Regex("""(?i)^(.+?)(?: ko)? (?:on|in|from|par|pe|pr|mein|पर|में) (?:the )?([^ ].{1,38}?)(?: app)?$""")
+    private val placedLast = Regex("""(?i)^(.+?) (?:ko|को) (.{2,38}?) (?:par|pe|pr|mein|पर|में)$""")
+    private val placedFirst = Regex("""(?i)^(.{2,38}?) (?:par|pe|pr|mein|पर|में) (.+?)(?: ko| को)?$""")
+
+    /** “Nova Lane on Sparkgram” is a name and the app to look in. */
+    internal fun onApp(text: String): Pair<String, String?> {
+        placedLast.matchEntire(text.trim())?.let { return it.groupValues[1] to it.groupValues[2] }
+        placed.matchEntire(text.trim())?.let {
+            if (!Regex("(?i) (?:par|pe|pr|mein|पर|में) ").containsMatchIn(text)) return it.groupValues[1] to it.groupValues[2]
+        }
+        placedFirst.matchEntire(text.trim())?.let { return it.groupValues[2] to it.groupValues[1] }
+        return text to null
+    }
+
     internal const val mobileMessenger =
         """(?:what['’]?s ?(?:app|aap|up)(?: business)?|whatapp|whats|wa|w ?p|tele ?gram|tell a gram|telly ?gram|tela ?gram|tg)"""
     private const val chatApp = """(?:$mobileMessenger|${SocialApps.names})"""
