@@ -80,7 +80,7 @@ class CloudVoiceTest {
             assertNull(CloudVoice.cleanTranscript("Open\\nContacts".replace("\\n", "\n")))
             assertNull(CloudVoice.cleanTranscript("x".repeat(513)))
         } finally {
-            CloudVoice.disconnect()
+            ModelSession.current = null
         }
     }
 

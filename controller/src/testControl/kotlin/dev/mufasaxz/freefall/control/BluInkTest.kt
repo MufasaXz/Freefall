@@ -167,6 +167,45 @@ class BluInkTest {
         assertEquals(listOf(CloudVoice.HYDROGEN, "gpt-5.4-mini"), bodies.map { it.getString("model") })
     }
 
+    private val page = (0 until 9).joinToString(",") { "[4,2,${it * 9},8,${it * 9 + 6},70]" }
+
+    @Test
+    fun aDrawingThatIsCutShortKeepsItsFinishedStrokes() {
+        connect(ModelProvider.GEMINI, events("""{"draw":[$page,[3,2,5"""))
+        assertEquals(9, BluInk().draw("a harbour")?.size)
+    }
+
+    @Test
+    fun aThinDrawingIsTriedOnTheOtherProviderAndTheFullerOneWins() {
+        val rich = connect(ModelProvider.OPENAI, events("""{"draw":[$page]}"""))
+        val thin = connect(ModelProvider.GEMINI, events("""{"draw":[[4,2,8,8,90,90]]}"""), install = false)
+        ModelSession.connect(thin)
+        assertEquals(listOf(rich), ModelSession.standby)
+        assertEquals(9, BluInk().draw("a harbour", { it.size >= 8 })?.size)
+        assertEquals(2, bodies.size)
+        // A thin page doesn't count as a failed provider.
+        assertSame(thin, ModelSession.current)
+        bodies.clear()
+        assertEquals("nothing better was available", 9, BluInk().draw("a harbour", { false })?.size)
+    }
+
+    @Test
+    fun theOnlyProviderTriesItsStrongModelAndThenItsQuickOne() {
+        connect(ModelProvider.OPENAI, events("""{"draw":[[4,2,8,8,90,90]]}"""))
+        ModelSession.current!!.artModel = "gpt-5.4"
+        assertEquals(1, BluInk().draw("a harbour", { false })?.size)
+        assertEquals(listOf("gpt-5.4", "gpt-5.4-mini"), bodies.map { it.getString("model") })
+    }
+
+    @Test
+    fun aRateLimitedProviderPassesTheDrawingOn() {
+        val spare = connect(ModelProvider.OPENAI, events("""{"draw":[$page]}"""))
+        ModelSession.connect(connect(ModelProvider.GEMINI, """{"error":{"code":"rate_limit_exceeded"}}""", false, 429, install = false))
+        assertEquals(9, BluInk().draw("a harbour")?.size)
+        assertSame(spare, ModelSession.current)
+        assertEquals(2, bodies.size)
+    }
+
     @Test
     fun cancellationOrDisconnectionDropsTheRestOfTheStream() {
         val reply = events("""{"draw":[[4,2,8,8,90,90]""", ",[3,5,10,50,20,30]]}")

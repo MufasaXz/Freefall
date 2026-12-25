@@ -12,7 +12,10 @@ import org.json.*
  * Session-bound recognition, speech and search. Keys only travel to the chosen provider's fixed
  * HTTPS host.
  */
-class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
+class CloudVoice
+internal constructor(private val service: Provider, private val bound: ModelSession?) {
+    constructor(service: Provider = provider ?: Provider.GEMINI) : this(service, null)
+
     enum class Provider(val label: String, val url: String, val keys: String) {
         GEMINI(
             "Gemini",
@@ -33,7 +36,8 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 }
     }
 
-    private val original = connectedSession()
+    private val original = bound ?: connectedSession()
+    @Volatile private var painter: CloudVoice? = null
     @Volatile private var replacement: CloudVoice? = null
     @Volatile private var fallbackModel: String? = null
     @Volatile private var images: List<String> = emptyList()
@@ -44,6 +48,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     fun cancel() {
         cancelled = true
         call?.cancel()
+        painter?.cancel()
         replacement?.cancel()
     }
 
@@ -76,6 +81,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         request: Request,
         search: Boolean = false,
         image: Boolean = false,
+        patience: Long = 0,
     ): JSONObject {
         val transport =
             when {
@@ -84,6 +90,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 else -> client
             }
         val handle = transport.newCall(request)
+        if (patience > 0) handle.timeout().timeout(patience, TimeUnit.SECONDS)
         call = handle
         check(!cancelled)
         return try {
@@ -110,6 +117,9 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 if (source.request(limit + 1)) throw Failure("The provider returned too much data.")
                 JSONObject(source.readUtf8())
             }
+        } catch (e: java.io.InterruptedIOException) {
+            if (cancelled) throw e
+            throw Failure("${service.label} took too long. Try again.", 408)
         } finally {
             call = null
         }
@@ -119,14 +129,29 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         val detail: String,
         internal val status: Int = 0,
         internal val quota: Boolean = false,
-    ) : Exception()
+    ) : Exception() {
+        internal val error
+            get() =
+                when (status) {
+                    401,
+                    403 -> PlannerError.KEY
+                    408 -> PlannerError.TIMEOUT
+                    429 -> PlannerError.LIMIT
+                    in 500..599 -> PlannerError.TEMPORARY
+                    else -> null
+                }
+
+        /** Turned down before anything was produced, so another provider can take the request. */
+        internal val movable
+            get() = quota || error != null
+    }
 
     private fun exhausted(status: Int) =
         Failure("${service.label} quota is empty. Check AI & models in Settings.", status, true)
 
     /**
-     * Rebuild a rejected request on its backup provider, with that provider's own credentials. No
-     * replay for ambiguous errors, completed actions, cancellation, or a user changing keys.
+     * Rebuild a rejected request on the next connected provider, with that provider's own
+     * credentials. No replay for refusals, completed actions, cancellation, or a user changing keys.
      */
     internal fun <T> withBackup(voice: Boolean = false, request: CloudVoice.() -> T): T {
         val first = original ?: throw Failure("Connect AI in Settings.")
@@ -134,31 +159,36 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         if (voice) check(!cancelled && client.validRecording())
         if (cancelled || !client.stillConnected() || client.service != provider)
             throw Failure("Your connection changed. Try again.")
-        try {
-            return client.request()
-        } catch (failure: Failure) {
-            if (
-                !failure.quota ||
-                    cancelled ||
-                    !client.stillConnected() ||
-                    voice && !client.validRecording()
-            )
-                throw failure
-            val next = Quota.promote(client.original ?: first) ?: throw failure
-            val backup = CloudVoice()
-            replacement = backup
-            if (
-                cancelled ||
-                    backup.original !== next ||
-                    !backup.stillConnected() ||
-                    voice && !backup.validRecording()
-            )
-                throw failure
+        var active = client
+        val tried = mutableSetOf(client.original)
+        while (true) {
             try {
-                return backup.request()
-            } catch (retry: Failure) {
-                if (retry.quota && !cancelled && backup.stillConnected()) Quota.promote(next)
-                throw retry
+                return active.request()
+            } catch (failure: Failure) {
+                if (
+                    !failure.movable ||
+                        bound != null ||
+                        cancelled ||
+                        !active.stillConnected() ||
+                        voice && !active.validRecording()
+                )
+                    throw failure
+                val error = failure.error ?: PlannerError.LIMIT
+                Quota.promote(
+                    requireNotNull(active.original),
+                    Quota.rest(error, failure.quota) ?: 60_000L,
+                    Quota.reason(error, failure.quota),
+                )
+                val next = CloudVoice()
+                if (
+                    cancelled ||
+                        !tried.add(next.original) ||
+                        !next.stillConnected() ||
+                        voice && !next.validRecording()
+                )
+                    throw failure
+                replacement = next
+                active = next
             }
         }
     }
@@ -195,7 +225,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
                 imageModels = this@CloudVoice.images
             }
         synchronized(ModelSession) {
-            if (!backup) ModelSession.current = candidate
+            if (!backup) ModelSession.connect(candidate)
             else {
                 val active =
                     original?.takeIf { stillConnected() }
@@ -393,7 +423,9 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
 
     fun stillConnected(): Boolean =
         !cancelled &&
-            (replacement?.stillConnected() ?: (original != null && connectedSession() === original))
+            (replacement?.stillConnected()
+                ?: if (bound != null) ModelSession.held(bound)
+                else original != null && connectedSession() === original)
 
     val switched
         get() = replacement != null
@@ -427,14 +459,19 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         }
     }
 
-    private fun imageResult(prompt: String, jpeg: ByteArray?, generate: Boolean): JSONObject {
-        if (!stillConnected() || provider != service)
+    private fun imageResult(
+        prompt: String,
+        jpeg: ByteArray?,
+        generate: Boolean,
+        patience: Long = 0,
+    ): JSONObject {
+        if (!stillConnected() || serviceFor(original) != service)
             throw Failure("Connect an AI provider in Settings.")
         val config = requireNotNull(original).config
         fun request(model: String, imageId: String? = null): JSONObject {
             val body = imageRequest(config.token, model, prompt, jpeg, generate, imageId)
             check(stillConnected())
-            return execute(body, search = !generate, image = generate)
+            return execute(body, search = !generate, image = generate, patience = patience)
         }
         // A model rejection precedes generation. Never replay a timeout, an accepted job,
         // a quota response or a refusal on another image model.
@@ -464,12 +501,36 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
     }
 
     /** Only sent when the user explicitly requests an image or an edit. */
-    fun generateImage(prompt: String, jpeg: ByteArray? = null): ByteArray = withBackup {
-        generateImageOnce(prompt, jpeg)
+    /**
+     * Image models have their own allowance, often none on a free key. Running out of it says
+     * nothing about chat, so only image requests skip that provider for a while.
+     */
+    fun generateImage(prompt: String, jpeg: ByteArray? = null, patience: Long = 0): ByteArray {
+        if (!stillConnected()) throw Failure("Connect an AI provider in Settings.")
+        val now = android.os.SystemClock.elapsedRealtime()
+        val connected = ModelSession.choices().flatMap { listOfNotNull(it, it.backup) }.distinct()
+        var failure: Failure? = null
+        for (session in connected) {
+            val provider = serviceFor(session) ?: continue
+            if (session.imageRestUntil > now) continue
+            check(!cancelled)
+            val client = CloudVoice(provider, session)
+            painter = client
+            try {
+                return client.generateImageOnce(prompt, jpeg, patience)
+            } catch (e: Failure) {
+                if (!e.movable || cancelled) throw e
+                session.imageRestUntil = now + if (e.quota) 30 * 60_000L else 60_000L
+                failure = e
+            } finally {
+                painter = null
+            }
+        }
+        throw failure ?: Failure("Your image models reached their limit. Try again later.", 429)
     }
 
-    private fun generateImageOnce(prompt: String, jpeg: ByteArray?): ByteArray {
-        val image = ImageRequests.image(service, imageResult(prompt, jpeg, true))
+    private fun generateImageOnce(prompt: String, jpeg: ByteArray?, patience: Long): ByteArray {
+        val image = ImageRequests.image(service, imageResult(prompt, jpeg, true, patience))
         check(stillConnected())
         return image
     }
@@ -802,9 +863,15 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         private val planners = listOf("gpt-5.4-mini", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini")
 
         private fun connectedSession() =
-            ModelSession.current?.takeIf {
-                it.homeRequests && it.config.isValid && it.config.token.isNotBlank()
-            }
+            ModelSession.current?.takeIf(::usable)
+                ?: ModelSession.standby.firstOrNull { !it.resting && usable(it) }
+
+        // Speech, photos and search need Gemini or OpenAI, even when another provider is first.
+        private fun usable(session: ModelSession) =
+            serviceFor(session) != null &&
+                session.homeRequests &&
+                session.config.isValid &&
+                session.config.token.isNotBlank()
 
         @Volatile var quotaNotice: ((String) -> Unit)? = null
 
@@ -844,7 +911,7 @@ class CloudVoice(private val service: Provider = provider ?: Provider.GEMINI) {
         }
 
         fun disconnect() {
-            if (connected) ModelSession.current = null
+            connectedSession()?.let(ModelSession::drop)
         }
 
         fun microphone(owner: Any, active: Boolean) = BluControl.capture(owner, active)

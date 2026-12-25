@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -63,6 +64,13 @@ internal class ModelSession(
     // Freefall Home explains automatic request routing on its Connect page.
     @Volatile internal var backup: ModelSession? = null
     internal var quotaReported = false
+    /** A stronger model from the same key, for drawings only. */
+    @Volatile internal var artModel: String? = null
+    // Uptime until which this provider, or only its image models, is left alone after a failure.
+    @Volatile internal var restUntil = 0L
+    @Volatile internal var imageRestUntil = 0L
+    // Where work in progress continues after an automatic switch.
+    @Volatile internal var successor: ModelSession? = null
     @Volatile internal var homeRequests = false
     @Volatile internal var voiceConsent = false
     @Volatile internal var fallbackModel: String? = null
@@ -89,11 +97,40 @@ internal class ModelSession(
     @Volatile var requests = 0
         private set
 
-    fun newRequest(onSwitch: ((ModelSession) -> Unit)? = null) =
-        PlannerClient(config, transport, fallbackModel, muse = muse, onQuota = {
-            val next = Quota.promote(this)
-            if (next != null) onSwitch?.invoke(next)
-        }).also { requests++ }
+    internal val resting get() = SystemClock.elapsedRealtime() < restUntil
+
+    /** This connection, or the one Blu moved the work to when it failed. */
+    internal fun following(): ModelSession {
+        var session = this
+        repeat(12) { session = session.successor ?: return session }
+        return session
+    }
+
+    /** False once someone changes or disconnects the provider. An automatic switch keeps it true. */
+    internal val inUse get() = tasks === following()
+
+    fun newRequest(drawing: Boolean = false): PlannerClient {
+        val session = following()
+        if (session !== this) return session.newRequest(drawing)
+        val art = artModel?.takeIf { drawing }
+        val chosen = if (art == null) config else with(config) {
+            PlannerConfig(baseUrl, art, token, noThinking, provider, account, effort)
+        }
+        requests++
+        return PlannerClient(chosen, transport, fallbackModel ?: config.model.takeIf { art != null },
+            muse = muse, rotate = ::rotate)
+    }
+
+    /** Another provider for a request that was turned down before it produced anything. */
+    private fun rotate(error: PlannerError, empty: Boolean, turn: AgentTurn?, labels: Boolean): PlannerClient? {
+        val rest = Quota.rest(error, empty) ?: return null
+        // Screen contents only go to a provider the person allowed to read them.
+        val screen = labels || turn?.screen != null || turn != null && !turn.standalone
+        val next = Quota.promote(this, rest, Quota.reason(error, empty)) {
+            !screen || (it.access != ScreenAccess.GOAL) == (access != ScreenAccess.GOAL)
+        } ?: return null
+        return next.newRequest()
+    }
 
     fun liveRequest(offer: String): okhttp3.Call {
         check(current === this && access != ScreenAccess.GOAL)
@@ -131,12 +168,68 @@ internal class ModelSession(
             old?.transport?.close()
         }
 
+        // Other connected providers, in the order they are tried.
+        private val spares = java.util.concurrent.CopyOnWriteArrayList<ModelSession>()
+        internal val standby: List<ModelSession> get() = spares
+
+        internal fun held(session: ModelSession) =
+            session === paired || session === current || session in spares || session === current?.backup
+
+        /** Everything connected that can take a request now, the chosen one first. */
+        internal fun choices(): List<ModelSession> =
+            (listOfNotNull(paired, current) + spares.filterNot { it.resting }).distinct()
+                .filter { it.config.isValid && !it.config.isRealtime }
+
+        /** Uses [session] first and keeps a different provider connected behind it. */
+        @Synchronized internal fun connect(session: ModelSession) {
+            val old = current
+            spares.remove(session)
+            session.restUntil = 0L
+            spares.filter { it.config.provider == session.config.provider }.forEach(::release)
+            if (old != null && old !== session && old.config.provider != session.config.provider &&
+                !old.config.phone && !old.config.isRealtime) spares.add(0, old)
+            current = session
+        }
+
+        /** Disconnects one provider. The next one, if any, takes over. */
+        @Synchronized internal fun drop(session: ModelSession) {
+            if (session !== current) return release(session)
+            val next = spares.firstOrNull { !it.resting } ?: spares.firstOrNull()
+            if (next == null) current = null
+            else {
+                spares.remove(next)
+                current = next
+            }
+        }
+
+        private fun release(session: ModelSession) {
+            if (!spares.remove(session)) return
+            session.backup = null
+            session.cancelRealtime()
+            session.transport.close()
+        }
+
+        /** Moves from a failed provider to [next]. The failed one stays connected and rests. */
+        @Synchronized internal fun switch(from: ModelSession, next: ModelSession) {
+            spares.remove(next)
+            spares.add(from)
+            current = next
+            from.successor = next
+        }
+
         @Volatile var current: ModelSession? = null
             @Synchronized set(value) {
                 val previous = field
                 if (previous === value) return
                 field = value
+                value?.successor = null
+                if (value == null) spares.toList().forEach(::release)
                 if (previous != null) LiveCallService.revoke(previous)
+                if (previous != null && previous in spares) {
+                    previous.earlyPlanning = false
+                    previous.cancelRealtime()
+                    return
+                }
                 previous?.backup = null
                 previous?.earlyPlanning = false
                 previous?.cancelRealtime()
@@ -305,7 +398,7 @@ class ModelSettings : Activity() {
                 visibility = if (ModelSession.current == null) View.GONE else View.VISIBLE
                 setOnClickListener {
                     agentScreenAccess = false
-                    ModelSession.current = null
+                    ModelSession.current?.let(ModelSession::drop)
                     finish()
                 }
             }
@@ -501,7 +594,7 @@ class ModelSettings : Activity() {
                     } else if (!blank() && rates == null) {
                         note.setText(R.string.model_bad_rates)
                     } else {
-                        ModelSession.current = ModelSession(config, rates).apply { homeRequests = provider.router }
+                        ModelSession.connect(ModelSession(config, rates).apply { homeRequests = provider.router })
                         key.text.clear()
                         finish()
                     }
@@ -736,7 +829,7 @@ class ModelSettings : Activity() {
                         showModels(catalog.models, onDismiss = { pending?.close() }) { selected ->
                             val connection = pending ?: return@showModels
                             pending = null
-                            ModelSession.current = ModelSession(config(selected.id, selected.effort), null, connection)
+                            ModelSession.connect(ModelSession(config(selected.id, selected.effort), null, connection))
                             finish()
                         }
                     }
@@ -765,10 +858,10 @@ class ModelSettings : Activity() {
             line(button(R.string.sign_in_out, R.id.model_reset, rose).apply {
                 setOnClickListener {
                     cancelLookup()
-                    if (ModelSession.current?.config?.account === account) {
-                        agentScreenAccess = false
-                        ModelSession.current = null
-                    }
+                    val signedIn = (listOfNotNull(ModelSession.current) + ModelSession.standby)
+                        .filter { it.config.account === account }
+                    if (signedIn.isNotEmpty()) agentScreenAccess = false
+                    signedIn.forEach(ModelSession::drop)
                     worker.execute {
                         val message = try {
                             account.signOut()

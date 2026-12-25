@@ -43,6 +43,8 @@ Say “Hey Blu, what is a mitochondrion?” or type a greeting to start a conver
 
 **AgentRouter** checks your key against the [AgentRouter](https://agentrouter.org/) catalogue and selects a free chat model. For a new key, use Freefall as the name and select No expiration. OpenRouter preselects those options in the browser. Freefall keeps provider keys in memory for the session. **ChatGPT** supports account sign-in or an OpenAI API key. Use a Gemini or OpenAI key for photo analysis, image generation and web price comparisons. Availability, billing and quotas vary by service.
 
+You can connect more than one provider. The newest one is used first and the others wait behind it. If the first one runs out, hits a limit, times out or rejects its key, Blu moves the request to the next one and tells you. A provider only receives screen contents if you allowed it to read screens.
+
 <p align="center"><img src="providers-day.png" width="225" alt="Provider choices in Day mode"> <img src="muse-setup.png" width="225" alt="QR, file and Bluetooth setup for Muse"> <img src="agentrouter-setup.png" width="225" alt="AgentRouter setup"></p>
 
 **Local voice** works independently of a Google account. When available, the Android on-device recognizer shows partial results, allows a pause between words and tries the phone’s other recognizer once if a language pack is missing or nothing was heard. The other recognizer is only used while **Online English speech** is on. Android 13 and later may offer a missing language pack. Tap a transcript on Home to correct it.

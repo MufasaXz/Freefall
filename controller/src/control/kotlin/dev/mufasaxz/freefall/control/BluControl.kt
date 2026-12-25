@@ -40,7 +40,7 @@ object BluControl {
     fun options(context: Context) = Intent(context, PipSettings::class.java)
     val modelName get() = ModelSession.tasks?.config?.model
     val keyModelName get() = ModelSession.current?.config?.model
-    val accountName get() = when (ModelSession.current?.takeIf { it.homeRequests || it.config.account != null || it.config.provider.router && it.config.isValid }?.config?.provider) {
+    private fun name(session: ModelSession?) = when (session?.takeIf { it.homeRequests || it.config.account != null || it.config.provider.router && it.config.isValid }?.config?.provider) {
         ModelProvider.CHATGPT -> "ChatGPT"
         ModelProvider.AGENTROUTER -> "AgentRouter"
         ModelProvider.OPENROUTER -> "OpenRouter"
@@ -48,10 +48,19 @@ object BluControl {
         ModelProvider.OPENAI -> "OpenAI"
         else -> null
     }
+    val accountName get() = name(ModelSession.current)
+    /** Other connected providers. Blu moves to one of these when the first one fails. */
+    val standbyNames get() = ModelSession.standby.mapNotNull(::name)
+    private fun standby(name: String) = ModelSession.standby.firstOrNull { name(it) == name }
+    fun standbyModel(name: String) = standby(name)?.config?.model
+    fun useFirst(name: String) { standby(name)?.let(ModelSession::connect) }
+    fun disconnect(name: String) { standby(name)?.let(ModelSession::drop) }
+    /** Everyone who would receive the screen, for the question that asks about it. */
+    val readerNames get() = (listOfNotNull(accountName ?: modelName) + standbyNames).distinct().joinToString(" and ")
     val museReady get() = ModelSession.tasks?.config?.provider == ModelProvider.MUSE
     fun muse(send: (suspend (String) -> String?)?, controls: Boolean = false) = ModelSession.useMuse(send, controls)
     fun chatGpt(context: Context) = Intent(context, ModelSettings::class.java).setAction("dev.mufasaxz.freefall.control.CHATGPT_LOGIN")
-    fun forgetProvider() { ModelSession.current = null }
+    fun forgetProvider() { ModelSession.current?.let(ModelSession::drop) }
     val connected get() = ControlService.connected != null
     val busy get() = ControlService.connected?.busy == true || LiveCallService.active
     fun cancellation(): (() -> Unit)? = ControlService.connected?.cancellation()
@@ -82,8 +91,8 @@ object BluControl {
     }
 
     /** Whether the connected model may read the controls of the app in front. */
-    fun readsScreen(context: Context) = context.screenReaderAllowed()
-    fun allowScreen(context: Context) { context.agentScreenAccess = true }
+    fun readsScreen(context: Context) = context.screenReaderAllowed() && context.standbyReadersAllowed()
+    fun allowScreen(context: Context) = context.allowAllReaders()
 
     fun submit(text: String): Boolean {
         val service = ControlService.connected ?: return false

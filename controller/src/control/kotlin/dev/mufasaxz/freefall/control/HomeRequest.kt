@@ -45,11 +45,11 @@ class HomeRequest(
         pending = stopRequest
         report(getString(R.string.model_pending, session.config.model))
         kotlin.concurrent.thread(name = "Blu request") {
-            val result = runCatching { if (ModelSession.tasks === session) request() else null }.getOrNull()
+            val result = runCatching { if (session.inUse) request() else null }.getOrNull()
             runOnUiThread {
                 if (pending !== stopRequest) return@runOnUiThread
                 pending = null
-                if (!hasWindowFocus() || !promptUnlocked() || ModelSession.tasks !== session || result == null) {
+                if (!hasWindowFocus() || !promptUnlocked() || !session.inUse || result == null) {
                     report(getString(R.string.model_cancelled))
                     return@runOnUiThread
                 }
@@ -116,7 +116,7 @@ class HomeRequest(
         val token = version
         fun launch() {
             if (token == version && promptUnlocked() && !isFinishing && !isDestroyed &&
-                ModelSession.tasks === session && SystemClock.elapsedRealtime() - shown in 0 until Session.LIFETIME_MS) {
+                session.inUse && SystemClock.elapsedRealtime() - shown in 0 until Session.LIFETIME_MS) {
                 try {
                     startActivity(destination.intent(this))
                     report(getString(R.string.handoff_result))

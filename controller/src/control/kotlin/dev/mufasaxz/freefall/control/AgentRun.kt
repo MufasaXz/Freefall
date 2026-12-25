@@ -77,10 +77,11 @@ internal class AgentRun(
     private fun text(id: Int, vararg args: Any) = service.getString(id, *args)
     private val heading get() = if (call != null) text(R.string.call_title)
         else if (live) text(R.string.agent_live_active, model.config.model.removePrefix("realtime/"))
-        else model.config.model
+        else model.following().config.model
     private val pauseButton get() = if (call == null) R.string.pause else R.string.stop
-    private fun valid() = active && ModelSession.tasks === model && service.agentScreenAccess == consent &&
-        (!vision || service.agentVision) && (!live || service.agentLive) && elapsedRealtime() - began < MAX_RUN_MS
+    private fun valid() = active && model.inUse && service.agentScreenAccess == consent &&
+        (!vision || service.agentVision || model.following() !== model) &&
+        (!live || service.agentLive) && elapsedRealtime() - began < MAX_RUN_MS
 
     private fun connect() {
         if (!model.config.isValid) return
@@ -276,7 +277,7 @@ internal class AgentRun(
         if (!guard()) return
         screen = fresh
         if (finishSearch(fresh)) return
-        if (vision && fresh.source.visionSafe) {
+        if (vision && service.agentVision && fresh.source.visionSafe) {
             feed?.imageFor(fresh)?.let { return plan(it) }
             feed?.follow(null)
             val token = generation
@@ -539,9 +540,9 @@ internal class AgentRun(
             if (call != null) return finish(action.text, PipMood.DONE)
             present(continueVoice = true) {
                 answer.show(action, placement) { next ->
-                    ModelSession.tasks === model && service.agentScreenAccess == consent &&
+                    model.inUse && service.agentScreenAccess == consent &&
                         (!vision || service.agentVision) && (!live || service.agentLive) &&
-                        service.beginAgent(next, model, origin.windowId, previous = PreviousExchange(goal, action.text))
+                        service.beginAgent(next, model.following(), origin.windowId, previous = PreviousExchange(goal, action.text))
                 }
             }
         }
