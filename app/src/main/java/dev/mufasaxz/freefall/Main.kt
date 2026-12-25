@@ -1354,8 +1354,7 @@ class Main : ComponentActivity() {
                         "muse",
                         "router" -> showPage("providers")
                         "providers" -> showPage(if (onboarding) "controls" else aiParent())
-                        "character" -> showPage("welcome")
-                        "setup" -> showPage("character")
+                        "setup" -> showPage("welcome")
                         "controls" -> showPage("access")
                         "access" ->
                             showPage(if (prefs.getBoolean("setup", false)) "settings" else "setup")
@@ -1762,7 +1761,6 @@ class Main : ComponentActivity() {
         if (next == "home" && prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
         when (next) {
             "welcome" -> welcome()
-            "character" -> characterStep()
             "setup" -> languageStep()
             "access" -> voiceStep()
             "controls" -> controlsStep()
@@ -1826,7 +1824,7 @@ class Main : ComponentActivity() {
             content.translationY = 0f
             return
         }
-        if (next == "home" || next in setOf("character", "setup", "access", "controls", "providers")) {
+        if (next == "home" || next in setOf("setup", "access", "controls", "providers")) {
             content.alpha = 1f
             content.translationY = 0f
             var order = 0
@@ -1965,7 +1963,7 @@ class Main : ComponentActivity() {
                 prefs.edit().putBoolean("metBlu9", true).apply()
                 showPage(
                     when {
-                        !known -> "character"
+                        !known -> "setup"
                         !prefs.contains("handsFree") -> "access"
                         else -> "home"
                     }
@@ -2001,10 +1999,10 @@ class Main : ComponentActivity() {
             LinearLayout.LayoutParams(0, -2, 1f),
         )
         bar.addView(narrationControl(accent))
-        bar.addView(label("Step ${index + 1} of 5", 14, muted, true))
+        bar.addView(label("Step ${index + 1} of 4", 14, muted, true))
         add(bar, gap = 0)
         val progress = LinearLayout(this)
-        repeat(5) { i ->
+        repeat(4) { i ->
             progress.addView(
                 View(this).apply {
                     background =
@@ -2029,14 +2027,7 @@ class Main : ComponentActivity() {
             )
         }
         add(progress, gap = 6)
-        if (index == 0) {
-            narrate(Persona.of(sky.voice).hello, 420L)
-            space()
-            center(heading, 30, fg, true).accessibilityHeading()
-            center(body, 16, muted)
-            return
-        }
-        if (index == 4) {
+        if (index == 3) {
             narrate(
                 "Choose one service for me to use. You can connect another later in Settings.",
                 460L,
@@ -2048,15 +2039,15 @@ class Main : ComponentActivity() {
         }
         val hint =
             when (index) {
-                1 -> "Where do you live?"
-                2 -> "Talk or type. You decide."
+                0 -> "Where do you live?"
+                1 -> "Talk or type. You decide."
                 else -> "Want help in other apps?"
             }
         narrate(
             when (index) {
-                1 ->
+                0 ->
                     "Tell me where you live, so I can understand your accent and show local prices."
-                2 -> "Talk or type. To wake me by voice, turn on hands-free."
+                1 -> "Talk or type. To wake me by voice, turn on hands-free."
                 else ->
                     "Screen assistance lets me read and tap controls when you ask. You can skip it or watch the setup guide."
             },
@@ -2066,7 +2057,7 @@ class Main : ComponentActivity() {
             BluIntro(this, false).apply {
                 onReaction = ::tickleLine
                 this@Main.art = this
-                lesson = index
+                lesson = index + 1
                 tip = hint
                 contentDescription = hint
             },
@@ -2133,28 +2124,18 @@ class Main : ComponentActivity() {
         if (change) sky.session?.changeAccent()
     }
 
-    private fun characterStep() {
-        step(0, "Choose your assistant", "They can do the same things. The look and voice change.", "welcome")
-        space()
-        add(CharacterPicker(this, Persona.of(sky.voice), ::wear), gap = 22)
-        space()
-        center("Change this any time. Say “Switch to Ultron” or “Switch to Blu”.", 14, muted)
-        button("Continue", true) { showPage("setup") }
-    }
-
     /** Changes the figure, colours and voice together. */
     internal fun wear(who: Persona) {
         if (who.id == sky.voice) return sky.generatedReply(who.hello)
         endSpeech()
         sky.become(who)
         lastNarrated = ""
-        // The new page greets the person itself during setup.
-        introduce = page != "character"
+        introduce = true
         recreate()
     }
 
     private fun languageStep() {
-        step(1, "Where are you?", "This sets your accent, stores and currency.", "character")
+        step(0, "Where are you?", "This sets your accent, stores and currency.", "welcome")
         var code = Regions.selected(sky)
         add(
             CountryList(this, code) {
@@ -2177,7 +2158,7 @@ class Main : ComponentActivity() {
     private fun voiceStep() {
         val first = !prefs.getBoolean("setup", false)
         if (first) {
-            step(2, "Talk to Blu", "Type, tap the mic or use a wake name.", "setup")
+            step(1, "Talk to Blu", "Type, tap the mic or use a wake name.", "setup")
         } else {
             nav("Settings") { showPage("settings") }
             title("Voice & access")
@@ -2242,7 +2223,7 @@ class Main : ComponentActivity() {
     }
 
     private fun controlsStep() {
-        step(3, "Help in other apps", "Let Blu work on screen. This is optional.", "access")
+        step(2, "Help in other apps", "Let Blu work on screen. This is optional.", "access")
         space()
         screenOptions()
         space()
@@ -3623,7 +3604,7 @@ class Main : ComponentActivity() {
 
     private fun chooseProvider() {
         if (onboarding)
-            step(4, "Choose your AI", "Connect one provider to start using Blu.", "controls")
+            step(3, "Choose your AI", "Connect one provider to start using Blu.", "controls")
         else {
             nav("Back") { showPage(aiParent()) }
             title("Connect AI")
@@ -4601,7 +4582,7 @@ class Main : ComponentActivity() {
             behavior.setting(
                 R.drawable.shield,
                 "Preview before acting",
-                "Show a preview for routine actions on this phone and paired phones. Blu still checks unclear targets.",
+                "Ask before Blu sends, types or taps. When off, Blu only asks if a name is unclear or it involves money, passwords or deleting.",
                 "review",
             )
             behavior.setting(R.drawable.phones, "Phone tools", sky.connections) {

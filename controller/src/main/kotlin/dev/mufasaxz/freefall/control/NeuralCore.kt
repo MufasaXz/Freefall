@@ -7,7 +7,6 @@ package dev.mufasaxz.freefall.control
 
 import android.animation.ValueAnimator
 import android.graphics.*
-import android.os.SystemClock
 import kotlin.math.*
 
 /** A red cloud of grains around a web of firing neurons. It unfolds as it thinks and ripples as it listens. */
@@ -78,7 +77,7 @@ class NeuralCore {
     }
 
     /** Folds a grain into curling sheets as [morph] grows, then turns it toward the viewer. */
-    private fun place(x0: Float, y0: Float, z0: Float, morph: Float, phase: Float, yaw: Float, pitch: Float) {
+    private fun place(x0: Float, y0: Float, z0: Float, morph: Float, phase: Float) {
         var x = x0
         var y = y0
         var z = z0
@@ -93,86 +92,134 @@ class NeuralCore {
             x = turned + morph * .42f * sin(1.3f * y + phase + .7f * z)
             y += morph * .22f * sin(1.1f * z - phase + x)
         }
-        val x1 = x * cos(yaw) + z * sin(yaw)
-        val z1 = -x * sin(yaw) + z * cos(yaw)
-        val z2 = y * sin(pitch) + z1 * cos(pitch)
+        val x1 = x * yawCos + z * yawSin
+        val z1 = -x * yawSin + z * yawCos
+        val z2 = y * pitchSin + z1 * pitchCos
         val near = 3.4f / (3.4f - z2)
         point[0] = x1 * near
-        point[1] = (y * cos(pitch) - z1 * sin(pitch)) * near
+        point[1] = (y * pitchCos - z1 * pitchSin) * near
         point[2] = z2
+    }
+
+    // Every motion adds up its own small steps, so a change of speed never makes the orb jump.
+    private var last = 0L
+    private var clock = 6f
+    private var spin = 2f
+    private var flow = 2f
+    private var beat = 3f
+    private var ripple = 0f
+    private var work = 0f
+    private var sound = 0f
+    private var yawCos = 1f
+    private var yawSin = 0f
+    private var pitchCos = 1f
+    private var pitchSin = 0f
+
+    private fun advance(effort: Float, voice: Float) {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            work = effort
+            sound = voice
+            return
+        }
+        val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+        val dt = if (last == 0L) 0f else ((now - last) / 1000f).coerceIn(0f, .05f)
+        last = now
+        work += (effort - work) * (1 - exp(-dt * 1.9f))
+        // Sound swells quickly and settles slowly, like breath.
+        sound += (voice - sound) * (1 - exp(-dt * if (voice > sound) 11f else 3.6f))
+        clock += dt * (1 + .5f * work)
+        spin += dt * (.26f + .42f * work + .12f * sound)
+        flow += dt * (.3f + .45f * work)
+        beat += dt * (.5f + 1.3f * work + .8f * sound)
+        ripple += dt * (3.4f + 2.2f * sound)
+    }
+
+    private fun aim(yaw: Float, pitch: Float) {
+        yawCos = cos(yaw)
+        yawSin = sin(yaw)
+        pitchCos = cos(pitch)
+        pitchSin = sin(pitch)
     }
 
     /** [radius] is the resting surface. [effort] is thinking and [voice] is sound heard or spoken, both from 0 to 1. */
     fun draw(canvas: Canvas, x: Float, y: Float, radius: Float, effort: Float = 0f, voice: Float = 0f, turn: Float = 0f) {
         if (radius <= 0f) return
-        val t = if (ValueAnimator.areAnimatorsEnabled()) SystemClock.uptimeMillis() % 3_600_000L / 1000f else 6f
+        advance(effort.coerceIn(0f, 1f), voice.coerceIn(0f, 1f))
+        val t = clock
         val cloud = if (radius > 110f) large else small
-        val morph = .1f + .6f * effort.coerceIn(0f, 1f)
-        val yaw = t * (.32f + .5f * effort) + turn
-        val pitch = .3f * sin(t * .23f)
-        val phase = t * (.35f + .5f * effort)
+        val morph = .13f + .52f * work + .05f * sin(t * .31f)
+        val phase = flow
+        val breath = 1 + .018f * sin(t * 1.15f) + .05f * sound
+        val tilt = .3f * sin(t * .23f)
+        aim(spin + turn, tilt)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(radius, radius)
         light.shader = veil
         canvas.drawCircle(0f, 0f, 1.45f, light)
         glow.shader = haze
-        glow.alpha = (190 + 65 * max(effort, voice)).toInt()
+        glow.alpha = (190 + 65 * max(work, sound)).toInt()
         canvas.drawCircle(0f, 0f, 1.45f, glow)
 
         sizes.fill(0)
         val seed = cloud.seed
         for (i in 0 until cloud.count) {
             val at = i * 6
-            val bx = seed[at]
+            // Deeper layers turn at their own pace, so the cloud flows instead of spinning as one.
+            val slip = (seed[at + 3] * 3.2f + (seed[at + 5] - .5f) * .16f) * spin
+            val slipCos = cos(slip)
+            val slipSin = sin(slip)
+            val bx = seed[at] * slipCos + seed[at + 2] * slipSin
             val by = seed[at + 1]
-            val bz = seed[at + 2]
+            val bz = seed[at + 2] * slipCos - seed[at] * slipSin
             val swell = .1f * sin(2.1f * bx + 1.3f * by + t * .9f) * cos(1.7f * bz - t * .6f) +
                 .065f * sin(3.3f * by - 2.2f * bz + t * 1.1f) +
                 .06f * (1 - by * by) * cos(5 * bx - 3 * bz + t * .7f) +
-                voice * .09f * sin(6 * by + 4 * bx + t * 9)
-            val r = .9f * (1 + swell) * (1 - seed[at + 3])
-            place(bx * r, by * r, bz * r, morph, phase - seed[at + 5] * (.12f + .5f * morph), yaw, pitch)
+                sound * .075f * sin(4.2f * by + 2.6f * bx - ripple)
+            val r = .9f * breath * (1 + swell) * (1 - seed[at + 3])
+            place(bx * r, by * r, bz * r, morph, phase - seed[at + 5] * (.12f + .5f * morph))
             val depth = ((point[2] + 1.2f) / 2.4f).coerceIn(0f, 1f)
             val edge = min(1f, point[0] * point[0] + point[1] * point[1])
             // Lit from the upper left, with a crimson rim where the surface turns away.
             val lit = (-.5f * point[0] - .45f * point[1] + .5f * point[2]).coerceIn(0f, 1f)
             val shade = (.2f + .62f * lit + .24f * depth + .42f * edge * edge) * (.55f + .45f * seed[at + 4]) *
-                (1 + .3f * voice + .25f * effort)
+                (1 + .3f * sound + .25f * work)
             val group = (shade * SHADES.size).toInt().coerceIn(0, SHADES.lastIndex)
             val n = sizes[group]
             groups[group][n] = point[0]
             groups[group][n + 1] = point[1]
             sizes[group] = n + 2
         }
-        grains.strokeWidth = (if (cloud === large) .0165f else .029f).coerceAtLeast(1.1f / radius)
+        val width = (if (cloud === large) .0165f else .029f).coerceAtLeast(1.1f / radius)
         for (i in SHADES.indices) {
+            // Bright grains are nearer, so they are a little larger.
+            grains.strokeWidth = width * (.8f + .42f * i / SHADES.lastIndex)
             grains.color = SHADES[i]
             canvas.drawPoints(groups[i], 0, sizes[i], grains)
         }
 
+        aim((spin + turn) * 1.2f, tilt)
         for (i in 0 until NEURONS) {
-            place(neurons[i * 3], neurons[i * 3 + 1], neurons[i * 3 + 2], morph * .5f, phase, yaw * 1.2f, pitch)
+            place(neurons[i * 3], neurons[i * 3 + 1], neurons[i * 3 + 2], morph * .5f, phase)
             placed[i * 2] = point[0]
             placed[i * 2 + 1] = point[1]
         }
-        val width = grains.strokeWidth
         for (i in links.indices step 2) {
             val a = links[i] * 2
             val b = links[i + 1] * 2
             grains.strokeWidth = width * .62f
             grains.color = 0x70ff3a1e
             canvas.drawLine(placed[a], placed[a + 1], placed[b], placed[b + 1], grains)
-            val beat = t * (.5f + 1.5f * effort + voice) + i * .37f
-            if ((beat.toInt() * 7 + i) % 5 <= 1 + (3 * effort).toInt()) {
-                val u = beat - floor(beat)
+            val along = beat + i * .37f
+            if ((along.toInt() * 7 + i) % 5 <= 1 + (3 * work).toInt()) {
+                val u = along - floor(along)
                 grains.strokeWidth = width * 2.3f
                 grains.color = Color.argb((235 * sin(PI.toFloat() * u)).toInt(), 255, 176, 92)
                 canvas.drawPoint(placed[a] + (placed[b] - placed[a]) * u, placed[a + 1] + (placed[b + 1] - placed[a + 1]) * u, grains)
             }
         }
         glow.shader = heart
-        glow.alpha = (118 + 22 * sin(t * 1.7f) + 110 * max(effort, voice)).toInt().coerceIn(0, 255)
+        glow.alpha = (118 + 22 * sin(t * 1.7f) + 110 * max(work, sound)).toInt().coerceIn(0, 255)
         canvas.drawCircle(0f, 0f, .5f, glow)
         canvas.restore()
     }
@@ -183,7 +230,21 @@ class NeuralCore {
 
         private const val TAU = (2 * PI).toFloat()
         private const val NEURONS = 58
+        // In-between tones keep a grain from flickering as it turns through the light.
         private val SHADES =
             intArrayOf(0x8c4a0508.toInt(), 0xa67a0b0d.toInt(), 0xb8b01614.toInt(), 0xc8e0281c.toInt(), 0xd8ff4a30.toInt(), 0xe6ff8a64.toInt(), 0xf0ffc8ac.toInt())
+                .let { tones ->
+                    IntArray((tones.size - 1) * 3 + 1) { i ->
+                        val a = tones[i / 3]
+                        val b = tones[min(i / 3 + 1, tones.lastIndex)]
+                        var mixed = 0
+                        for (shift in intArrayOf(24, 16, 8, 0)) {
+                            val from = (a ushr shift) and 255
+                            val to = (b ushr shift) and 255
+                            mixed = mixed or ((from + (to - from) * (i % 3) / 3) shl shift)
+                        }
+                        mixed
+                    }
+                }
     }
 }

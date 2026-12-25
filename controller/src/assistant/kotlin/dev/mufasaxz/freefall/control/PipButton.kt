@@ -202,6 +202,8 @@ internal class PipButton(context: Context) : ImageButton(context) {
         canvas.restoreToCount(saved)
         if (stopping) stopBadge(canvas)
         removeCallbacks(redraw)
+        // The orb never holds still. At rest it drifts at a lower rate.
+        if (NeuralCore.chosen) frame = if (mood == PipMood.IDLE) 33L else 16L
         if (animate && frame > 0 && isShown) postDelayed(redraw, frame)
     }
 

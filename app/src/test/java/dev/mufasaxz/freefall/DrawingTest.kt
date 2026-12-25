@@ -72,7 +72,6 @@ class DrawingTest {
         fun click(label: String) = buttons().first { it.text.startsWith(label) }.performClick()
         click("Continue")
         click("Continue")
-        click("Continue")
         click("Continue without")
         dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
         click("Continue")
