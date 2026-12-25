@@ -55,6 +55,18 @@ The [guide](docs/guide.md) covers every command, setup detail and build step.
 
 Android asks for **Accessibility** so Blu can tap for you, and **All files access** so it can search by name. Both are optional. Read the [privacy notes](PRIVACY.md).
 
+<h2 align="center">Support</h2>
+
+<p align="center">Freefall is free and always will be. If Blu has earned a spot on your phone, you can chip in here:</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/sudeepxz"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/donate/kofi-singular_vector.svg" height="56" alt="Support me on Ko-fi"></a>
+</p>
+
+<p align="center">
+  <a href="https://paypal.me/MufasaZx"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/donate/paypal-singular_vector.svg" height="56" alt="Support me on PayPal"></a>
+</p>
+
 ## License
 
 Freefall’s code is available under the [MIT License](LICENSE). Bundled fonts, models and libraries keep their own licenses, included in the app. The APK contains eSpeak NG, which is licensed under GPLv3.
