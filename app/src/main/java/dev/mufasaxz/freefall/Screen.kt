@@ -228,7 +228,7 @@ class Screen : AccessibilityService() {
 
     override fun onServiceConnected() {
         sky.screen = this
-        sky.border.sync()
+        sky.syncStatus()
         sky.update()
     }
 
@@ -241,7 +241,7 @@ class Screen : AccessibilityService() {
         pill = null
         line = null
         sky.screen = null
-        sky.border.sync()
+        sky.syncStatus()
         sky.update()
         super.onDestroy()
     }

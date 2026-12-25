@@ -172,18 +172,16 @@ class FlowTest {
     }
 
     @Test
-    fun listeningWaveFollowsTheSessionInsideFreefall() {
+    fun listeningLeavesTheScreenEdgesClear() {
         val controller = Robolectric.buildActivity(Main::class.java).setup()
         val ui = controller.get()
         val sky = ui.application as Sky
+        val before = (ui.findViewById<View>(android.R.id.content) as android.view.ViewGroup).childCount
         sky.active = true
-        sky.border.sync()
-        sky.border.sync()
-        assertEquals(1, views(ui.window.decorView).count { it is ListeningWave })
+        sky.syncStatus()
+        assertEquals(before, (ui.findViewById<View>(android.R.id.content) as android.view.ViewGroup).childCount)
         sky.active = false
-        sky.border.sync()
-        assertFalse(sky.border.visible)
-        assertFalse(views(ui.window.decorView).any { it is ListeningWave })
+        sky.syncStatus()
         sky.stopListening()
         assertTrue(sky.prefs.getBoolean("voiceStopped", false))
         controller.pause().stop().destroy()

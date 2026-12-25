@@ -276,7 +276,11 @@ class Sky : Application() {
     var active = false
     @Volatile var level = 0f
     internal val liveStatus by lazy { LiveStatus(this) }
-    val border by lazy { WakeBorder(this) }
+    /** Keeps the notification and Blu's small card in step with what is happening. */
+    internal fun syncStatus() {
+        liveStatus.sync()
+        screen?.progress()
+    }
     internal val drawing by lazy { ScreenDrawing(this) }
 
     fun stopListening() {
@@ -708,7 +712,7 @@ class Session : Service() {
         awakeUntil = SystemClock.elapsedRealtime() + followUpMs
         sky.active = true
         preview = false
-        sky.border.sync()
+        sky.syncStatus()
         notification()
         sky.update()
         expire?.cancel()
@@ -731,7 +735,7 @@ class Session : Service() {
                 speechFocus.close()
                 sky.active = false
                 preview = false
-                sky.border.sync()
+                sky.syncStatus()
                 notification()
                 sky.screen?.finishGlow()
                 if (sky.status == "Listening…") sky.show("")
@@ -768,7 +772,7 @@ class Session : Service() {
         val wasActive = sky.active
         sky.active = false
         preview = false
-        sky.border.sync()
+        sky.syncStatus()
         if (wasActive && scope.isActive) notification()
         if (sky.status == "Listening…") sky.status = ""
         sky.engine.cancel()
@@ -802,7 +806,7 @@ class Session : Service() {
             if (!partial && preview) {
                 preview = false
                 sky.active = false
-                sky.border.sync()
+                sky.syncStatus()
                 sky.show("")
             }
             return
@@ -817,12 +821,12 @@ class Session : Service() {
                         if (preview) {
                             preview = false
                             sky.active = false
-                            sky.border.sync()
+                            sky.syncStatus()
                             sky.show("")
                         }
                     }
                 sky.active = true
-                sky.border.sync()
+                sky.syncStatus()
             }
             if (now < awakeUntil) awakeUntil = now + followUpMs
             if (text == lastPartial && sky.status == "Listening…") return
@@ -850,7 +854,7 @@ class Session : Service() {
         if (newWake) {
             getSystemService(Vibrator::class.java)
                 ?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
-            if (sky.ui == null && !sky.border.visible)
+            if (sky.ui == null && sky.screen == null)
                 android.widget.Toast.makeText(
                         this,
                         "Freefall is listening",
