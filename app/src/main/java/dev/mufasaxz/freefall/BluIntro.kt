@@ -162,7 +162,37 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             Shader.TileMode.CLAMP,
         )
 
+    private val dial = RectF()
+
+    /** Ultron sits inside a slow ring of ticks. A bright arc races round while it thinks. */
+    private fun dial(c: Canvas, x: Float, y: Float, t: Float, flight: Float) {
+        val r = min(size * .6f, min(width, height) * .47f) * (1 + .03f * level * listening)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.color = accent
+        paint.strokeWidth = 1.4f * density
+        val turn = if (ValueAnimator.areAnimatorsEnabled()) t * 4f else 0f
+        paint.alpha = ((62 + 120 * max(listening, thought)) * flight).toInt()
+        repeat(120) { i ->
+            val a = Math.toRadians((i * 3f + turn).toDouble())
+            val inner = r * if (i % 10 == 0) .955f else .978f
+            c.drawLine(x + cos(a).toFloat() * inner, y + sin(a).toFloat() * inner, x + cos(a).toFloat() * r, y + sin(a).toFloat() * r, paint)
+        }
+        if (thought > .01f) {
+            dial.set(x - r * .92f, y - r * .92f, x + r * .92f, y + r * .92f)
+            paint.color = 0xffff9a5a.toInt()
+            paint.alpha = (235 * thought * flight).toInt()
+            paint.strokeWidth = 2.4f * density
+            paint.strokeCap = Paint.Cap.ROUND
+            c.drawArc(dial, t * 277f % 360f, 42f, false, paint)
+            paint.strokeCap = Paint.Cap.BUTT
+        }
+        paint.style = Paint.Style.FILL
+        paint.alpha = 255
+    }
+
     private fun atmosphere(c: Canvas, x: Float, y: Float, t: Float, flight: Float) {
+        if (palette == Palette.ULTRON) return dial(c, x, y, t, flight)
         val pulse = if (ValueAnimator.areAnimatorsEnabled()) sin(t * 2.3f) else 0f
         val emphasis = max(listening, thought * .57f)
         c.save()
@@ -298,7 +328,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     private val captions =
         arrayOf(
             "Welcome to FreeFall",
-            "I’m Blu. Just ask me.",
+            sky.named("I’m Blu. Just ask me."),
             "I can open a chat",
             "Or draw on your screen",
         )
@@ -658,13 +688,13 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         c.save()
         c.translate(cx, cy)
         c.scale(pop, pop)
-        paint.color = 0xff808edb.toInt()
+        paint.color = palette.tone(0xff808edb.toInt())
         paint.alpha = 66
         c.drawCircle(left - cx, h * .72f, density * 3.2f * u, paint)
         c.drawRoundRect(-w / 2, -tall / 2, w / 2, tall / 2, tall * .47f, tall * .47f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density * .9f
-        paint.color = 0xffdbdbff.toInt()
+        paint.color = palette.tone(0xffdbdbff.toInt())
         paint.alpha = 52
         c.drawRoundRect(-w / 2, -tall / 2, w / 2, tall / 2, tall * .47f, tall * .47f, paint)
         paint.style = Paint.Style.FILL
@@ -704,13 +734,13 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         c.translate(width * .5f, maxOf(h * .55f, y - h * .67f))
         val pop = .87f + .13f * a + .033f * exp(-((beat - .39f) * 14).pow(2))
         c.scale(pop, pop)
-        paint.color = 0xff808edb.toInt()
+        paint.color = palette.tone(0xff808edb.toInt())
         paint.alpha = (a * 60).toInt()
         c.drawCircle(0f, h * .68f, density * 3.5f, paint)
         c.drawRoundRect(-w / 2, -h / 2, w / 2, h / 2, h * .47f, h * .47f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density * .9f
-        paint.color = 0xffdbdbff.toInt()
+        paint.color = palette.tone(0xffdbdbff.toInt())
         paint.alpha = (a * 46).toInt()
         c.drawRoundRect(-w / 2, -h / 2, w / 2, h / 2, h * .47f, h * .47f, paint)
         paint.style = Paint.Style.FILL

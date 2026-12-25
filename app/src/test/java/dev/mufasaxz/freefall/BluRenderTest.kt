@@ -811,7 +811,7 @@ class BluRenderTest {
         fun tap(label: String) =
             all(root).filterIsInstance<TextView>().first { it.text == label }.performClick()
         for ((index, button) in
-            listOf("Continue", "Continue", "Continue without hands-free", "Continue").withIndex()) {
+            listOf("Continue", "Continue", "Continue", "Continue without hands-free", "Continue").withIndex()) {
             tap(button)
             root.measure(
                 View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
@@ -827,7 +827,7 @@ class BluRenderTest {
             all(root).filterIsInstance<BluIntro>().forEach { it.timeline = { 1.1f } }
             render("step${index+1}", 720, 1536, root::draw)
             assertNotNull(
-                all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 4" }
+                all(root).filterIsInstance<TextView>().first { it.text == "Step ${index+1} of 5" }
             )
         }
         assertFalse(all(root).filterIsInstance<TextView>().any { it.text == "Finish setup" })

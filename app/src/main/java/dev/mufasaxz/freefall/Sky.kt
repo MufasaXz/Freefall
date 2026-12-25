@@ -171,13 +171,23 @@ class Sky : Application() {
     val reviews
         get() = prefs.getBoolean("review", false)
 
-    /** “cute”, “boy” or “butler”. */
+    /** Who is speaking: “cute” for Blu or “ultron”. */
     val voice: String
-        get() = prefs.getString("voice", null).takeIf { it in Recordings.voices } ?: "cute"
+        get() = prefs.getString("voice", null).takeIf { it in Recordings.voices } ?: Persona.BLU.id
 
-    /** Blu speaks as a calm British butler instead of its own small voice. */
-    val butler
-        get() = voice == "butler"
+    val ultron
+        get() = voice == Persona.ULTRON.id
+
+    internal fun become(who: Persona) {
+        prefs.edit().putString("voice", who.id).apply()
+        if (Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.setCharacter(who.id)
+        dev.mufasaxz.freefall.control.NeuralCore.chosen = who == Persona.ULTRON
+    }
+
+    /** The chosen name in the app’s own words. The wake phrase “Hey Blu” stays, because it still works. */
+    fun named(text: String) = if (ultron) called.replace(text, "Ultron") else text
+
+    private val called = Regex("""(?<!Hey )(?<!“)(?<!Switch to )\bBlu\b(?! Control)""")
 
     val indianEnglish
         get() =
@@ -302,7 +312,7 @@ class Sky : Application() {
     }
 
     fun show(text: String) {
-        status = ConnectionRequest.display(text)
+        status = ConnectionRequest.display(named(text))
         screen?.progress()
         update()
     }
@@ -315,7 +325,7 @@ class Sky : Application() {
     internal fun tell(text: String) = respond(text, false, phrase = true)
 
     /** The line in the person’s language, when Blu knows it. */
-    fun inLanguage(text: String) = if (hindi) Hindi.of(text, voice == "cute") ?: text else text
+    fun inLanguage(text: String) = if (hindi) Hindi.of(text, voice == "cute") ?: named(text) else named(text)
 
     private fun respond(english: String, allowCloud: Boolean, phrase: Boolean = false) {
         val text = inLanguage(english)

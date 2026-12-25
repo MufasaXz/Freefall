@@ -30,8 +30,8 @@ class PhrasingTest {
     fun thePromptCarriesTheCharacterAndTheLanguage() {
         val girl = Phrasing.prompt("Paused.", true, "cute")
         assertTrue(girl.contains("female companion") && girl.contains("Devanagari"))
-        val butler = Phrasing.prompt("Paused.", false, "butler")
-        assertTrue(butler.contains("butler") && butler.contains("English"))
-        assertTrue(butler.contains("A failure stays a failure"))
+        val deep = Phrasing.prompt("Paused.", false, "ultron")
+        assertTrue(deep.contains("You are Ultron") && deep.contains("English"))
+        assertTrue(deep.contains("A failure stays a failure"))
     }
 }

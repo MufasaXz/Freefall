@@ -176,7 +176,7 @@ internal fun plannerBody(
             request.put("thinking", JSONObject().put("type", "disabled"))
         }
     }
-    if (noThinking && (provider == ModelProvider.CUSTOM || provider.url.startsWith("http://"))) {
+    if (noThinking && (provider == ModelProvider.CUSTOM || provider == ModelProvider.NVIDIA || provider.url.startsWith("http://"))) {
         request.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
     }
     return request.toString().toByteArray()

@@ -101,8 +101,6 @@ internal class ProviderAccount private constructor(
     private var expires: Long = Long.MAX_VALUE
 ) {
     companion object {
-        fun openRouter(key: String) = ProviderAccount(ModelProvider.OPENROUTER, key)
-
         fun chatGpt(client: String, reply: JSONObject): ProviderAccount {
             val account = ProviderAccount(ModelProvider.CHATGPT, "", client)
             account.update(reply)
@@ -192,8 +190,6 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
     fun authorize(callback: String, consent: Boolean = false): Uri {
         val common = arrayOf("state" to state, "code_challenge" to digest(verifier), "code_challenge_method" to "S256")
         val url = when (provider) {
-            ModelProvider.OPENROUTER -> "https://openrouter.ai/auth?" +
-                form(*common, "callback_url" to callback, "key_label" to "Freefall", "expiration" to "never")
             ModelProvider.CHATGPT -> {
                 val host = store.getString("host", null) ?: "urn:uuid:${UUID.randomUUID()}".also {
                     store.edit(commit = true) { putString("host", it) }
@@ -220,12 +216,6 @@ internal class ProviderLogin(val provider: ModelProvider, context: Context, newA
     }
 
     fun exchange(callback: String, result: LoginCode): ProviderAccount {
-        if (provider == ModelProvider.OPENROUTER) {
-            val body = JSONObject().put("code", result.code).put("code_verifier", verifier)
-                .put("code_challenge_method", "S256")
-            val reply = https("https://openrouter.ai/api/v1/auth/keys", body.toString(), json = true)
-            return ProviderAccount.openRouter(checkedObject(reply).required("key"))
-        }
         val client = issuedClient(result)
         val reply = try {
             checkedObject(https(TOKEN, form("grant_type" to "authorization_code",

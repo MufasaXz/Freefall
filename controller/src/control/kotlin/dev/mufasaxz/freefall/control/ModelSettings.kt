@@ -380,10 +380,6 @@ class ModelSettings : Activity() {
                     setOnClickListener { signIn(ModelProvider.CHATGPT, true) }
                 })
             }
-            line(option(R.string.sign_in_openrouter, R.string.sign_in_credits, R.drawable.model_route,
-                R.drawable.model_external, R.id.login_openrouter).apply {
-                setOnClickListener { signIn(ModelProvider.OPENROUTER) }
-            })
             section(R.string.model_other_options)
             line(option(R.string.provider_phone, R.string.model_on_phone, R.drawable.model_device,
                 R.drawable.model_next).apply {
@@ -419,7 +415,7 @@ class ModelSettings : Activity() {
                 line(choices, 0)
             }
             group(R.string.model_key_choice, R.string.model_key_options, R.drawable.model_key, R.id.model_keys,
-                ModelProvider.OPENAI, ModelProvider.ANTHROPIC, ModelProvider.GEMINI, ModelProvider.OPENROUTER,
+                ModelProvider.OPENAI, ModelProvider.ANTHROPIC, ModelProvider.GEMINI, ModelProvider.NVIDIA,
                 ModelProvider.AGENTROUTER, ModelProvider.DEEPSEEK)
             group(R.string.model_server, R.string.model_server_hint, R.drawable.model_server, R.id.model_servers,
                 ModelProvider.OLLAMA, ModelProvider.LM_STUDIO, ModelProvider.CUSTOM)
@@ -765,7 +761,7 @@ class ModelSettings : Activity() {
         })
         worker.execute {
             try {
-                val account = BrowserSignIn(provider).use { browser ->
+                val account = BrowserSignIn().use { browser ->
                     val uri = attempt.authorize(browser.callback, consent)
                     runOnUiThread {
                         if (login !== attempt || !resumed) {
@@ -829,8 +825,8 @@ class ModelSettings : Activity() {
         }
         fun config(id: String, effort: String? = null) =
             PlannerConfig(provider.url, id, provider = provider, account = account, effort = effort)
-        val reconnect = button(if (chat) R.string.sign_in_chatgpt else R.string.sign_in_openrouter).apply {
-            id = if (chat) R.id.login_chatgpt else R.id.login_openrouter
+        val reconnect = button(R.string.sign_in_chatgpt).apply {
+            id = R.id.login_chatgpt
             isGone = true
             setOnClickListener {
                 cancelLookup()
@@ -879,13 +875,13 @@ class ModelSettings : Activity() {
         }
         setContentView(page {
             header(provider.title) { finish() }
-            line(label(if (chat) R.string.chatgpt_usage else R.string.openrouter_usage), 24)
+            line(label(R.string.chatgpt_usage), 24)
             line(status, 18)
             line(reconnect)
             line(list)
             line(button(R.string.sign_in_manage).apply {
                 setOnClickListener {
-                    val url = if (chat) "https://chatgpt.com/settings/usage" else "https://openrouter.ai/settings/keys"
+                    val url = "https://chatgpt.com/settings/usage"
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                     } catch (_: android.content.ActivityNotFoundException) {
@@ -906,7 +902,7 @@ class ModelSettings : Activity() {
                     worker.execute {
                         val message = try {
                             account.signOut()
-                            if (chat) R.string.sign_in_signed_out else R.string.openrouter_signed_out
+                            R.string.sign_in_signed_out
                         } catch (_: Exception) {
                             R.string.sign_in_revoke_failed
                         }

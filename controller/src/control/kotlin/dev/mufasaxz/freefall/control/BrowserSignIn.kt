@@ -11,7 +11,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 internal class LoginCode(val code: String, val client: String?)
@@ -29,7 +28,7 @@ internal fun loginCallback(request: String, state: String, route: String = CALLB
         val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
         require(params.put(name, value) == null)
     }
-    // OpenRouter omits state on denial. Only its one-time URL may cancel without state.
+    // Some services omit state on denial. Only its one-time URL may cancel without state.
     if (route != CALLBACK_PATH && "state" !in params && "code" !in params && params["error"] == "access_denied") return null
     require(params["state"] == state)
     if (route == CALLBACK_PATH && "iss" in params) require(params["iss"] == "https://auth.openai.com")
@@ -41,10 +40,9 @@ internal fun loginCallback(request: String, state: String, route: String = CALLB
     return LoginCode(code, client)
 }
 
-internal class BrowserSignIn(provider: ModelProvider = ModelProvider.CHATGPT) : Closeable {
+internal class BrowserSignIn : Closeable {
     private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
-    private val route = if (provider == ModelProvider.OPENROUTER) "$CALLBACK_PATH/${UUID.randomUUID()}" else CALLBACK_PATH
-    val callback = "http://127.0.0.1:${socket.localPort}$route"
+    val callback = "http://127.0.0.1:${socket.localPort}$CALLBACK_PATH"
 
     override fun close() = socket.close()
 
@@ -67,7 +65,7 @@ internal class BrowserSignIn(provider: ModelProvider = ModelProvider.CHATGPT) : 
                         line.append(value.toChar())
                     }
                     if (line.length == 8192) return@use
-                    loginCallback(line.toString(), state, route)
+                    loginCallback(line.toString(), state)
                 } catch (_: IllegalArgumentException) {
                     return@use
                 } catch (_: IOException) {

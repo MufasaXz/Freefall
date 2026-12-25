@@ -119,9 +119,9 @@ internal class ChatPane(
                 GradientDrawable.Orientation.TL_BR,
                 when {
                     me && palette.dark ->
-                        intArrayOf(0xffa386ed.toInt(), 0xffc09bf6.toInt(), 0xffecceff.toInt())
-                    me -> intArrayOf(0xff7657be.toInt(), 0xff523091.toInt())
-                    palette.dark -> intArrayOf(0xff242033.toInt(), 0xff171620.toInt())
+                        intArrayOf(palette.tone(0xffa386ed.toInt()), palette.tone(0xffc09bf6.toInt()), palette.tone(0xffecceff.toInt()))
+                    me -> intArrayOf(palette.tone(0xff7657be.toInt()), palette.tone(0xff523091.toInt()))
+                    palette.dark -> intArrayOf(palette.tone(0xff242033.toInt()), palette.tone(0xff171620.toInt()))
                     else -> intArrayOf(Color.WHITE, 0xfffcfaff.toInt())
                 },
             )
@@ -148,7 +148,7 @@ internal class ChatPane(
                 typeface = Typeface.create(font, 510, false)
                 text = words
                 maxWidth = (min(resources.displayMetrics.widthPixels, dp(570)) * .72f).toInt()
-                setTextColor(if (palette.dark) 0xff211338.toInt() else Color.WHITE)
+                setTextColor(if (palette.dark) palette.tone(0xff211338.toInt()) else Color.WHITE)
                 textSize = 16f
                 setLineSpacing(dp(2).toFloat(), 1f)
                 background = surface(true)

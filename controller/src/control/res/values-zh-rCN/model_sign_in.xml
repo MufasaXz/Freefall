@@ -4,7 +4,6 @@
     <string name="sign_in_title">登录账号</string>
     <string name="sign_in_chatgpt">使用 ChatGPT 继续</string>
     <string name="sign_in_another">使用其他 ChatGPT 账号</string>
-    <string name="sign_in_openrouter">使用 OpenRouter 继续</string>
     <string name="sign_in_waiting">正在等待浏览器登录…</string>
     <string name="sign_in_return">请返回 Freefall 完成登录。你可以关闭此标签页。</string>
     <string name="sign_in_ready">已登录。请选择本次使用的模型。</string>
@@ -21,8 +20,6 @@
     <string name="sign_in_revoke_failed">已在此手机退出登录。请在 ChatGPT 的关联应用中确认授权是否已撤销。</string>
     <string name="chatgpt_usage">正在使用 ChatGPT 套餐</string>
     <string name="chatgpt_welcome">符合条件的请求会使用你的 ChatGPT 套餐。你可以在 ChatGPT 设置中查看限额和管理用量。</string>
-    <string name="openrouter_usage">使用你的 OpenRouter 额度。请在 OpenRouter 管理密钥和支出限额。</string>
-    <string name="openrouter_signed_out">已从 Freefall 移除密钥。你可以在 OpenRouter 设置中撤销该密钥。</string>
     <string name="sign_in_plan">使用你的 ChatGPT 套餐</string>
     <string name="sign_in_credits">仅使用免费模型，密钥默认永不过期</string>
 </resources>

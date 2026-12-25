@@ -119,7 +119,7 @@ object SavedConnections {
             speechModel = if (provider == ModelProvider.GEMINI) CloudVoice.QUICK else text("speech")
             artModel = text("art")
             imageModels = row.getJSONArray("images").let { a -> (0 until a.length()).map(a::getString) }
-            backup = row.optJSONObject("backup")?.let(::unpack)
+            backup = row.optJSONObject("backup")?.let { runCatching { unpack(it) }.getOrNull() }
         }
     }
 

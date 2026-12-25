@@ -160,7 +160,7 @@ internal class SetupStage(private val palette: Palette) {
             val s = (1 - .09f * press + .05f * energy) * (.8f + .2f * rise)
             c.scale(s, s)
             p.style = Paint.Style.FILL
-            p.color = if (palette.dark) 0xff2a2344.toInt() else 0xffffffff.toInt()
+            p.color = if (palette.dark) palette.tone(0xff2a2344.toInt()) else palette.tone(0xffffffff.toInt())
             p.alpha = (245 * rise * enter).toInt()
             c.drawRoundRect(-27f, -22f, 27f, 22f, 7f, 7f, p)
             p.color = TINTS[i]

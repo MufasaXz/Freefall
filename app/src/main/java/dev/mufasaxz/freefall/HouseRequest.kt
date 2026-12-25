@@ -44,13 +44,21 @@ internal enum class HouseRequest {
                 m.groupValues.drop(1).any { it == "hindi" }
             }
 
-        fun voice(s: String): String? {
+        private val character =
+            Regex(
+                """(?:please )?(?:(?:switch|change|turn|go)(?: (?:back|yourself))?(?: into| to)|become|be|use|bring back|i want(?: to talk to)?|talk to) (?:the )?(blu|blue|ultron)(?:['’]?s)?(?: voice| character| theme| mode)?(?: please)?|(ultron|blu) mode(?: on)?"""
+            )
+
+        /** Who the person wants to talk to, or null when they mean something else. */
+        fun persona(s: String): Persona? {
             val text = s.trimEnd('.', '!', '?')
+            character.matchEntire(text)?.let { m ->
+                return if (m.groupValues.drop(1).any { it == "ultron" }) Persona.ULTRON else Persona.BLU
+            }
             if ("voice" !in text) return null
             return when (voice.matchEntire(text)?.groupValues?.get(1)) {
-                "cute", "girl", "cute girl", "female", "cute female", "sweet" -> "cute"
-                "boy", "cheerful", "cheerful boy", "male", "cute boy", "cute male" -> "boy"
-                "butler", "british", "deep", "formal" -> "butler"
+                "cute", "sweet", "small", "female" -> Persona.BLU
+                "deep", "metallic", "robot", "male" -> Persona.ULTRON
                 else -> null
             }
         }

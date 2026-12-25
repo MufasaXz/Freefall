@@ -46,7 +46,7 @@ internal enum class ModelProvider(val title: Int, val url: String = "") {
     OPENAI(R.string.provider_openai, "https://api.openai.com/v1"),
     ANTHROPIC(R.string.provider_anthropic, "https://api.anthropic.com/v1"),
     GEMINI(R.string.provider_gemini, "https://generativelanguage.googleapis.com/v1beta/openai"),
-    OPENROUTER(R.string.provider_openrouter, "https://openrouter.ai/api/v1"),
+    NVIDIA(R.string.provider_nvidia, "https://integrate.api.nvidia.com/v1"),
     DEEPSEEK(R.string.provider_deepseek, "https://api.deepseek.com"),
     OLLAMA(R.string.provider_ollama, "http://127.0.0.1:11434/v1"),
     LM_STUDIO(R.string.provider_lm_studio, "http://127.0.0.1:1234/v1"),

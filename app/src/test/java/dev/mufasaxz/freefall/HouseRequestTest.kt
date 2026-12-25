@@ -25,11 +25,12 @@ class HouseRequestTest {
             assertEquals(s, HouseRequest.TEST, HouseRequest.parse(s))
         for (s in listOf("guide mode", "guide", "open maps", "find a tour guide", "play the tour song", "test"))
             assertNull(s, HouseRequest.parse(s))
-        assertEquals("butler", HouseRequest.voice("use the butler voice"))
-        assertEquals("boy", HouseRequest.voice("change your voice to cheerful boy"))
-        assertEquals("cute", HouseRequest.voice("switch to the cute voice"))
-        assertNull(HouseRequest.voice("use gemini for voice"))
-        assertNull(HouseRequest.voice("switch to boy"))
+        for (s in listOf("switch to ultron", "become ultron", "ultron mode", "use the ultron voice", "use a deep voice"))
+            assertEquals(s, Persona.ULTRON, HouseRequest.persona(s))
+        for (s in listOf("switch back to blu", "bring back blu", "switch to the cute voice"))
+            assertEquals(s, Persona.BLU, HouseRequest.persona(s))
+        for (s in listOf("use gemini for voice", "play the ultron trailer", "open ultron", "switch to phone 2"))
+            assertNull(s, HouseRequest.persona(s))
     }
 
     @Test

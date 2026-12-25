@@ -8,6 +8,9 @@ internal object Regions {
 
     fun name(code: String) = Locale("", code).getDisplayCountry(Locale.ENGLISH)
 
+    /** Two regional indicator letters, which Android draws as the flag. */
+    fun flag(code: String) = code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+
     fun suggested(
         locale: Locale = Locale.getDefault(),
         zone: String = TimeZone.getDefault().id,

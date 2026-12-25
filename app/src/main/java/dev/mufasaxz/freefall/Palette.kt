@@ -38,6 +38,18 @@ enum class Palette(
         0xff282445,
         0xffa696ff,
         0xfffaedff,
+    ),
+    ULTRON(
+        true,
+        0xff050102,
+        0xff1a0809,
+        0xfffff3f0,
+        0xffcdaea9,
+        0xffff6a52,
+        0xff1a0303,
+        0xff3a0d0d,
+        0xffff4a30,
+        0xffffb45c,
     );
 
     val base = surface.toInt()
@@ -47,6 +59,19 @@ enum class Palette(
     val accent = primary.toInt()
     val onAccent = on.toInt()
     val halo = tint.toInt()
+
+    /** Turns the violet used in shared artwork red for Ultron. Other hues stay as they are. */
+    fun tone(color: Int): Int {
+        if (this != ULTRON) return color
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        if (hsv[0] !in 225f..330f) return color
+        hsv[0] = 6f
+        hsv[1] = (hsv[1] * 1.45f).coerceAtMost(.9f)
+        return Color.HSVToColor(Color.alpha(color), hsv)
+    }
+
+    fun tones(vararg colors: Int) = IntArray(colors.size) { tone(colors[it]) }
     val dots =
         IntArray(6) { i ->
             val color = Color.valueOf(highlight.toInt())
@@ -70,7 +95,9 @@ enum class Palette(
 }
 
 fun Context.palette(): Palette =
-    if (
+    if (getSharedPreferences("setup", Context.MODE_PRIVATE).getString("voice", null) == Persona.ULTRON.id)
+        Palette.ULTRON
+    else if (
         getSharedPreferences("setup", Context.MODE_PRIVATE).getString("theme", null) in
             setOf("Day", "Light")
     )

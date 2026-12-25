@@ -63,7 +63,7 @@
     <string name="provider_gemini">Google Gemini</string>
     <string name="provider_muse">Muse</string>
     <string name="provider_agentrouter">AgentRouter</string>
-    <string name="provider_openrouter">OpenRouter</string>
+    <string name="provider_nvidia">NVIDIA</string>
     <string name="provider_deepseek">DeepSeek</string>
     <string name="provider_ollama">Ollama</string>
     <string name="provider_lm_studio">LM Studio</string>

@@ -141,8 +141,8 @@ internal class Composer(context: Context) : ViewGroup(context) {
     private fun outline() {
         val inset = 3 * density
         bounds.set(inset, inset, width - inset, height - inset)
-        val violet = if (colors.dark) 0xff8163de.toInt() else 0xff9070f2.toInt()
-        val light = if (colors.dark) 0xffffe9ff.toInt() else 0xffd69fff.toInt()
+        val violet = if (colors.dark) colors.tone(0xff8163de.toInt()) else colors.tone(0xff9070f2.toInt())
+        val light = if (colors.dark) colors.tone(0xffffe9ff.toInt()) else colors.tone(0xffd69fff.toInt())
         rim =
             SweepGradient(
                 width / 2f,
