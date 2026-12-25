@@ -81,6 +81,10 @@ object BluControl {
         LiveCallService.stop()
     }
 
+    /** Whether the connected model may read the controls of the app in front. */
+    fun readsScreen(context: Context) = context.screenReaderAllowed()
+    fun allowScreen(context: Context) { context.agentScreenAccess = true }
+
     fun submit(text: String): Boolean {
         val service = ControlService.connected ?: return false
         if (text.isBlank() || text.length > 512 || text.any { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() } ||

@@ -311,7 +311,10 @@ internal class Clicker(
 ) {
     open class Stop(message: String) : Exception(message)
 
-    private class Missing(message: String) : Stop(message)
+    /** Blu doesn’t know the way from here. Nothing was refused, so the model may look for one. */
+    open class Lost(message: String) : Stop(message)
+
+    private class Missing(message: String) : Lost(message)
 
     private var asked = 0
 
@@ -370,7 +373,7 @@ internal class Clicker(
                         searched = ""
                     }
                     is ClickTask.Scroll ->
-                        if (!scroll(step.down)) throw Stop("There’s nothing more to scroll here.")
+                        if (!scroll(step.down)) throw Lost("There’s nothing more to scroll here.")
                     is ClickTask.Write -> write(step.text)
                     is ClickTask.Submit -> submit(step.search)
                     is ClickTask.Search -> search(step.query, task.steps.getOrNull(i + 1) is ClickTask.Follow)
@@ -444,7 +447,7 @@ internal class Clicker(
         if (text.isEmpty()) throw Stop("Type something first.")
         // Pages without a Search key list their results while the words are typed.
         if (!search || page().none { !it.isEditable && who(it, text) > 0 })
-            throw Stop("I typed it, but this page has no Search or Enter.")
+            throw Lost("I typed it, but this page has no Search or Enter.")
     }
 
     private fun searches(node: Node) =
@@ -483,7 +486,7 @@ internal class Clicker(
                     asked = true
                     click(ClickTask.Click("Search"), Target("Search", seen, null, true), true)
                 }
-                asked && pressed.isNotEmpty() -> throw Stop("I can’t find the search box here.")
+                asked && pressed.isNotEmpty() -> break
                 else -> {
                     asked = true
                     pressed += "" to Rect()
@@ -492,14 +495,16 @@ internal class Clicker(
             }
             screen.settle(2200) { box() != null }
         }
-        write(query, box() ?: throw Stop("I can’t find the search box here."))
+        val field = box()
+        if (field != null) write(query, field)
+        else if (!screen.typeSearch(query)) throw Lost("I can’t find the search box here.")
         // Apps swap the box for another while it opens, and the words can be lost with it.
         for (again in 0..1) {
             if (screen.settle(1200) { fields().any { Words.same(it.typed(), query) } }) break
             box()?.takeIf { it.typed().isEmpty() }?.let { write(query, it) } ?: break
         }
-        if (fields().none { Words.same(it.typed(), query) } && box() != null)
-            throw Stop("The search box didn’t keep what I typed.")
+        if (fields().none { Words.same(it.typed(), query) } && box() != null && !screen.typeSearch(query, known = true))
+            throw Lost("The search box didn’t keep what I typed.")
         searched = query
         // Many apps list the account while the name is typed. Submitting would leave that list.
         if (person && screen.settle(2200) { people(query, emptySet()).any { it.rank > 10 } }) return
@@ -519,7 +524,8 @@ internal class Clicker(
             val said = part.trim()
             when {
                 want.isEmpty() || said.isEmpty() -> 0
-                squash(said) == want -> if (' ' in said) 2 else 3
+                // Usernames have no spaces or capitals. A display name can belong to anybody.
+                squash(said) == want -> if (' ' in said || said != said.lowercase()) 2 else 3
                 ClickTask.score(said, name) >= 60 -> 1
                 else -> 0
             }
@@ -645,7 +651,7 @@ internal class Clicker(
             click(ClickTask.Click(name), person, person.sure)
         }
         val (kind, other) =
-            help(Stop("I can’t see a Follow button here."), "I can’t see a Follow button here. Whose account is it?")
+            help(Lost("I can’t see a Follow button here."), "I can’t see a Follow button here. Whose account is it?")
         return if (kind == Reply.Kind.SKIP) true else follow(if (kind == Reply.Kind.NAME) other else name)
     }
 
@@ -653,7 +659,7 @@ internal class Clicker(
         suspend fun composer() = fields().any { !about(it).contains("search", true) }
         if (composer()) return
         click(ClickTask.Click("Message"))
-        if (!screen.settle(5000) { composer() }) throw Stop("The chat didn’t open.")
+        if (!screen.settle(5000) { composer() }) throw Lost("The chat didn’t open.")
     }
 
     private suspend fun send(text: String) {
@@ -824,12 +830,12 @@ internal class Clicker(
         screen.cursor.arrive()
         check()
         val page = root()
-        if (page == null || page.windowId != window) throw Stop("The screen changed. Try again.")
+        if (page == null || page.windowId != window) throw Lost("The screen changed. Try again.")
         // The page may have moved while the cursor travelled. Never press a stale spot.
         if (target.node != null && (!target.node.refresh() || !target.node.isVisibleToUser))
-            throw Stop("${target.label} moved. Try again.")
+            throw Lost("${target.label} moved. Try again.")
         val rect = if (target.node != null) target.node.rect() else target.rect
-        if (rect.isEmpty) throw Stop("${target.label} moved. Try again.")
+        if (rect.isEmpty) throw Lost("${target.label} moved. Try again.")
         if (rect != target.rect) screen.cursor.fly(rect)
         val before = outline()
         screen.cursor.press()
@@ -857,7 +863,7 @@ internal class Clicker(
                     if (step.kind == ClickTask.Kind.HOLD) 680 else 50,
                 )
             if (!screen.inject(touch, window, page.packageName.toString()))
-                throw Stop("Something is covering ${target.label}.")
+                throw Lost("Something is covering ${target.label}.")
         }
         screen.settle(1100) {
             outline() != before || root()?.windowId != window
@@ -885,10 +891,15 @@ internal class Clicker(
                 fields().let { all -> all.singleOrNull { it.isFocused } ?: all.singleOrNull() }
             field != null
         }
-        val node = field
+        var node = field
+        if (node != null && !node.isFocused) {
+            // Opening a bar can replace its box, so take the one that has the cursor now.
+            screen.openBox(node)
+            node = fields().let { all -> all.singleOrNull { it.isFocused } ?: node.takeIf { it.refresh() } ?: all.singleOrNull() }
+        }
         if (node == null) {
             val (kind, name) =
-                help(Stop("Click the box you want me to type in first."), "Which box should I type in? Say its name.")
+                help(Lost("Click the box you want me to type in first."), "Which box should I type in? Say its name.")
             if (kind == Reply.Kind.SKIP) return
             if (kind == Reply.Kind.NAME) click(ClickTask.Click(name))
             return write(text)
@@ -905,7 +916,7 @@ internal class Clicker(
             android.os.Bundle().apply {
                 putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
-        if (!node.performAction(Node.ACTION_SET_TEXT, args)) throw Stop("This box didn’t accept typing.")
+        if (!node.performAction(Node.ACTION_SET_TEXT, args) && !screen.retryKeyboard(node, text) && !screen.typeSearch(text)) throw Lost("This box didn’t accept typing.")
         typed = text
         screen.awaitUpdate(90)
     }
