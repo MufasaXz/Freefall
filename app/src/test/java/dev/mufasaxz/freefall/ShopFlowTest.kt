@@ -37,7 +37,7 @@ class ShopFlowTest {
         return n
     }
 
-    private fun flow(changePrice: Boolean) {
+    private fun flow(changePrice: Boolean, preview: Boolean = true) {
         val host = Robolectric.buildService(Screen::class.java).create()
         val screen = host.get()
         val sky = screen.application as Sky
@@ -71,6 +71,7 @@ class ShopFlowTest {
                 node("Sponsored shirt ₹1", 200) { wrong++ },
                 node("Cotton shirt ₹750", 300) {
                     opened++
+                    sky.prefs.edit().putBoolean("review", preview).commit()
                     details("₹750")
                 },
             )
@@ -84,6 +85,12 @@ class ShopFlowTest {
             )
             clock.idleFor(Duration.ofSeconds(3))
             assertEquals(sky.status, 1, opened)
+            if (!preview) {
+                clock.idleFor(Duration.ofSeconds(7))
+                assertFalse(screen.reviewing)
+                assertEquals(sky.status, 1, added)
+                return
+            }
             assertTrue(sky.status, screen.reviewing)
             assertEquals(0, added)
             if (changePrice) details("₹899")
@@ -100,6 +107,8 @@ class ShopFlowTest {
     }
 
     @Test fun confirmedPriceGoesToTheBagOnce() = flow(false)
+
+    @Test fun withPreviewsOffItGoesStraightToTheBag() = flow(false, preview = false)
 
     @Test fun changedPriceAfterReviewStopsBeforeTheBag() = flow(true)
 }

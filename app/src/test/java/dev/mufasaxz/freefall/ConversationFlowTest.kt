@@ -609,6 +609,12 @@ class ConversationFlowTest {
     }
 
     @Test
+    fun sayingHiSendsWithoutAPreviewWhenPreviewsAreOff() {
+        val request = "open telegram and say hello to Repo"
+        conversation(Apps.TG, request, "Repo", false, review = false, spoken = request, expectDirect = true)
+    }
+
+    @Test
     fun conflictingWordsStillRequireReview() {
         conversation(
             Apps.TG,

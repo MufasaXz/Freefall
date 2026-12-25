@@ -597,9 +597,12 @@ internal class AgentRun(
     }
 
     private fun preview(
-        action: AgentAction, label: String, decision: Decision, requireSameScreen: Boolean = false, run: () -> Unit
+        action: AgentAction, label: String, asked: Decision, requireSameScreen: Boolean = false, run: () -> Unit
     ) {
         if (!guard()) return
+        // With previews off, only undoing something the person didn't mention still asks.
+        val decision = if (asked == Decision.REVIEW && call == null && !service.reviewsActions &&
+            (goal.mentions(label) || !label.undoesChoice())) Decision.DIRECT else asked
         if (decision == Decision.MANUAL) return fail(R.string.agent_manual)
         if (decision == Decision.MISSING) return retry("The requested control is unavailable. Choose a different action.")
         val launching = action is AgentAction.Launch

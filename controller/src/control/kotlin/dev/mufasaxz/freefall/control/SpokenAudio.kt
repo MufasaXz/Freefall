@@ -16,7 +16,7 @@ internal object SpokenAudio {
             "cute",
             "Leda",
             "coral",
-            "You are Blu, a tiny, cuddly cartoon companion. Use a small, high, sweet, girlish voice with a smile and a little bounce.",
+            "You are Blu, a tiny, cuddly cartoon companion. Use a very small, high, soft, sweet, girlish voice, like a happy little cloud. Keep the vowels round, smile as you talk and add a little bounce.",
         ),
         ULTRON(
             "ultron",
@@ -77,7 +77,7 @@ internal object SpokenAudio {
                         "You are a vast, patient machine intelligence. Use a very deep, resonant, mature male voice, slow and even, with cold confidence and dry amusement. Don't imitate any actor."
                     else -> character.manner
                 }
-            return "$manner Speak fluent, natural Hindi with native pronunciation at ${if (character == Character.ULTRON) "a measured" else "a brisk"}, clear pace, never robotic. " +
+            return "$manner Speak fluent, natural Hindi with native pronunciation at ${if (character == Character.ULTRON) "a measured" else "an easy"}, clear pace, never robotic. " +
                 "Say English names the way Hindi speakers do. ${expression(words)}"
         }
         val accent =
@@ -87,7 +87,7 @@ internal object SpokenAudio {
                 else -> "Speak fluent American English. "
             }
         return character.manner +
-            " ${accent}Use ${if (character == Character.ULTRON) "a slow, measured" else "an easy, brisk"} pace, linking words naturally, never robotic. " +
+            " ${accent}Use ${if (character == Character.ULTRON) "a slow, measured" else "an easy, medium"} pace that stays the same from the first word to the last, linking words naturally, never robotic. " +
             "Vary the melody. Keep names and numbers clear. ${expression(words)}"
     }
 

@@ -343,6 +343,7 @@ internal fun String.safeActionLabel() =
 
 private val followButton = Regex("""follow(?: back)?(?: @?[\p{L}\p{M}\p{N}._ ]{1,60})?""", RegexOption.IGNORE_CASE)
 private val undoesFollow = Regex("""\b(?:unfollow|following|requested|leave|mute|hide)\b""", RegexOption.IGNORE_CASE)
+internal fun String.undoesChoice() = undoesFollow.containsMatchIn(this)
 private val wantsFollow = Regex("""\bfollow\b(?! up\b)""", RegexOption.IGNORE_CASE)
 
 /** [steps] lets ordinary navigation run without a question, for people who don't review each action. */

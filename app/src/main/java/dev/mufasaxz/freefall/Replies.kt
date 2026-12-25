@@ -90,8 +90,8 @@ class Replies(private val sky: Sky) {
         if (voice.setVoice(chosen) != TextToSpeech.SUCCESS) return false
         // Put the usual voice back before the next English line.
         worn = null
-        voice.setSpeechRate(1.04f)
-        voice.setPitch(if (sky.ultron) .8f else 1.25f)
+        voice.setSpeechRate(1f)
+        voice.setPitch(if (sky.ultron) .8f else 1.4f)
         if (sky.ultron) return forged(text)
         guardedUntil = SystemClock.elapsedRealtime() + 650
         return voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "freefall-$turn") == TextToSpeech.SUCCESS
@@ -177,7 +177,7 @@ class Replies(private val sky: Sky) {
             val played =
                 runCatching {
                         val (samples, rate) = requireNotNull(Recordings.read(sky, voice, words))
-                        if (id == turn && sky.unlocked) play(id, samples, rate)
+                        if (id == turn && sky.unlocked) play(id, samples, rate, words)
                     }
                     .isSuccess
             sky.mainExecutor.execute {
@@ -214,7 +214,7 @@ class Replies(private val sky: Sky) {
                             cache[key] ?: client.synthesize(words, indian).also { cache[key] = it }
                         run {
                             if (id == turn && client.validRecording() && sky.unlocked)
-                                play(id, samples, (CloudVoice.SPEECH_RATE_HZ * if (voice == "cute") TINY else 1f).toInt(), client)
+                                play(id, samples, (CloudVoice.SPEECH_RATE_HZ * if (voice == "cute") TINY else 1f).toInt(), words, client)
                         }
                     }
                     .isSuccess
@@ -261,7 +261,7 @@ class Replies(private val sky: Sky) {
                         runCatching {
                             if (id == turn && sky.unlocked) {
                                 val (samples, rate) = MetalVoice.read(file)
-                                play(id, samples, rate)
+                                play(id, samples, rate, parts[files.keys.indexOf(name)])
                             }
                         }
                         finish(name)
@@ -342,10 +342,10 @@ class Replies(private val sky: Sky) {
                         for (line in chunks) {
                             if (id != turn || !sky.unlocked) break
                             if (line.none { it.isLetterOrDigit() }) continue
-                            val audio = engine.generate(line, 0, (if (ultron) 1f else ReplyTone.of(line).rate) / small)
+                            val audio = engine.generate(line, 0, 1f / small)
                             if (id != turn || !sky.unlocked) break
                             check(audio.samples.isNotEmpty())
-                            play(id, audio.samples, (audio.sampleRate * small).toInt())
+                            play(id, audio.samples, (audio.sampleRate * small).toInt(), line)
                         }
                     }
                     .isSuccess
@@ -376,7 +376,8 @@ class Replies(private val sky: Sky) {
         return OfflineTts(null, config).also { model = it }
     }
 
-    private fun play(id: Long, voice: FloatArray, sampleRate: Int, provider: CloudVoice? = null) {
+    private fun play(id: Long, voice: FloatArray, sampleRate: Int, words: String, provider: CloudVoice? = null) {
+        val speed = Pace.speed(words, voice, sampleRate, if (sky.ultron) Pace.ULTRON else Pace.BLU)
         val samples = if (sky.ultron) MetalVoice.apply(voice, sampleRate) else voice
         val output =
             AudioTrack.Builder()
@@ -398,12 +399,17 @@ class Replies(private val sky: Sky) {
                 .build()
         try {
             check(output.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING) == samples.size)
+            // Changes the speed without changing the pitch, and lifts Blu’s voice a little.
+            runCatching {
+                output.playbackParams =
+                    android.media.PlaybackParams().setSpeed(speed).setPitch(if (sky.ultron) 1f else CUTE)
+            }
             synchronized(this) {
                 if (id != turn || !sky.unlocked || provider?.validRecording() == false) return
                 track = output
                 output.play()
             }
-            val deadline = SystemClock.elapsedRealtime() + 1000L * samples.size / sampleRate + 500
+            val deadline = SystemClock.elapsedRealtime() + (1000L * samples.size / sampleRate / minOf(speed, 1f)).toLong() + 500
             while (
                 id == turn &&
                     provider?.validRecording() != false &&
@@ -433,6 +439,7 @@ class Replies(private val sky: Sky) {
     private companion object {
         // Playing slightly fast raises the pitch, which makes the speaker sound smaller.
         const val TINY = 1.07f
+        const val CUTE = 1.07f
         const val SMALL = 1.18f
         // Playing slowly has the opposite effect, for Ultron.
         const val LOW = .84f
@@ -450,12 +457,12 @@ class Replies(private val sky: Sky) {
 
 /** Blu speaks above a normal voice. Questions and cheers lift further, and a pout dips. */
 internal enum class ReplyTone(val rate: Float, val pitch: Float) {
-    SPEAK(1.06f, 1.28f),
-    GIGGLE(1.12f, 1.45f),
-    POUT(1.02f, 1.14f),
-    ASK(1.04f, 1.36f),
-    CHEER(1.09f, 1.38f),
-    CAREFUL(1.0f, 1.22f);
+    SPEAK(1.02f, 1.4f),
+    GIGGLE(1.05f, 1.52f),
+    POUT(1f, 1.28f),
+    ASK(1.02f, 1.46f),
+    CHEER(1.04f, 1.48f),
+    CAREFUL(.98f, 1.34f);
 
     companion object {
         private val privateText =

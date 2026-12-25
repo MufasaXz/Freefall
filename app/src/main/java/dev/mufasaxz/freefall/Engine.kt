@@ -224,6 +224,7 @@ class Engine(private val sky: Sky) {
         task?.phase = TaskState.Phase.STOPPED
         task = null
         sky.drawing.clear()
+        screen?.closeDone()
         screen?.stopEffects()
         sky.ui?.cancelModel()
         sky.ui?.stopCapture()
@@ -239,7 +240,18 @@ class Engine(private val sky: Sky) {
         screen?.dismiss()
     }
 
-    private fun guard(title: String, message: String, next: () -> Unit) {
+    private var fromPhone = false
+    private val ownRequest
+        get() = !fromPhone && remoteOwner == null
+
+    /**
+     * With “Preview before acting” off, the person’s own requests go ahead. [unclear] is for things
+     * Blu isn’t sure were meant, and for payments, passwords and deletions. Those always ask.
+     */
+    private fun guard(title: String, message: String, next: () -> Unit) = guard(title, message, false, next)
+
+    private fun guard(title: String, message: String, unclear: Boolean, next: () -> Unit) {
+        if (!unclear && !sky.reviews && ownRequest) return next()
         if (sky.active) sky.session?.talk(title)
         val step = generation
         val safe = { if (step == generation && sky.unlocked) next() }
@@ -255,7 +267,7 @@ class Engine(private val sky: Sky) {
         cancel()
         sky.ui?.heard(proposal)
         sky.show("Check what I heard.")
-        guard("Is this what you said?", ConnectionRequest.display(proposal)) {
+        guard("Is this what you said?", ConnectionRequest.display(proposal), true) {
             run(proposal, voiceFirst = "")
         }
     }
@@ -264,7 +276,7 @@ class Engine(private val sky: Sky) {
         if (!sky.unlocked || Capture.parse(proposal) == null) return
         cancel()
         sky.show("Check the camera request.")
-        guard("Did you ask for a photo?", proposal) { run(proposal) }
+        guard("Did you ask for a photo?", proposal, true) { run(proposal) }
     }
 
     /** Called only for a current authenticated link. A received request never routes back out. */
@@ -319,7 +331,12 @@ class Engine(private val sky: Sky) {
         fun startRequest(action: () -> Unit) {
             if (!valid()) return reply("expired")
             reply("started")
-            action()
+            fromPhone = true
+            try {
+                action()
+            } finally {
+                fromPhone = false
+            }
             // Dispatch may release audio focus or reset the previous task synchronously.
             remoteOwner = link
         }
@@ -1347,7 +1364,7 @@ class Engine(private val sky: Sky) {
                     voiceFirst,
                     direct =
                         (!fromPeer || !sky.reviews && sky.prefs.contains("review")) &&
-                            Regex("""(?i)\b(?:send|post)\b""").containsMatchIn(original) &&
+                            Regex("""(?i)\b(?:send|post|say|tell|wish|message|text)\b""").containsMatchIn(original) &&
                             !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""")
                                 .containsMatchIn(original),
                 )
@@ -1633,6 +1650,9 @@ class Engine(private val sky: Sky) {
             return guard(
                 if (s == "paste") "Paste into this field?" else "Replace field text?",
                 if (s == "paste") "Use this phone’s clipboard." else value,
+                Goal.blocked(
+                    field.hintText.toString() + " " + field.viewIdResourceName.orEmpty().replace('_', ' ')
+                ),
                 applyText,
             )
         }
@@ -1648,7 +1668,7 @@ class Engine(private val sky: Sky) {
                 return status("I need a recent verified draft in this conversation.")
             val chat = saved.chat.copy(send = true)
             return navigate(chat.pkg, saved.app) {
-                status(finishMessage(chat, saved.window, saved.app))
+                status(finishMessage(chat, saved.window, saved.app, !sky.reviews))
             }
         }
         if (
@@ -1743,6 +1763,7 @@ class Engine(private val sky: Sky) {
         guard(
             if (text == null) "Press Enter?" else "Type and press Enter?",
             text ?: "This could submit a form or send a message.",
+            risky,
             action,
         )
     }
@@ -2105,7 +2126,7 @@ class Engine(private val sky: Sky) {
                         } else launch(PhoneCall.intent(number), "Tap Call in Phone.")
                     }
                 }
-                if (sky.reviews || uncertain) guard("Call ${request.target}?", number, ::place)
+                if (sky.reviews || uncertain) guard("Call ${request.target}?", number, uncertain, ::place)
                 else place()
             }
         }
@@ -2180,7 +2201,7 @@ class Engine(private val sky: Sky) {
             uncertain ||
                 sky.reviews && action in setOf(PhoneCall.Action.DECLINE, PhoneCall.Action.END)
         )
-            guard("${action.label}?", "Current call", ::applyControl)
+            guard("${action.label}?", "Current call", uncertain, ::applyControl)
         else applyControl()
     }
 
@@ -2541,6 +2562,7 @@ class Engine(private val sky: Sky) {
         guard(
             "Let ${BluControl.readerNames} read app screens?",
             "The words and buttons in the app you are using go to your model while Blu works out the steps. Password fields and the apps you excluded are left out. You can turn this off in Blu’s settings.",
+            true,
             next,
         )
 
@@ -3282,6 +3304,12 @@ class Engine(private val sky: Sky) {
         val saved =
             if (current) null
             else ({ ChatContact.open(sky, requested.pkg, requested.recipient) })
+        // Two recognisers hearing different words means it isn’t clear what was asked.
+        val heard = first?.let { Requests.parse(Commands.request(ChatIntent.words(it))) as? Request.Chat }
+        val conflict =
+            heard != null &&
+                (!heard.recipient.equals(command.recipient, true) || Apps.key(heard.body) != Apps.key(command.body))
+        val ownPreviewOff = ownRequest && !sky.reviews && !conflict
         navigate(requested.pkg, app, saved, requested.recipient.takeUnless { current }) {
             lastDraft = null
             lastConversation = null
@@ -3309,6 +3337,7 @@ class Engine(private val sky: Sky) {
                 }
             } else if (request.send) {
                 val routine =
+                    ownPreviewOff ||
                     direct &&
                         requested.recipient.equals(matchedName, true) &&
                         (if (recent)
@@ -3436,7 +3465,7 @@ class Engine(private val sky: Sky) {
                 }
                 if (review) {
                     val title = item.label.take(90).ifBlank { "Unlabelled button" }
-                    guard("Tap number $number?", "$title\n${item.pkg}", ::press)
+                    guard("Tap number $number?", "$title\n${item.pkg}", map.review(item, false), ::press)
                 } else press()
             }
         }
@@ -3491,11 +3520,46 @@ class Engine(private val sky: Sky) {
                 )
         )
             press()
-        else guard("Tap “$label”?", "Check the highlighted control in $pkg.", press)
+        else
+            guard(
+                "Tap “$label”?",
+                "Check the highlighted control in $pkg.",
+                Goal.blocked(label) ||
+                    Goal.blocked(node.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')),
+                press,
+            )
     }
 
     private val doing =
         Regex("""(?i)^(?:please |can you |could you )?(?:open|go to|find|search|play|follow|unfollow|turn|switch|set|change|click|tap|book|add|download|install|upload|post|like|save|join|scroll|show me)\b|\b(?:karo|kar do|kardo|kholo|khol do|chalao|dhundo|dikhao)\b""")
+
+    private var sorted = ""
+
+    /**
+     * A message asked for in an unusual order is sorted into app, person and words first. Sending it
+     * the usual way is quicker and safer than finding the way through the app step by step.
+     */
+    private fun sorting(question: String): Boolean {
+        if (sorted == question || remoteOwner != null || screen == null) return false
+        if (!CloudVoice.connected || !MessageOrder.likely(question) || !ChatIntent.safe(question)) return false
+        sorted = question
+        sky.show("Reading that again…")
+        val step = generation
+        sequence =
+            scope.launch {
+                val reply =
+                    withTimeoutOrNull(5000L) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { CloudVoice().quickReply(MessageOrder.question(question)) }.getOrNull()
+                        }
+                    }
+                ensureActive()
+                if (step != generation || !sky.unlocked) return@launch
+                val chat = MessageOrder.accept(question, reply)?.let { Requests.sorted(it) }
+                if (chat != null) message(chat, null, direct = true) else offerModel(question)
+            }
+        return true
+    }
 
     private fun offerModel(question: String, sketch: ((android.graphics.Path) -> Unit)? = null) {
         if (android.os.Build.VERSION.SDK_INT < 31)
@@ -3522,6 +3586,8 @@ class Engine(private val sky: Sky) {
             remoteOwner = owner
             if (!access) {
                 sky.ui?.askModel(question, sketch) ?: status("Open Freefall to ask your model.")
+            } else if (sorting(question)) {
+                return
             } else if (BluControl.submit(question)) {
                 handed = question
                 if (owner != null) stopRemoteModel = BluControl.cancellation()
@@ -3541,6 +3607,7 @@ class Engine(private val sky: Sky) {
         guard(
             "Ask $name?",
             "$question\n\nYour chosen model will receive this request. $note",
+            true,
             ::submit,
         )
     }

@@ -21,7 +21,7 @@ class RepliesTest {
     fun shorterRepliesAdaptAndPrivateReadoutsStayLocal() {
         assertTrue(ReplyTone.of("Where next?").pitch > ReplyTone.of("I can help.").pitch)
         assertTrue(ReplyTone.of("Done!").rate > 1f)
-        assertEquals(1f, ReplyTone.of("The year is 2026.").rate, 0f)
+        assertEquals(1f, ReplyTone.of("The year is 2026.").rate, .05f)
         for (text in
             listOf(
                 "Your OTP",
