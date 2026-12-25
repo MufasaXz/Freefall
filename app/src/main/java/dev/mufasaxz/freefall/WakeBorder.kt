@@ -57,8 +57,14 @@ class ListeningWave(c: Context) : Motion(c) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    // While Blu works in another app, that app needs the frames more than the border does.
+    private val calm
+        get() = sky.engine.navigating && !(sky.active && sky.level > .05f)
+
+    override fun pause() = if (calm) 50L else 0L
+
     override fun drawFrame(canvas: Canvas, w: Float, h: Float) {
-        field.draw(canvas, w, h, time, sky.level)
+        field.draw(canvas, w, h, time, sky.level, calm)
     }
 }
 
@@ -101,14 +107,14 @@ class DotBorder(c: Context) {
         paint.shader = gradient
     }
 
-    fun draw(c: Canvas, w: Float, h: Float, time: Float, input: Float) {
+    fun draw(c: Canvas, w: Float, h: Float, time: Float, input: Float, calm: Boolean = false) {
         if (w < 1 || h < 1) return
         if (w != width || h != height) resize(w, h)
         level += (input - level) * if (input > level) .4f else .095f
         rotation.setRotate(time * 52, w / 2, h / 2)
         gradient.setLocalMatrix(rotation)
         paint.style = Paint.Style.STROKE
-        for (layer in 6 downTo 1) {
+        for (layer in (if (calm) 3 else 6) downTo 1) {
             paint.strokeWidth = d * (layer * (2.5f + level * .5f) + sin(time * 3f) * .9f)
             paint.alpha = if (layer == 1) 194 else (9 + (6 - layer) * 3 + level * 6).toInt()
             c.drawRoundRect(0f, 0f, w, h, 28 * d, 28 * d, paint)

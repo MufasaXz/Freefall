@@ -218,6 +218,8 @@ internal class TaskBlu(c: Context) : Motion(c) {
     private val figure = BluFigure(c)
     private val accent = c.palette().accent
 
+    override fun pause() = 33L
+
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         figure.resize(min(w, h) * .72f)
     }
