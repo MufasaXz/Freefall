@@ -16,6 +16,7 @@ Freefall has no account, no ads and no analytics of its own. There is no Freefal
 | Connect an AI and ask something | Your request, photos you attach and any screen content you chose to share | The provider you connected |
 | Use the mic with **Online English speech** on | Your voice while you speak | Android’s speech service or your connected provider |
 | Compare prices or ask online | The search words | The search engine, shop or site |
+| Ask for a route or a song | The place or the song name | Google Maps, YouTube or the music app you named |
 | Ask Blu to message, call or share | What you asked it to send | The app and person you named |
 | Use a linked phone | Commands and files you request | That phone, over your own Wi-Fi or Nearby link |
 | Turn on offline voice | A download request | The host of the voice files |

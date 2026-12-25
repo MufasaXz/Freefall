@@ -47,6 +47,9 @@ internal object Hindi {
 
     private val shapes =
         listOf(
+            """Starting navigation to (.+?)[.]""" to "$1 का नेविगेशन शुरू कर रहा हूँ।",
+            """Showing the way to (.+?)[.]""" to "$1 का रास्ता दिखा रहा हूँ।",
+            """Opening YouTube for (.+?)[.]""" to "YouTube पर $1 चला रहा हूँ।",
             """Opening (.+?)[.…]""" to "$1 खोल रहा हूँ।",
             """Sent the file to (.+)\.""" to "$1 को फ़ाइल भेज दी।",
             """Sent the photo to (.+)\.""" to "$1 को फ़ोटो भेज दी।",

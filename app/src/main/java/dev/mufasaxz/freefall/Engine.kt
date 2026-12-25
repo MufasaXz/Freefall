@@ -902,6 +902,15 @@ class Engine(private val sky: Sky) {
         if (!sky.guide) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (!fromPeer && sky.ui?.handleAttachment(text) == true) return
+            Directions.parse(text)?.let { route ->
+                val intent = route.intent()
+                if (sky.packageManager.getLaunchIntentForPackage(Directions.MAPS) != null)
+                    intent.setPackage(Directions.MAPS)
+                return launch(
+                    intent,
+                    if (route.start) "Starting navigation to ${route.place}." else "Showing the way to ${route.place}.",
+                )
+            }
             (MusicRequest.parse(input) ?: MusicRequest.parse(text))?.let {
                 return music(it)
             }

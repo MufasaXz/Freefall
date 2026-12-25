@@ -118,6 +118,8 @@ class Sky : Application() {
                         MailSearch.parse(raw) != null ||
                         ImagePrompt.create(text) ||
                         MusicRequest.parse(text) != null ||
+                        Directions.parse(text) != null ||
+                        HindiRequest.parse(ChatIntent.words(raw)) != null ||
                         CallArtMode.parse(text) != null ||
                         ProfileAction.parse(text) != null ||
                         AppLinks.parse(text) != null ||

@@ -207,6 +207,7 @@ internal data class PhoneTask(val peer: String?, val command: String) {
             if (
                 Requests.parse(text) != null ||
                     MusicRequest.parse(s) != null ||
+                    Directions.parse(text) != null ||
                     WhatsAppCall.parse(s) != null ||
                     Instagram.parse(text) != null ||
                     MailSearch.parse(text) != null ||
