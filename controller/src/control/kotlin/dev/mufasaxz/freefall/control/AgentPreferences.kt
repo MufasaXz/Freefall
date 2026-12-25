@@ -32,11 +32,36 @@ internal fun ModelProvider.isRealtime(model: String) = when (this) {
 // A different account can use the same model ID. Keep consent in this session.
 internal enum class ScreenAccess { GOAL, CONTROLS, IMAGES }
 
+/** The host's own "review each action" switch. */
+internal val Context.reviewsActions: Boolean
+    get() = getSharedPreferences("setup", Context.MODE_PRIVATE).getBoolean("review", false)
+
+/** Names the connection a person allowed to read screens, without keeping its key. */
+private val PlannerConfig.reader: String
+    get() {
+        val source = "$provider|$baseUrl|$token".toByteArray()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(source)
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+/** Applies the earlier choice after a restart. Another provider or key has to be allowed again. */
+internal fun Context.screenReaderAllowed(): Boolean {
+    if (agentScreenAccess) return true
+    val config = ModelSession.tasks?.config ?: return false
+    val kept = getSharedPreferences("control_options", Context.MODE_PRIVATE).getString("screen_reader", null)
+    if (kept != config.reader) return false
+    agentScreenAccess = true
+    return true
+}
+
 internal var Context.agentScreenAccess: Boolean
     get() = (ModelSession.tasks?.access ?: ScreenAccess.GOAL) != ScreenAccess.GOAL
     set(value) {
         val session = ModelSession.tasks ?: return
         session.access = if (value) ScreenAccess.CONTROLS else ScreenAccess.GOAL
+        getSharedPreferences("control_options", Context.MODE_PRIVATE).edit {
+            if (value) putString("screen_reader", session.config.reader) else remove("screen_reader")
+        }
         if (!value) {
             session.earlyPlanning = false
             session.live = false

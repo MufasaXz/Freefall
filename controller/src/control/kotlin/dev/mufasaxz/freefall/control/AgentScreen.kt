@@ -341,11 +341,21 @@ private val recordNoun = Regex("""\b(?:call|order|purchase|transfer)(?= (?:histo
 internal fun String.safeActionLabel() =
     isNotBlank() && !riskyControl() && !changesState.containsMatchIn(this) && !verificationCue(this)
 
-internal fun AgentItem.tapDecision(goal: String, hold: Boolean = false, screen: ControlScreen? = null): Decision {
+private val followButton = Regex("""follow(?: back)?(?: @?[\p{L}\p{M}\p{N}._ ]{1,60})?""", RegexOption.IGNORE_CASE)
+private val undoesFollow = Regex("""\b(?:unfollow|following|requested|leave|mute|hide)\b""", RegexOption.IGNORE_CASE)
+private val wantsFollow = Regex("""\bfollow\b(?! up\b)""", RegexOption.IGNORE_CASE)
+
+/** [steps] lets ordinary navigation run without a question, for people who don't review each action. */
+internal fun AgentItem.tapDecision(
+    goal: String, hold: Boolean = false, screen: ControlScreen? = null, steps: Boolean = false
+): Decision {
     val available = if (hold) target.longClickable else target.clickable
     if (!available || !target.available || target.editor || target.label != label) return Decision.MISSING
     val semanticId = target.node.viewId?.substringAfterLast('/')?.replace('_', ' ').orEmpty()
     val words = "$label $semanticId"
+    // Following is easy to undo and was asked for. "Following" never matches, so it is never undone here.
+    if (!hold && target.checked != true && wantsFollow.containsMatchIn(goal) && followButton.matches(label) &&
+        !words.replace(wantsFollow, "").riskyControl()) return Decision.DIRECT
     if (words.riskyControl()) {
         val section = semanticId.replace(recordNoun, "")
         if (hold || target.caption != null || "$label $section".riskyControl() ||
@@ -356,7 +366,8 @@ internal fun AgentItem.tapDecision(goal: String, hold: Boolean = false, screen: 
     if (target.isSearchControl() && target.caption == null) return Decision.DIRECT
     if (target.caption != null && !goal.mentions(label)) return Decision.REVIEW
     if (goal.mentions(label) || label.lowercase() in navigationLabels) return Decision.DIRECT
-    return if (target.selected || commonNavigation.matches(label) || target.node.navigationRole()) Decision.DIRECT else Decision.REVIEW
+    return if (target.selected || commonNavigation.matches(label) || target.node.navigationRole() ||
+        steps && !undoesFollow.containsMatchIn(label)) Decision.DIRECT else Decision.REVIEW
 }
 
 internal fun ControlNode.navigationRole() = className?.endsWith("TabView") == true ||

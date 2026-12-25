@@ -43,6 +43,22 @@ class AgentPolicyTest {
         assertEquals(Decision.MANUAL, request.copy(query = "123456").agentDecision("YouTube 123456"))
     }
 
+    @Test fun askedForFollowsAndMissingStepsRunWhileSeriousButtonsStayManual() {
+        val goal = "open Sparkgram, search velvet quill and follow"
+        assertEquals(Decision.DIRECT, tap("Follow").tapDecision(goal))
+        assertEquals(Decision.DIRECT, tap("Follow velvet.quill", "app:id/follow_button").tapDecision(goal))
+        assertEquals(Decision.MANUAL, tap("Follow").tapDecision("open Sparkgram and search velvet quill"))
+        assertEquals(Decision.MANUAL, tap("Follow").tapDecision("follow up on the order", steps = true))
+        assertEquals(Decision.MANUAL, tap("Follow", "app:id/pay_and_follow").tapDecision(goal))
+        for (undo in listOf("Following", "Unfollow", "Requested"))
+            assertEquals(undo, Decision.REVIEW, tap(undo).tapDecision(goal, steps = true))
+        assertEquals(Decision.REVIEW, tap("Vee Q").tapDecision(goal))
+        assertEquals(Decision.DIRECT, tap("Vee Q").tapDecision(goal, steps = true))
+        for (serious in listOf("Pay now", "Send", "Delete", "Sign in", "Allow", "Buy now", "Unfollow Vee and delete"))
+            assertEquals(serious, Decision.MANUAL, tap(serious).tapDecision(goal, steps = true))
+        assertEquals(Decision.REVIEW, tap("Turn on sync").tapDecision(goal, steps = true))
+    }
+
     @Test fun unsafeTextIsRefusedBeforeContactingAModel() {
         for (goal in listOf(
             "", "Stop", "  Find maps", "Show password", "Search for test@example.test",

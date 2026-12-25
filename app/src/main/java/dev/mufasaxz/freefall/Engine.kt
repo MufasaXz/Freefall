@@ -445,6 +445,7 @@ class Engine(private val sky: Sky) {
             sky.recent.newTask()
         if (source == null) {
             lastRequest = words
+            handed = ""
             if (!amending) asks = 0
         }
         dispatch(
@@ -2394,11 +2395,13 @@ class Engine(private val sky: Sky) {
         }
         sequence =
             scope.launch {
+                var finished = false
                 try {
                     var nav = Navigation(service, pkg)
                     try {
                         nav.task()
                     } catch (e: Navigation.Changed) {
+                        finished = nav.sent
                         if (!canRepeat(nav, e, who) || e is Navigation.Missing) throw e
                         // Most stops are a slow page or a moved control. Start over once, quietly.
                         delay(450)
@@ -2408,6 +2411,7 @@ class Engine(private val sky: Sky) {
                         try {
                             nav.task()
                         } catch (again: Navigation.Changed) {
+                            finished = nav.sent
                             if (!canRepeat(nav, again, who) || again is Navigation.Missing) throw again
                             stuck(again.message.orEmpty(), who)
                         }
@@ -2415,7 +2419,8 @@ class Engine(private val sky: Sky) {
                 } catch (e: Navigation.Missing) {
                     notFound(who ?: e.query)
                 } catch (e: Navigation.Changed) {
-                    status(e.message.orEmpty())
+                    if (e is Navigation.Halt || who != null || finished || !handOver(e.message.orEmpty()))
+                        status(e.message.orEmpty())
                 } catch (e: Exception) {
                     ensureActive()
                     status("The app screen changed. I stopped.")
@@ -2437,7 +2442,8 @@ class Engine(private val sky: Sky) {
     private fun stuck(reason: String, who: String?) {
         if (who != null) return notFound(who, "$reason Say “try again”, or tell me another name.")
         val request = lastRequest
-        if (remoteOwner != null || asks >= 2 || request.isBlank()) return status(reason)
+        if (handOver(reason)) return
+        if (remoteOwner != null || asks >= 2 || request.isBlank()) return status(reason + modelHint())
         question("$reason Say “try again”, or tell me another way.", true) { kind, words ->
             when (kind) {
                 Reply.Kind.RETRY -> {
@@ -2451,6 +2457,54 @@ class Engine(private val sky: Sky) {
             }
         }
     }
+
+    private var handed = ""
+
+    /** The connected model can look at the screen and work out the steps nobody mentioned. */
+    private fun modelCanHelp(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 31 || remoteOwner != null || sky.guide || !sky.unlocked) return false
+        val request = lastRequest
+        return request.length in 3..512 &&
+            handed != request &&
+            !Goal.blocked(request) &&
+            ChatIntent.safe(request) &&
+            BluControl.modelName != null &&
+            BluControl.connected &&
+            !BluControl.busy
+    }
+
+    private fun modelHint() =
+        if (android.os.Build.VERSION.SDK_INT >= 31 && BluControl.modelName != null && !BluControl.connected)
+            " Turn on Blu Control in Accessibility and your model can work it out."
+        else ""
+
+    /** The quick way didn’t work. Continue from this screen with the model and the whole request. */
+    private fun handOver(reason: String): Boolean {
+        if (!modelCanHelp()) return false
+        val request = lastRequest
+        fun go() {
+            handed = request
+            sky.session?.pause()
+            // A handle such as @nova is a name here, not an address.
+            if (BluControl.submit(request.replace(Regex("""(^|\s)@(?=\w)"""), "$1").trim())) sky.show("Blu is working it out.") else status(reason)
+        }
+        if (BluControl.readsScreen(sky)) go()
+        else {
+            sky.show(reason)
+            allowReading {
+                BluControl.allowScreen(sky)
+                go()
+            }
+        }
+        return true
+    }
+
+    private fun allowReading(next: () -> Unit) =
+        guard(
+            "Let ${BluControl.modelName} read app screens?",
+            "The words and buttons in the app you are using go to your model while Blu works out the steps. Password fields and the apps you excluded are left out. You can turn this off in Blu’s settings.",
+            next,
+        )
 
     /** “Click on this, then on that” in any app or website. Floating Blu becomes the pointer. */
     private fun clicks(request: ClickTask) {
@@ -2499,7 +2553,11 @@ class Engine(private val sky: Sky) {
                 try {
                     if (target != null && old != target)
                         service.settle(9000) { root?.packageName?.toString() == target }
-                    status(Clicker(sky, service, if (remoteOwner == null) ::askInside else null).run(task))
+                    status(Clicker(sky, service, if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
+                } catch (e: Clicker.Lost) {
+                    // Once a message is part of the request, only the person decides how it goes on.
+                    val sending = task.steps.any { it is ClickTask.Send || it is ClickTask.Message }
+                    if (sending || !handOver(e.message.orEmpty())) status(e.message.orEmpty() + modelHint())
                 } catch (e: Clicker.Stop) {
                     status(e.message.orEmpty())
                 } catch (e: Exception) {
@@ -3398,6 +3456,9 @@ class Engine(private val sky: Sky) {
         else guard("Tap “$label”?", "Check the highlighted control in $pkg.", press)
     }
 
+    private val doing =
+        Regex("""(?i)^(?:please |can you |could you )?(?:open|go to|find|search|play|follow|unfollow|turn|switch|set|change|click|tap|book|add|download|install|upload|post|like|save|join|scroll|show me)\b|\b(?:karo|kar do|kardo|kholo|khol do|chalao|dhundo|dikhao)\b""")
+
     private fun offerModel(question: String, sketch: ((android.graphics.Path) -> Unit)? = null) {
         if (android.os.Build.VERSION.SDK_INT < 31)
             return status("Model requests need Android 12 or later.")
@@ -3424,6 +3485,7 @@ class Engine(private val sky: Sky) {
             if (!access) {
                 sky.ui?.askModel(question, sketch) ?: status("Open Freefall to ask your model.")
             } else if (BluControl.submit(question)) {
+                handed = question
                 if (owner != null) stopRemoteModel = BluControl.cancellation()
                 sky.show("Blu is working on it.")
                 sky.ui?.moveTaskToBack(true)
@@ -3431,6 +3493,12 @@ class Engine(private val sky: Sky) {
         }
         // Connect AI is the session-wide choice of model. Keep action reviews at
         // the actual destination, rather than asking to select that model again.
+        // Doing something in an app needs the screen. A plain question doesn’t.
+        if (access && !BluControl.readsScreen(sky) && remoteOwner == null && doing.containsMatchIn(question) && !Goal.blocked(question))
+            return allowReading {
+                BluControl.allowScreen(sky)
+                submit()
+            }
         if ((CloudVoice.connected || !sky.reviews) && !Goal.blocked(question)) return submit()
         guard(
             "Ask $name?",
