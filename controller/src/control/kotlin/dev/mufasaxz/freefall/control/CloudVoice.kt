@@ -551,9 +551,18 @@ internal constructor(private val service: Provider, private val bound: ModelSess
             replyOnce(if (this === this@CloudVoice) prompt else newPrompt, jpeg)
         }
 
-    private fun replyOnce(prompt: String, jpeg: ByteArray?): String {
+    /** For one short line, such as a translated command. */
+    fun quickReply(prompt: String): String = withBackup { replyOnce(prompt, null, quick = true) }
+
+    /** Recognises speech while it is spoken. Null when this connection can't. */
+    fun listen(): LiveHearing? {
+        if (service != Provider.GEMINI || !validRecording()) return null
+        return LiveHearing(client, requireNotNull(original).config.token)
+    }
+
+    private fun replyOnce(prompt: String, jpeg: ByteArray?, quick: Boolean = false): String {
         val session = requireNotNull(original)
-        val result = readWithModel { model ->
+        val result = readWithModel(speech = quick) { model ->
             val request = replyRequest(session.config.token, model, prompt, jpeg)
             check(stillConnected())
             execute(request, search = jpeg != null)
@@ -830,6 +839,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 .build()
         }
         internal const val HYDROGEN = "gemini-4-hydrogen"
+        internal const val QUICK = "gemini-3.5-flash-lite"
 
         // Multimodal models only, in preferred order. Keep routed legacy aliases last.
         private val geminiPlanners =
@@ -973,10 +983,11 @@ internal constructor(private val service: Provider, private val bound: ModelSess
             }
             if (speech)
                 return listOf(
+                        // A short command needs a quick answer more than a large model.
+                        QUICK,
+                        "gemini-3.1-flash-lite",
                         "gemini-3.8-flash",
                         "gemini-3.6-flash",
-                        "gemini-3.5-flash-lite",
-                        "gemini-3.1-flash-lite",
                         "gemini-2.5-flash",
                     )
                     .firstOrNull { it in available }

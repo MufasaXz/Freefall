@@ -115,7 +115,8 @@ object SavedConnections {
             homeRequests = row.getBoolean("home")
             voiceConsent = row.getBoolean("voice")
             fallbackModel = text("fallback")
-            speechModel = text("speech")
+            // Connections saved by an earlier build named a slower model here.
+            speechModel = if (provider == ModelProvider.GEMINI) CloudVoice.QUICK else text("speech")
             artModel = text("art")
             imageModels = row.getJSONArray("images").let { a -> (0 until a.length()).map(a::getString) }
             backup = row.optJSONObject("backup")?.let(::unpack)

@@ -130,7 +130,7 @@ internal fun fastEffort(model: String): String? = when (model.replace(Regex("""-
 private fun geminiEffort(model: String): String? = when (model.removePrefix("models/")) {
     "gemini-2.5-flash", "gemini-2.5-flash-lite" -> "none"
     "gemini-3-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite",
-    "gemini-3.1-flash-lite-preview", "gemini-helium" -> "minimal"
+    "gemini-3.1-flash-lite-preview", "gemini-3.5-flash-lite", "gemini-helium" -> "minimal"
     "gemini-2.5-pro", "gemini-3-pro-preview", "gemini-3.1-pro-preview",
     "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon" -> "low"
     else -> null

@@ -3,6 +3,7 @@ package dev.mufasaxz.freefall
 import android.content.res.AssetManager
 import com.k2fsa.sherpa.onnx.*
 import dev.mufasaxz.freefall.control.CloudVoice
+import dev.mufasaxz.freefall.control.LiveHearing
 import kotlin.math.abs
 import kotlinx.coroutines.*
 
@@ -35,7 +36,10 @@ internal class VoiceRoute(private val sky: Sky) {
         key?.cancel()
     }
 
-    suspend fun transcribe(audio: ShortArray, indian: Boolean): String {
+    /** Starts recognising while the person speaks, for connections that offer it. */
+    fun listen() = if (repeatable && validRecording()) key?.listen() else null
+
+    suspend fun transcribe(audio: ShortArray, indian: Boolean, live: LiveHearing? = null): String {
         check(validRecording())
         val heard = if (paired()) muse?.hear(audio) else null
         currentCoroutineContext().ensureActive()
@@ -46,7 +50,8 @@ internal class VoiceRoute(private val sky: Sky) {
                 val service =
                     key?.takeIf { it.validRecording() }
                         ?: throw CloudVoice.Failure("Muse is unavailable. Check your connection.")
-                withContext(Dispatchers.IO) { service.transcribe(audio, indian) }
+                live?.words()?.also { check(validRecording()) }
+                    ?: withContext(Dispatchers.IO) { service.transcribe(audio, indian) }
             }
         if (
             !SpokenLanguage.interpret(text) ||
@@ -61,7 +66,7 @@ internal class VoiceRoute(private val sky: Sky) {
                     when {
                         heard != null && paired() -> muse?.interpret(instruction)
                         key != null && key.validRecording() ->
-                            withContext(Dispatchers.IO) { key.reply(instruction) }
+                            withContext(Dispatchers.IO) { key.quickReply(instruction) }
                         else -> null
                     }
                 }

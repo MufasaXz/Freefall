@@ -176,6 +176,21 @@ class BluInkTest {
     }
 
     @Test
+    fun aStepUsesTheLightModelAndTheStrongOneAfterAProblemOrAnEmptyQuota() {
+        val turn = AgentTurn("open the harbour map", null, emptyList(), emptyList())
+        val reply = events("""{"finish":"Done"}""")
+        fun models() = bodies.map { it.getString("model") }.also { bodies.clear() }
+        connect(ModelProvider.GEMINI, reply).stepRequest().next(turn)
+        assertEquals(listOf(CloudVoice.QUICK), models())
+        connect(ModelProvider.GEMINI, reply).stepRequest(retrying = true).next(turn)
+        assertEquals(listOf(CloudVoice.HYDROGEN), models())
+        connect(ModelProvider.GEMINI, reply, firstStatus = 429).stepRequest().next(turn)
+        assertEquals(listOf(CloudVoice.QUICK, CloudVoice.HYDROGEN), models())
+        connect(ModelProvider.OPENAI, reply).stepRequest().next(turn)
+        assertEquals(listOf("gpt-5.4-mini"), models())
+    }
+
+    @Test
     fun aDrawingInsideAFenceOrASentenceStillCounts() {
         val rows = (0 until 9).joinToString(",") { "[4, 2.0, ${it * 9}.4, 8, ${it * 9 + 6}, 103]" }
         for (reply in listOf("```json\n{\"draw\":[$rows]}\n```", "Here is your drawing: [$rows] Enjoy!")) {
