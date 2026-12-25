@@ -33,6 +33,7 @@ internal class VoiceTap(
     }
 
     private val early = HeadStart()
+    @Volatile private var live: dev.mufasaxz.freefall.control.LiveHearing? = null
 
     fun stop() {
         early.drop()
@@ -51,6 +52,7 @@ internal class VoiceTap(
                 try {
                     focus.acquire()
                     client.warm()
+                    live = client.listen()
                     if (sky.session?.listening == true) delay(90)
                     val audio =
                         withContext(Dispatchers.IO) {
@@ -67,7 +69,7 @@ internal class VoiceTap(
                     words =
                         try {
                             withContext(Dispatchers.IO) {
-                                early.result() ?: client.transcribe(audio, sky.indianEnglish)
+                                early.result() ?: client.transcribe(audio, sky.indianEnglish, live)
                             }
                         } catch (e: Exception) {
                             ensureActive()
@@ -96,6 +98,7 @@ internal class VoiceTap(
                             ?: "No clear speech. Check microphone access and try again."
                 } finally {
                     early.drop()
+                    live?.close()
                     focus.close()
                     clip?.fill(0)
                     sky.level = 0f
@@ -107,10 +110,10 @@ internal class VoiceTap(
             }
     }
 
-    private suspend fun transcribe(route: VoiceRoute, said: ShortArray): String {
+    private suspend fun transcribe(route: VoiceRoute, said: ShortArray, live: dev.mufasaxz.freefall.control.LiveHearing?): String {
         val audio = SpeechClip.prepare(said)
         try {
-            return route.transcribe(audio, sky.indianEnglish)
+            return route.transcribe(audio, sky.indianEnglish, live)
         } finally {
             said.fill(0)
             audio.fill(0)
@@ -142,6 +145,7 @@ internal class VoiceTap(
         val gate = SpeechBoundary()
         var frames = SpeechFrames.open(sky.assets)
         var quiet = 0
+        var streamed = 0
         try {
             mic.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
@@ -184,6 +188,12 @@ internal class VoiceTap(
                         fallback
                     }
                 size += n
+                val hearing = live?.takeIf { it.usable }
+                // Nothing leaves the phone until someone speaks. The start of the sentence goes first.
+                if (hearing != null && frames?.paused != true && (frames?.speech ?: gate.speech)) {
+                    hearing.feed(data, streamed, size - streamed)
+                    streamed = size
+                }
                 if (client.repeatable) {
                     val paused = frames?.paused ?: gate.paused
                     if (!paused) {
@@ -199,11 +209,11 @@ internal class VoiceTap(
                         }
                     }
                     if (!paused) Unit
-                    else if (early.ready) {
+                    else if (early.ready || early.idle && hearing != null) {
                         // A route of its own, so dropping this leaves the main request usable.
                         val route = VoiceRoute(sky)
                         val said = data.copyOf(size)
-                        early.begin(route::cancel) { transcribe(route, said) }
+                        early.begin(route::cancel, cheap = hearing != null) { transcribe(route, said, hearing) }
                     }
                 }
                 if (end) {
@@ -230,11 +240,15 @@ internal class HeadStart(private val limit: Int = 2) {
     @Volatile private var abort: () -> Unit = {}
     private var used = 0
 
-    val ready
-        get() = attempt == null && used < limit
+    val idle
+        get() = attempt == null
 
-    fun begin(cancel: () -> Unit, work: suspend () -> String) {
-        used++
+    /** Each upload costs a request, so only a few are tried. Live recognition has no such limit. */
+    val ready
+        get() = idle && used < limit
+
+    fun begin(cancel: () -> Unit, cheap: Boolean = false, work: suspend () -> String) {
+        if (!cheap) used++
         abort = cancel
         attempt = scope.async { work() }
     }

@@ -202,7 +202,7 @@ internal class ControlRunner(private val service: ControlService, private val pa
             return fail(if (it == PlannerError.REFUSED) R.string.model_refused else R.string.model_invalid)
         }
         val job = generation
-        val request = model.newRequest()
+        val request = model.stepRequest()
         client = request
         panel.working(service.getString(R.string.model_pending, model.config.model))
         service.requests.execute {

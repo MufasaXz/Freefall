@@ -250,7 +250,9 @@ internal class PlannerClient(
     private val fallbackModel: String? = null,
     private val muse: (suspend (String) -> String?)? = null,
     // Error, whether the quota is empty, the turn, and whether visible labels are part of it.
-    private val rotate: ((PlannerError, Boolean, AgentTurn?, Boolean) -> PlannerClient?)? = null
+    private val rotate: ((PlannerError, Boolean, AgentTurn?, Boolean) -> PlannerClient?)? = null,
+    // Gemini counts each model separately, so the other one can still work when this one is used up.
+    private val shareLimit: Boolean = false
 ) {
     private val transport = session ?: ModelTransport()
     private val started = AtomicBoolean()
@@ -330,8 +332,9 @@ internal class PlannerClient(
                 // Try one model from this key's catalogue. Never retry an accepted response.
                 val alternate = fallbackModel ?: throw e
                 val unavailable = e.reason == PlannerError.HTTP && e.status in setOf(400, 404, 415, 422) ||
-                    e.reason == PlannerError.TEMPORARY && e.status == 503
+                    e.reason == PlannerError.TEMPORARY && e.status == 503 || shareLimit && e.reason == PlannerError.LIMIT
                 if (!unavailable || config.provider != ModelProvider.GEMINI && !config.provider.router || alternate == config.model) throw e
+                exhausted = false
                 request(requireNotNull(config.endpoint), goal, shared, turn, delta, alternate)
             }
         }

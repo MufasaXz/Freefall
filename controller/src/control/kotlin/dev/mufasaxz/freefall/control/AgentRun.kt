@@ -324,7 +324,8 @@ internal class AgentRun(
         val early = prepared
         val status = if (image != null) R.string.agent_seeing else R.string.agent_thinking
         strip.update(PipMood.THINKING, heading, text(status), pauseButton, clicked = ::pause)
-        val request = model.newRequest()
+        // Drawing and a step that went wrong are worth the stronger model.
+        val request = if (quick && screen == null && !draft) model.newRequest() else model.stepRequest(journal.feedback != null)
         val connection = channel
         client = request
         val token = generation

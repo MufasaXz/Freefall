@@ -119,6 +119,23 @@ internal class ModelSession(
     /** False once someone changes or disconnects the provider. An automatic switch keeps it true. */
     internal val inUse get() = tasks === following()
 
+    /** A light model from the same key. It picks the next control several times sooner. */
+    private val quickModel get() = CloudVoice.QUICK.takeIf {
+        config.provider == ModelProvider.GEMINI && config.account == null && it != config.model
+    }
+
+    /** One step of a task. The stronger model takes over when a step went wrong. */
+    fun stepRequest(retrying: Boolean = false): PlannerClient {
+        val session = following()
+        if (session !== this) return session.stepRequest(retrying)
+        val light = quickModel ?: return newRequest()
+        requests++
+        val first = if (retrying) config else with(config) {
+            PlannerConfig(baseUrl, light, token, noThinking, provider, account, effort)
+        }
+        return PlannerClient(first, transport, if (retrying) light else config.model, muse, ::rotate, shareLimit = true)
+    }
+
     fun newRequest(drawing: Boolean = false): PlannerClient {
         val session = following()
         if (session !== this) return session.newRequest(drawing)
