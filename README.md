@@ -7,12 +7,10 @@
 <p align="center">Say it once. Blu opens, finds, clicks, draws and explains, on one phone or three.</p>
 
 <p align="center">
-  <img src="docs/screenshots/row-1.webp" width="900" alt="Freefall screenshots: Say it once, Blu does the rest; Blu becomes your cursor; A teacher with a blackboard">
+  <a href="docs/freefall-launch.mp4"><img src="docs/launch-preview.webp" width="900" alt="Freefall launch video: Blu says hi, sends a message, becomes the cursor, teaches on a blackboard and draws a whale"></a>
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/row-2.webp" width="900" alt="Freefall screenshots: Half a file name is enough; Watch Blu draw your idea; One voice, three phones">
-</p>
+<p align="center"><a href="docs/freefall-launch.mp4"><b>▶ Watch the launch video</b></a> (1:24, with sound)</p>
 
 ## Only in Freefall
 
