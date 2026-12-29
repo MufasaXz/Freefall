@@ -7,10 +7,10 @@
 <p align="center">Say it once. Blu opens, finds, clicks, draws and explains, on one phone or three.</p>
 
 <p align="center">
-  <a href="docs/freefall-launch.mp4"><img src="docs/launch-preview.webp" width="900" alt="Freefall launch video: Blu says hi, sends a message, becomes the cursor, teaches on a blackboard and draws a whale"></a>
+  <a href="https://cdn.jsdelivr.net/gh/MufasaXz/Freefall@3279843/docs/freefall-launch.mp4"><img src="docs/launch-preview.webp" width="900" alt="Freefall launch video: Blu says hi, sends a message, becomes the cursor, teaches on a blackboard and draws a whale"></a>
 </p>
 
-<p align="center"><a href="docs/freefall-launch.mp4"><b>▶ Watch the launch video</b></a> (1:24, with sound)</p>
+<p align="center"><a href="https://cdn.jsdelivr.net/gh/MufasaXz/Freefall@3279843/docs/freefall-launch.mp4"><b>▶ Watch the launch video</b></a> (1:24, with sound)</p>
 
 ## Only in Freefall
 
