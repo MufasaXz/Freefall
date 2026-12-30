@@ -31,7 +31,7 @@ class ChatRequest {
         check(stillConnected())
         cloud?.let {
             try {
-                return it.reply(prompt, newPrompt = newPrompt)
+                return it.chatReply(prompt, newPrompt, brief(question))
             } catch (failure: CloudVoice.Failure) {
                 // The next provider may be one that only answers through the planner.
                 if (!failure.movable || !switched || !stillConnected()) throw failure
@@ -41,7 +41,8 @@ class ChatRequest {
         val text = question.trim()
         if (!standaloneMessage(text) || active.config.isRealtime)
             throw CloudVoice.Failure("Try a shorter question or choose a text model.")
-        val client = active.newRequest()
+        // The quick model of the same connection is right for a short remark.
+        val client = if (brief(question)) active.stepRequest() else active.newRequest()
         running = client
         try {
             check(stillConnected())
@@ -60,6 +61,12 @@ class ChatRequest {
     }
 
     companion object {
+        private val thoughtful =
+            Regex("""(?i)\b(?:solve|prove|derive|derivation|explain|essay|code|program|script|equation|integra\w+|differentiat\w+|calculate|step by step|in detail|compare|analy[sz]e|summari[sz]e|write (?:a|an|me))\b""")
+
+        /** Small talk and quick questions go to a quick model. Work that needs thought goes to the chosen one. */
+        internal fun brief(question: String) = question.length <= 120 && !thoughtful.containsMatchIn(question)
+
         internal fun answer(result: PlannerResult): String? {
             if (result.error != null || result.steps.isNotEmpty()) return null
             val reply = result.action as? AgentAction.Answer ?: return null

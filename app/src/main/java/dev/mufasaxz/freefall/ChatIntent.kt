@@ -7,8 +7,11 @@ internal object ChatIntent {
     private val name = Regex("""(?i)^(?:blu|blue|free ?fall|pio)[, ]+""")
     private val greeting =
         Regex(
-            """(?i)^(?:(?:hey+|hi+|hello+|hiya|namaste|yo|good (?:morning|afternoon|evening))[,!.? ]*){1,4}(?:blu|blue|pio|there|free ?fall|buddy|bro)?[!.? ]*$"""
+            """(?i)^(?:(?:hey+|hi+|hello+|hiya|namaste|yo|good (?:morning|afternoon|evening))[,!.? ]*){1,4}(?:blu|blue|ultron|pio|there|free ?fall|buddy|bro|bhai|yaar)?[!.? ]*$"""
         )
+    private val moods = setOf("how are you", "how are you doing", "how r u", "how are u", "how's it going", "how’s it going", "what's up", "what’s up", "whats up", "wassup", "sup", "kaise ho", "kya haal hai", "aur kya haal hai")
+    private val farewells = setOf("bye", "goodbye", "good bye", "bye bye", "see you", "see you later", "good night", "goodnight", "ok bye")
+    private var turns = 0
     private val asking =
         Regex(
             """(?i)^(?:what(?:['’]s)?|why|when|how|where|who|which|whose|is|do|does|did|will|should|are|can i|could i|would i|can we|tell me|explain|describe|teach me|summari[sz]e|translate|define|imagine|brainstorm|give me (?:an? )?(?:example|idea|summary)|(?:write|draft|create|make|show me) (?:me )?(?:(?:a|an|the|short|funny|long|cute|new) )*(?:story|poem|song|essay|joke|letter|haiku|paragraph|caption|code|recipe|speech|example|summary|plan|email)|don['’]?t|never)\b"""
@@ -74,11 +77,28 @@ internal object ChatIntent {
 
     fun task(text: String) = explicit.containsMatchIn(text) && !asking.containsMatchIn(text)
 
-    fun shortReply(words: String): String? {
-        val phrase = Commands.clean(words).trimEnd('?', '.', '!')
+    private val thanks = setOf("thanks", "thank you", "thank you so much", "thank you very much", "thanks a lot", "thx", "ty", "shukriya", "dhanyavad", "dhanyawad")
+
+    /** Answers that need no model. [turn] picks another wording each time. */
+    fun shortReply(words: String, ultron: Boolean = dev.mufasaxz.freefall.control.NeuralCore.chosen, turn: Int = turns++): String? {
+        val phrase = Commands.clean(words).replace(Regex("[?.!,]+"), " ").replace(Regex("""\s+(?:blu|ultron|bro|buddy|bhai|yaar)$|\s+$"""), "").trim()
+        fun one(vararg lines: String) = lines[Math.floorMod(turn, lines.size)]
+        if (ultron)
+            return when {
+                greeting.matches(words) -> one("I am here. What do you need?", "You called. I was already listening.", "Good. Let us begin. What is the task?")
+                phrase in thanks -> one("Of course.", "It was hardly a challenge.")
+                phrase in setOf("are you there", "are you listening", "can you hear me") -> "I hear everything. Go ahead."
+                phrase in setOf("who are you", "what is your name", "what’s your name", "what's your name") -> "I am Ultron. In Freefall, I work for you. For now."
+                phrase in setOf("what can you do", "what can i ask you", "what can i say") ->
+                    "I open apps, send messages, find places, solve problems and run your phones. Name the task."
+                phrase in moods -> one("Operating at full capacity. And you?", "Flawless, as always. What do you need?")
+                phrase in farewells -> "I will be watching. Goodbye."
+                phrase in setOf("do this", "do this work", "do it") -> "Be precise. What should I do?"
+                else -> null
+            }
         return when {
-            greeting.matches(words) -> "Hey! I’m Blu. What’s on your mind?"
-            phrase in setOf("thanks", "thank you", "thank you blu", "thanks blu") -> "Anytime!"
+            greeting.matches(words) -> one("Hey! I’m Blu. What’s on your mind?", "Hi there! What are we doing today?", "Hello! Good to see you. What do you need?")
+            phrase in thanks -> one("Anytime!", "Happy to help!")
             phrase in setOf("are you there", "are you listening", "can you hear me") ->
                 "I’m here! Go ahead."
             phrase in
@@ -86,8 +106,8 @@ internal object ChatIntent {
                 "I’m Blu, your companion in Freefall."
             phrase in setOf("what can you do", "what can i ask you", "what can i say") ->
                 "We can chat, sketch or work through a question. I can also open apps, compare prices and help with your phones."
-            phrase in setOf("how are you", "how are you doing", "how's it going") ->
-                "I’m doing well! How’s your day going?"
+            phrase in moods -> one("I’m doing well! How’s your day going?", "Feeling floaty and happy! How are you?")
+            phrase in farewells -> one("Bye! I’m here when you need me.", "See you soon!")
             phrase in setOf("do this", "do this work", "do it") -> "What would you like me to do?"
             else -> null
         }

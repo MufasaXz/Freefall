@@ -51,9 +51,12 @@ internal class BluChat(
                 val instruction = prompt(question, history.toList(), hindi())
                 var failure: String? = null
                 val words = ChatIntent.words(question)
-                val basic = ChatIntent.shortReply(words) ?: localAnswer(Commands.request(words))
+                // “Hello” needs nobody else. The answer is there at once, online or not.
+                val instant = ChatIntent.shortReply(words)
+                val basic = instant ?: localAnswer(Commands.request(words))
                 val preferred =
-                    if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
+                    if (instant != null) instant
+                    else if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
                 ensureActive()
                 val online =
                     if (!preferred.isNullOrBlank()) preferred
@@ -97,7 +100,7 @@ internal class BluChat(
                         (client == null || client.stillConnected())
                 ) {
                     shareableReply = response.isNotBlank() && response.length <= 6000
-                    if (preferred == null) history.addLast(question to answer) else history.clear()
+                    if (preferred == null || instant != null) history.addLast(question to answer) else history.clear()
                     while (history.size > 4) history.removeFirst()
                 }
                 pending = null

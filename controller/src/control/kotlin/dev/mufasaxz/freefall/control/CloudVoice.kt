@@ -95,35 +95,35 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         call = handle
         check(!cancelled)
         return try {
-            handle.execute().use { response ->
-                if (!response.isSuccessful && Quota.exhausted(response))
-                    throw exhausted(response.code)
-                if (!response.isSuccessful)
-                    throw Failure(
-                        when (response.code) {
-                            400 ->
-                                if (image)
-                                    "Image request unavailable. Check the prompt and model access."
-                                else "Check your ${service.label} request and API access."
-                            401,
-                            403 -> "Check your ${service.label} key and API access."
-                            404 -> "This model isn’t available for your key."
-                            429 -> "${service.label} is rate limited. Try again shortly."
-                            else -> "${service.label} couldn’t process this request."
-                        },
-                        response.code,
-                    )
-                val source = response.body.source()
-                val limit = if (image) ImageRequests.MAX_WIRE else 1024L * 1024
-                if (source.request(limit + 1)) throw Failure("The provider returned too much data.")
-                JSONObject(source.readUtf8())
-            }
+            handle.execute().use { read(it, image) }
         } catch (e: java.io.InterruptedIOException) {
             if (cancelled) throw e
             throw Failure("${service.label} took too long. Try again.", 408)
         } finally {
             call = null
         }
+    }
+
+    private fun read(response: Response, image: Boolean = false): JSONObject {
+        if (!response.isSuccessful && Quota.exhausted(response)) throw exhausted(response.code)
+        if (!response.isSuccessful)
+            throw Failure(
+                when (response.code) {
+                    400 ->
+                        if (image) "Image request unavailable. Check the prompt and model access."
+                        else "Check your ${service.label} request and API access."
+                    401,
+                    403 -> "Check your ${service.label} key and API access."
+                    404 -> "This model isn’t available for your key."
+                    429 -> "${service.label} is rate limited. Try again shortly."
+                    else -> "${service.label} couldn’t process this request."
+                },
+                response.code,
+            )
+        val source = response.body.source()
+        val limit = if (image) ImageRequests.MAX_WIRE else 1024L * 1024
+        if (source.request(limit + 1)) throw Failure("The provider returned too much data.")
+        return JSONObject(source.readUtf8())
     }
 
     class Failure(
@@ -557,6 +557,46 @@ internal constructor(private val service: Provider, private val bound: ModelSess
             replyOnce(if (this === this@CloudVoice) prompt else newPrompt, jpeg)
         }
 
+    /**
+     * A remark in a chat. The quick models go first, and one that stays silent for a moment gets company
+     * instead of the person waiting for it. Whoever answers first is the one that is heard.
+     */
+    fun chatReply(prompt: String, newPrompt: String = prompt, brief: Boolean): String = withBackup {
+        val session = requireNotNull(original)
+        val words = if (this === this@CloudVoice) prompt else newPrompt
+        if (service != Provider.GEMINI) {
+            val model = session.speechModel?.takeIf { brief && it in planners } ?: session.config.model
+            return@withBackup ImageRequests.reply(service, execute(replyRequest(session.config.token, model, words, null)))
+        }
+        val key = session.config.token
+        val quick = listOf(session.speechModel) + ModelRest.ready
+        val chosen = listOf(session.config.model, session.fallbackModel)
+        val models = ModelRest.line(key, if (brief) quick + chosen else chosen + quick).take(4)
+        val result =
+            FirstAnswer.of(
+                models,
+                if (brief) 1200L else 4000L,
+                { !this@CloudVoice.cancelled && stillConnected() },
+                { it is Failure && ModelRest.passes(it.status) || it is java.io.IOException && it !is java.net.UnknownHostException },
+                // A model that was overtaken after seconds of silence is not asked first the next time.
+                { model, spent -> if (spent > 3000) ModelRest.failed(key, model, 408, false) },
+            ) { model ->
+                val handle = client.newCall(replyRequest(key, model, words, null, brief))
+                FirstAnswer.Attempt({
+                    try {
+                        handle.execute().use { ImageRequests.reply(service, read(it)) }
+                    } catch (e: Failure) {
+                        ModelRest.failed(key, model, e.status, e.quota)
+                        throw e
+                    } catch (e: java.io.InterruptedIOException) {
+                        throw Failure("${service.label} took too long. Try again.", 408)
+                    }
+                }, handle::cancel)
+            }
+        check(stillConnected())
+        result
+    }
+
     /** For one short line, such as a translated command. */
     fun quickReply(prompt: String): String = withBackup { replyOnce(prompt, null, quick = true) }
 
@@ -593,9 +633,10 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         model: String,
         prompt: String,
         jpeg: ByteArray?,
+        brief: Boolean = false,
     ): Request {
         require(if (service == Provider.GEMINI) geminiModel(model) else model in planners)
-        return ImageRequests.build(service, model, prompt, jpeg, false, plainReply = true) { path ->
+        return ImageRequests.build(service, model, prompt, jpeg, false, plainReply = true, brief = brief) { path ->
             endpoint(key, path)
         }
     }
@@ -935,6 +976,10 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         private const val COMPATIBLE = "gemini-2.5-flash-preview-tts"
 
         private fun geminiModel(model: String) = model in geminiPlanners
+
+        /** Google lets these answer without a thought first. */
+        internal fun instant(model: String) =
+            Regex("""gemini-3(?:\.\d+)?-flash(?:-lite)?(?:-preview)?|gemini-flash-lite-latest""").matches(model)
 
         internal fun lowThinking(model: String) =
             model.startsWith("gemini-4-") ||

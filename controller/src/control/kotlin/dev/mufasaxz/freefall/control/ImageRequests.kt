@@ -59,6 +59,8 @@ internal object ImageRequests {
         generate: Boolean,
         plainReply: Boolean = false,
         imageModel: String? = null,
+        /** A short remark needs an answer at once, not a long thought. */
+        brief: Boolean = false,
         endpoint: (String) -> Request.Builder,
     ): Request {
         val text = prompt.trim()
@@ -123,6 +125,7 @@ internal object ImageRequests {
             if (!generate) {
                 val config = JSONObject().put("max_output_tokens", limit)
                 if (CloudVoice.lowThinking(model)) config.put("thinking_level", "low")
+                else if (brief && CloudVoice.instant(model)) config.put("thinking_level", "minimal")
                 body.put("generation_config", config)
             }
             return json("interactions", body)
