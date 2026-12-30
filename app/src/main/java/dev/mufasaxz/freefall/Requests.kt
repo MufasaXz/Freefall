@@ -172,7 +172,12 @@ object Apps {
         choices: List<Launcher>,
         approximate: Boolean = true,
     ): List<Launcher> {
-        val spoken = name.trim().replace(Regex("(?i) (?:please|for me)$"), "")
+        val spoken =
+            name.trim().replace(Regex("(?i) (?:please|for me)$"), "").replace(Regex("(?i) dot (?=\\w{2,4}$)"), ".").let { said ->
+                // “The Chrome browser” and “Amazon shopping”, unless an app really has that name.
+                val short = said.replace(Regex("(?i)^the | (?:browser|shopping|website|mobile app)$"), "")
+                if (short.length >= 2 && choices.none { key(it.label) == key(said) }) short else said
+            }
         val raw =
             if (key(spoken) == "whatsapp") "whatsapp"
             else key(spoken.replace(Regex("(?i) (?:app|application)$"), ""))
@@ -180,6 +185,7 @@ object Apps {
         // “Chess three” is how “Chess 3” is said.
         val counted = key(spoken.replace(lastNumber) { " " + digits.getValue(it.groupValues[1].lowercase()) })
         val q = if (raw == "whats" && choices.none { it.pkg == WA }) raw else canonical(raw)
+        val sound = if (Devanagari.has(spoken) || approximate && q.length >= 6) Sounds.key(spoken) else ""
         val scored =
             choices.mapNotNull {
                 val label = key(it.label)
@@ -205,11 +211,14 @@ object Apps {
                                     "googlephotos",
                                     "gallery3d",
                                 ) -> 96
+                        // Hindi letters spell the same name, so this is no guess.
+                        sound.length >= 2 && Devanagari.has(spoken) && Sounds.key(it.label) == sound -> 95
                         !approximate || q.length < 4 || label.length < 4 -> return@mapNotNull null
                         label.startsWith(q) || it.label.split(' ').any { part -> key(part) == q } ->
                             90
                         else ->
                             similarity(q, label).takeIf { it >= 80 }?.minus(12)
+                                ?: 80.takeIf { _ -> sound.length >= 4 && Sounds.key(it.label) == sound }
                                 ?: return@mapNotNull null
                     }
                 it to score
