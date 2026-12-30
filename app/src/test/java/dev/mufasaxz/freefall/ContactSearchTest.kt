@@ -180,4 +180,58 @@ class ContactSearchTest {
         assertEquals("I found Lena Hart, Lena Moss and Lena K. Which one do you mean?", Choice.question(rows))
         assertEquals("I found more than one. Which one do you mean?", Choice.question(List(9) { "Lena $it" }))
     }
+
+    /** Newer versions rename the round button or leave it bare, and an assistant’s button floats above it. */
+    @Test
+    fun theRoundButtonIsFoundUnderAnyNameAndNothingElseIsPressed() {
+        for ((plus, id) in listOf("New chat" to "fab", "Send message" to "", "" to "", "" to "fab_second"))
+            for (said in listOf("send running late to Yuki on WhatsApp", "open Yuki's chat on WhatsApp")) {
+                val phone = PracticePhone(Apps.WA, "WhatsApp")
+                val app = Messenger(phone, people = friends, plus = plus, modern = true, plusId = id)
+                phone.open = { if (app.where.isEmpty()) app.chats() }
+                try {
+                    phone.say(said)
+                    assertEquals("[$plus|$id] $said ${phone.sky.status}", "chat Yuki Tanaka", app.where)
+                    assertEquals(1, app.viaContacts)
+                    assertTrue(phone.log.toString(), phone.log.none { it.startsWith("WRONG") })
+                } finally {
+                    phone.close()
+                }
+            }
+    }
+
+    @Test
+    fun lookingForSomebodyAlwaysUsesTheContacts() {
+        for (said in listOf(
+            "search Yuki in WhatsApp", "find Yuki's contact in WhatsApp", "open WhatsApp and open Yuki chat",
+            "WhatsApp mein Yuki ko search karo", "Yuki ko WhatsApp pe dhundo", "WhatsApp pe Yuki ki chat kholo", "व्हाट्सएप में Yuki को ढूंढो",
+        )) messenger { phone, app ->
+            phone.say(said)
+            assertEquals(said + " " + phone.sky.status, "chat Yuki Tanaka", app.where)
+            assertEquals(said, 1, app.viaContacts)
+            assertTrue(said + phone.questions, phone.questions.isEmpty())
+            assertTrue(app.sent.isEmpty())
+        }
+    }
+
+    /** “Search karke” is a step on the way, never a part of the message. */
+    @Test
+    fun lookingForSomebodyIsNotPartOfTheMessage() {
+        for (said in listOf(
+            "WhatsApp kholo aur Yuki ko search karke running late bhejo", "WhatsApp mein Yuki ko dhundke usko running late bhej do",
+            "find Yuki in WhatsApp contacts and say running late", "open WhatsApp, search for Yuki and message running late",
+        )) messenger { phone, app ->
+            phone.say(said)
+            assertEquals(said + " " + phone.sky.status, listOf("running late > Yuki Tanaka"), app.sent)
+        }
+    }
+
+    /** An old search is still open, full of messages that mention the name. */
+    @Test
+    fun anOpenSearchIsLeftForTheContacts() = messenger { phone, app ->
+        phone.open = { app.search("Yuki") }
+        phone.say("send running late to Yuki on WhatsApp")
+        assertEquals(phone.sky.status, listOf("running late > Yuki Tanaka"), app.sent)
+        assertEquals(1, app.viaContacts)
+    }
 }

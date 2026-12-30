@@ -402,7 +402,45 @@ object Requests {
         Regex("""(?i)^(?:message|msg|text|dm|ping) (.{1,48}?) (?:on|in|via|using) ($chatApp)(?: app)?(?:[,:]| saying| that|) (.{1,480})$""")
 
     /** In “search X and send hi to him”, the pronoun points at X and is not part of the text. */
-    fun parse(raw: String): Request? {
+    fun parse(raw: String): Request? = person(raw, true) ?: parseSaid(lookedFor(raw)) ?: person(raw)
+
+    private const val LOOK = """(?:(?:search|sarch|find|look ?up|सर्च|फाइंड)(?: ?(?:kar|kr|कर)(?: ?(?:ke|kar|na|o|lo|do|के|ना|ो|लो|दो))?)|(?:dh(?:oo?|u)n?dh?|khoj|ढूंढ|ढूँढ|ढूंड|खोज)(?: ?(?:kar|kr|कर)(?: ?(?:ke|के))?|o|na|lo| lo| do|ो|ना| लो| दो| के|ke)?)"""
+    private val lookFirst =
+        Regex("""(?i) (?:(?:ko|ka (?:naam|contact)|ka|को|का नाम|का) )?$LOOK,?(?: (?:aur|phir|fir|and|then|और|फिर))?(?: (?:usko|use|usse|unko|unhe|isko|उसको|उसे|उनको|उन्हें))? (?=\S.* (?:bhej|likh|bol|keh|kah|send|भेज|लिख|बोल|कह|सेंड))""")
+
+    /** In “search karke … bhejo”, looking for the person is a step and not part of the text. */
+    private fun lookedFor(raw: String) = if (lookFirst.containsMatchIn(raw)) raw.replaceFirst(lookFirst, " ko ") else raw
+
+    private const val SAY = """(?:,? (?:and then|then|and|to)|,) (?:(?:send|text|message|msg|say|tell|write|ask)(?: (?:to )?(?:him|her|them|it))?(?: (?:a |the )?message)?(?: (?:that|saying))?) (.{1,480})"""
+    private const val WHO = """(?:the )?(?:(?:contact|person|name|chat|conversation|friend)(?: (?:of|with|named|called|for))? )?(.{2,48}?)(?:(?:['’]s| ki| ka| की| का)? (?:chat|contacts?|conversation|dm|inbox|name))?"""
+    private const val SEEK = """(?:search(?: for)?|find|look ?(?:up|for)|open|go to|show(?: me)?)"""
+    private val findInApp = Regex("""(?i)^(?:please )?$SEEK $WHO (?:on|in|from|inside|using) (?:my )?($chatApp)(?: app)?(?: contacts?(?: list)?| search| chats)?(?:$SAY)?$""")
+    private val appThenFind = Regex("""(?i)^(?:please )?(?:open|launch|go to|on|in) ($chatApp)(?: app)?,? (?:and then |then |and |to )?$SEEK $WHO(?:$SAY)?$""")
+    private const val INSIDE = """(?:pe|par|pr|mein|main|me|में|मे|पर|पे|kholo|kholkar|khol ke|open karo|open karke|खोलो|खोलकर)"""
+    private val hindiFind = Regex("""(?i)^($chatApp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|टेलीग्राम) $INSIDE(?:,? (?:aur|phir|और|फिर))? (.{2,48}?)(?: (?:ko|को) $LOOK| (?:ka|ko|का|को) (?:contact|कॉन्टैक्ट) $LOOK| (?:ki|ka|की|का) (?:chat|chaat|चैट) (?:khol\w*|open kar\w*|खोल\S*|ओपन कर\S*))$""")
+    private val hindiNameFirst = Regex("""(?i)^(.{2,48}?) (?:ko|को) ($chatApp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|टेलीग्राम) $INSIDE $LOOK$""")
+    private val communities = listOf("slack", "discord", "teams", "googlechat", "element", "threema").mapNotNull { SocialApps.packages[it] }
+    private val notPerson = Regex("""(?i)\b(?:messages?|photos?|videos?|links?|docs?|documents?|files?|about|settings?|status|updates?|groups?|channels?|communit(?:y|ies)|chats?|calls?|search|unread|archived|starred|for|and|then|backup|privacy|account|wallpaper|theme|notifications?|stickers?|polls?)\b""")
+
+    /** “Search Mira in WhatsApp” and “open Mira’s chat”: somebody from the contacts, sometimes with words for them. */
+    private fun person(raw: String, hindi: Boolean = false): Request.Chat? {
+        val text = raw.trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")
+        val (app, name, body) =
+            if (!hindi)
+                findInApp.matchEntire(text)?.groupValues?.let { Triple(it[2], it[1], it[3]) }
+                    ?: appThenFind.matchEntire(text)?.groupValues?.let { Triple(it[1], it[2], it[3]) }
+                    ?: return null
+            else hindiFind.matchEntire(text)?.groupValues?.let { Triple(it[1], it[2], "") }
+                ?: hindiNameFirst.matchEntire(text)?.groupValues?.let { Triple(it[2], it[1], "") }
+                ?: return null
+        val pkg = Apps.messenger(if (app.any { it > '\u0900' }) (if (app.startsWith("ट")) "telegram" else "whatsapp") else app)?.takeIf { it in SocialApps.chats } ?: return null
+        // Teams and communities are searched for what was said there, unless a chat is asked for.
+        if (pkg in communities && body.isBlank() && !Regex("""(?i)\b(?:chat|contacts?|conversation|dm|inbox)\b|चैट""").containsMatchIn(text)) return null
+        val to = cleanRecipient(name).takeIf { validRecipient(it) && !notPerson.containsMatchIn(it) && it.split(' ').size <= 4 } ?: return null
+        return Request.Chat(pkg, to, body.trim(), body.isNotBlank())
+    }
+
+    private fun parseSaid(raw: String): Request? {
         // “Tell me what is new on WhatsApp” wants an answer, not a message to somebody called Me.
         asking.find(raw.trim())?.let { if (Names.nobody(raw.trim().substring(it.range.last + 1))) return null }
         personFirst.matchEntire(raw.trim())?.groupValues?.let { (_, to, app, body) ->
@@ -429,8 +467,10 @@ object Requests {
         if (chat !is Request.Chat) return chat
         if (chat.body.isBlank() && !chat.readLatest && texting.containsMatchIn(raw))
             Names.andWords(chat.recipient)?.let { (to, body) -> return Request.Chat(chat.pkg, to, body, true) }
+        val named = Regex("""(?i)(?:['’]s| ki| ka)?(?: (?:whats ?app|telegram))? (?:contacts?|chat|conversation|dm|inbox)$""")
+        val owned = Regex("""(?i)['’]s (?:chat|contacts?|conversation|dm|inbox)\b""").containsMatchIn(raw)
         val to =
-            chat.recipient.replaceFirst(opening, "").replaceFirst(pointed, "").replaceFirst(theirs, "").ifBlank { chat.recipient }
+            chat.recipient.replaceFirst(named, "").let { if (Regex("""(?i) (?:ki|ka) chat\b""").containsMatchIn(raw)) it.replaceFirst(Regex("""(?i) (?:ki|ka)$"""), "") else it }.let { if (owned) it.replaceFirst(Regex("""['’]s$"""), "") else it }.replaceFirst(opening, "").replaceFirst(pointed, "").replaceFirst(theirs, "").ifBlank { chat.recipient }
         val body =
             if (lookedUp.containsMatchIn(raw.substringBefore(chat.body.ifEmpty { "\u0000" })))
                 chat.body.replace(pronoun, "").trim()

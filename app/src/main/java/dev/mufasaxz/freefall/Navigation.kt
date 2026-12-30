@@ -1465,14 +1465,38 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     /** The round button in the lower corner, or its name in the bar at the top. */
     private fun Page.newChat(): Int? {
         val area = screen.root()?.rect() ?: return null
-        return uniqueRow { it.clickable && !it.editable && Words.newChat(it.label) }
-            ?: controls.indices.singleOrNull { i ->
+        uniqueRow { it.clickable && !it.editable && Words.newChat(it.label) }?.let { return it }
+        if (pkg !in SocialApps.chats || controls.any { it.composer || it.search && it.editable }) return null
+        // Versions name this button differently or not at all. Its place and shape stay the same: the
+        // lowest round button at the lower right. A smaller one for the assistant can float above it.
+        val places = nodes.indices.filter { controls[it].clickable }.map { nodes[it].rect() }
+        // Tabs stand in a row of equals. The round button stands alone.
+        fun tab(at: android.graphics.Rect) = places.count { it != at && kotlin.math.abs(it.centerY() - at.centerY()) < at.height() / 3 && kotlin.math.abs(it.height() - at.height()) < at.height() / 4 } >= 2
+        return controls.indices
+            .filter { i ->
                 val c = controls[i]
                 val at = nodes[i].rect()
-                // Some versions leave the button without words. Only its own id and place identify it then.
-                c.clickable && !c.editable && c.id in setOf("fab", "fab_new_chat", "new_chat_fab", "floating_button", "start_chat_fab") &&
-                    at.centerX() > area.left + area.width() * 3 / 5 && at.centerY() > area.top + area.height() * 3 / 5
+                val named = round.containsMatchIn(c.id)
+                val wide = at.width().toFloat() / area.width().coerceAtLeast(1)
+                c.clickable && !c.editable && at.centerX() > area.left + area.width() * 7 / 10 &&
+                    at.centerY() > area.top + area.height() * 13 / 20 &&
+                    (named || c.label.isBlank() || Words.compose(c.label)) &&
+                    wide in .09f..(if (named) .5f else .26f) &&
+                    (named || at.height() * 10 in at.width() * 7..at.width() * 14) && !tab(at) && !Words.helper(c.label)
             }
+            .maxByOrNull { nodes[it].rect().let { at -> at.bottom * 4L + at.width() } }
+    }
+
+    /** The list of chats with its round button, which can arrive after the rows or lie behind an open search. */
+    private suspend fun chatList(): Page? {
+        val wait = if (pkg in SocialApps.chats) 900L else 0L
+        snapshot()?.takeIf { it.newChat() != null }?.let { return it }
+        if (wait == 0L) return null
+        look(wait, wait) { it.newChat() ?: -1 }?.let { return it.first }
+        val way = WayBack(screen, pkg, true)
+        // An earlier search covers the list. Its arrow leads back there.
+        if (snapshot()?.let { p -> p.searchField() != null && p.controls.none { it.composer } } != true || !way.up()) return null
+        return look(1500L, 500L) { it.newChat() ?: -1 }?.first
     }
 
     /**
@@ -1480,7 +1504,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
      * page or nobody there has this name, such as a group. The usual search takes over then.
      */
     private suspend fun contact(query: String): Triple<Page, Int, String>? {
-        val start = snapshot()?.takeIf { it.newChat() != null } ?: return null
+        val start = chatList() ?: return null
         // A group is in the list of chats but not in the contacts. Its name needs no second guess.
         val listed = start.suggestChat(query, false)?.exact == true
         try {
@@ -1577,6 +1601,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     }
 
     private var chosenRow: Page.ChatMatch? = null
+
+    private val round = Regex("""(?i)(?:^|_)(?:fab|float|floating|compose|pencil)(?:_|$)|fab|new_?(?:chat|message|conversation)|start_?chat""")
 
     /** [query] is the name as said, [typed] the part of it that was searched for. */
     private suspend fun findRow(
@@ -2081,9 +2107,12 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
             // A message goes to a person from the contacts. A named group or channel isn’t one.
-            val writing = chat.body.isNotBlank() && pkg in SocialApps.chats
-            val met = if (writing && typed == query && !Names.several(query)) contact(query) else null
-            val shown = if (writing && met == null) snapshot() else start
+            val messenger = pkg in SocialApps.chats
+            val writing = chat.body.isNotBlank() && messenger
+            // The search above the chats also finds old messages with the name in them. The contacts only hold people.
+            val seen = if (writing || !messenger) null else start?.suggestChat(query, false)?.takeIf { it.exact && start.chatChoices(query, false).size == 1 }
+            val met = if (messenger && seen == null && typed == query && !Names.several(query)) contact(query) else null
+            val shown = if (messenger && met == null && seen == null) snapshot() else start
             val visible =
                 if (met == null && (pkg in SocialApps.chats || pkg in SocialApps.profiles))
                     // With two people of that name in view, the search shows them all and asks.

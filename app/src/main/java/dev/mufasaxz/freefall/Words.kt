@@ -84,6 +84,15 @@ internal object Words {
     /** The button that starts a chat with somebody from the contacts. */
     fun newChat(text: String) = label(text) in fresh
 
+    private val composing =
+        words("send message|send a message|new|start new chat|chat|start chatting|select contact|contacts|message|मैसेज भेजें|संदेश भेजें|enviar mensaje|enviar mensagem|nachricht senden|envoyer un message|invia messaggio|kirim pesan")
+
+    /** Other names of that button. They only count at its usual place. */
+    fun compose(text: String) = label(text) in composing
+
+    /** An assistant or the camera, which sit where that button does. */
+    fun helper(text: String) = Regex("""(?i)\b(?:ai|assistant|ask|camera|status|call|scan|pay|gemini|copilot)\b""").containsMatchIn(text)
+
     private val inviting = Regex("""(?i)^(?:invite (?:to|on|your|friends).*|.* पर (?:बुलाएं|आमंत्रित करें)|invitar a .*|convidar para .*)$""")
 
     /** Below this heading are people who don’t use the app yet. */

@@ -24,6 +24,10 @@ internal class Messenger(
     val plus: String? = "New chat",
     /** Chats that no contact stands for. */
     val groups: List<String> = emptyList(),
+    /** Newer versions: another button floats above the round one, and the search box never says “search”. */
+    val modern: Boolean = false,
+    /** What the round button’s id is. */
+    val plusId: String = "fab",
 ) {
     val sent = mutableListOf<String>()
     var viaContacts = 0
@@ -63,7 +67,8 @@ internal class Messenger(
                 if (scrolled) null else Item("Ask Meta AI or ${talk.search}".takeIf { talk == Talk.english } ?: talk.search, r(20, 180, 680, 80), id = "my_search_bar", press = bar, tap = { search("") }),
             ) + (if (scrolled) (1..8).map { "Old group $it" } else listOf("Tara", "Dev", "Ivy") + (1..5).map { "Group $it" })
                 .mapIndexed { i, name -> row(i, name, "see you") { chat(name) } }),
-        plus?.let { Item(desc = it.ifEmpty { null }, at = r(590, 1340, 110, 110), id = "fab", tap = { contacts() }) },
+        if (modern) Item(desc = "Ask Meta AI", at = r(610, 1230, 80, 80), id = "extended_mini_fab", tap = { log += "WRONG assistant" }) else null,
+        plus?.let { Item(desc = it.ifEmpty { null }, at = r(590, 1340, 110, 110), id = plusId, tap = { contacts() }) },
         tabs(talk.chats),
     )) { phone.leave() }
 
@@ -127,10 +132,12 @@ internal class Messenger(
         val found = if (typed.isBlank()) emptyList() else people.filter { it.contains(typed.trim(), true) }.sorted()
         if (typed.isNotBlank()) searched = typed
         page("choosing", listOf(up { contacts() },
-            Item(typed, r(110, 70, 500, 90), id = "search_input", hint = talk.search, edit = true, focused = true, type = ::choosing)) +
+            Item(typed, r(110, 70, 500, 90), id = if (modern) "wds_input" else "search_input", hint = if (modern) "Name, number, @username" else talk.search, edit = true, focused = true, type = ::choosing)) +
             (if (found.isEmpty()) listOf(Item(if (typed.isBlank()) "Recent" else "No results found for “$typed”", r(100, 500, 520, 60)))
             else listOf(Item("Contacts on WhatsApp", r(20, 220, 400, 40))) + found.mapIndexed { i, name -> row(i, name, "Busy") { viaContacts++; chat(name) } }) +
-            (if (typed.isBlank()) emptyList() else listOf(Item("Invite to WhatsApp", r(20, 1150, 400, 40)), row(7, "$typed Plumber", "Invite") { log += "WRONG invite" })),
+            (if (typed.isBlank()) emptyList() else if (modern) listOf(Item("More", r(20, 1000, 200, 40))) +
+                listOf("New contact", "Share invite link", "Invite from Instagram", "Contacts help").mapIndexed { i, name -> Item(name, r(0, 1050 + i * 100, 720, 90), tap = { log += "WRONG $name" }) }
+            else listOf(Item("Invite to WhatsApp", r(20, 1150, 400, 40)), row(7, "$typed Plumber", "Invite") { log += "WRONG invite" })),
         ) { contacts() }
     }
 
