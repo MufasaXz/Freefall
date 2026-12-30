@@ -126,6 +126,11 @@ class Engine(private val sky: Sky) {
     private class Question(val until: Long, val reply: (Reply.Kind, String) -> Unit)
 
     private var question: Question? = null
+
+    /** Blu asked something and waits for the answer. */
+    internal val asking
+        get() = question?.let { android.os.SystemClock.elapsedRealtime() <= it.until } == true
+
     private var lastRequest = ""
     private var asks = 0
     private var amending = false
@@ -252,7 +257,7 @@ class Engine(private val sky: Sky) {
 
     private fun guard(title: String, message: String, unclear: Boolean, next: () -> Unit) {
         if (!unclear && !sky.reviews && ownRequest) return next()
-        if (sky.active) sky.session?.talk(title)
+        if (sky.live?.told(title) != true && sky.active) sky.session?.talk(title)
         val step = generation
         val safe = { if (step == generation && sky.unlocked) next() }
         if (screen != null && (sky.session != null || sky.ui == null))

@@ -287,6 +287,13 @@ class Sky : Application() {
             }
         }
 
+    /** Set while a live conversation is open. */
+    internal var live: LiveChat? = null
+
+    /** Blu’s recorded or phone voice is playing. */
+    val speaking
+        get() = session?.speaking == true
+
     var active = false
     @Volatile var level = 0f
     internal val liveStatus by lazy { LiveStatus(this) }
@@ -333,13 +340,15 @@ class Sky : Application() {
     private fun respond(english: String, allowCloud: Boolean, phrase: Boolean = false) {
         val text = inLanguage(english)
         show(text)
-        if (phrase && !Aloud.needed(english)) {
+        // In a live conversation the model learns what happened and says it if it matters.
+        val passed = phrase && live?.told(english) == true
+        if (passed || phrase && !Aloud.needed(english)) {
             // The spoken turn is over, even though the answer is only shown.
             ui?.answerVoice("")
-            if (ui == null && unlocked) screen?.done(text)
+            if (ui == null && unlocked) if (Aloud.needed(english)) screen?.feedback(text) else screen?.done(text)
             return
         }
-        if (session?.listening == true) session?.talk(text, allowCloud, english.takeIf { phrase })
+        if (session?.speaks == true) session?.talk(text, allowCloud, english.takeIf { phrase })
         else ui?.answerVoice(text, allowCloud, english.takeIf { phrase })
         if (ui == null && unlocked) screen?.feedback(text)
     }
@@ -483,6 +492,7 @@ class Session : Service() {
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle(
                     if (locked) "Freefall · paused while locked"
+                    else if (sky.live != null) "Freefall · listening now"
                     else if (bluListening) "Freefall · Blu Control has the mic"
                     else if (blocked) "Freefall · microphone unavailable"
                     else if (sky.active && ready) "Freefall · listening now"
@@ -496,7 +506,7 @@ class Session : Service() {
                 .build()
         val type =
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                (if (listening && Build.VERSION.SDK_INT >= 30)
+                (if (speaks && Build.VERSION.SDK_INT >= 30)
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 else 0)
         if (type != currentType) {
@@ -529,6 +539,8 @@ class Session : Service() {
             if (ready) invokeVoice() else invokeWhenReady = true
         }
         if (start) startVoice() else if (mic) resumeListening()
+        if (intent?.action == "talk" && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            startLive()
         sky.update()
         return START_NOT_STICKY
     }
@@ -763,7 +775,39 @@ class Session : Service() {
     internal fun silence() = replies.stop()
 
     fun talk(text: String, allowCloud: Boolean = false, phrase: String? = null) {
-        if (listening && sky.unlocked) replies.say(text, allowCloud, phrase)
+        if (speaks && sky.unlocked) replies.say(text, allowCloud, phrase)
+    }
+
+    val speaks
+        get() = listening || sky.live != null
+
+    private fun startLive() {
+        if (sky.live != null || !sky.unlocked || Build.VERSION.SDK_INT < 31) return
+        val client = dev.mufasaxz.freefall.control.CloudVoice()
+        lateinit var next: LiveChat
+        next = LiveChat(sky, client::talk, client::validRecording, replies::answer) { endLive(next, it) }
+        // The wake phrase gives up the microphone first.
+        dev.mufasaxz.freefall.control.CloudVoice.microphone(next, true)
+        sky.live = next
+        if (!next.start()) return next.end("Live conversation is unavailable.")
+        sky.active = true
+        notification()
+        next.listen()
+        sky.syncStatus()
+        sky.update()
+    }
+
+    private fun endLive(old: LiveChat, detail: String) {
+        if (sky.live !== old) return
+        sky.live = null
+        dev.mufasaxz.freefall.control.CloudVoice.microphone(old, false)
+        sky.active = false
+        if (detail.isNotEmpty() || sky.status == "Listening…") sky.show(detail)
+        sky.syncStatus()
+        sky.update()
+        // This tap still counts when the live models can't be reached.
+        if (detail.isNotEmpty() && !old.opened) sky.ui?.listenWithoutLive()
+        if (!listening && mesh.peers.isEmpty()) stopSelf() else notification()
     }
 
     fun takeOver() {
@@ -777,6 +821,7 @@ class Session : Service() {
     }
 
     fun pause(keepNumbers: Boolean = false) {
+        sky.live?.end()
         speechFocus.close()
         inputVersion++
         cancelDecoding()

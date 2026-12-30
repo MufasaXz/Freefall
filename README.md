@@ -16,6 +16,7 @@
 
 - **Blu becomes the cursor.** Say “Click on Library, then click on Albums”. Floating Blu turns into a pointer and presses each one, in apps and on websites. It can type, search, follow and send along the way: “Search Nova Lane on Instagram and follow this user”.
 - **One voice, three phones.** Add “on Phone 2” and it happens there. “Find my notes on Phone 2 and send them to Phone 3” works from the phone in your hand.
+- **A live conversation.** Tap the mic once and keep talking, in English, Hindi or Hinglish. Blu starts on each request about a second after you finish it and keeps listening while it works in other apps. Say “stop” to end it.
 - **A teacher with a blackboard.** Blu writes the solution in chalk, line by line. Replay it, or ask a doubt about any step.
 - **Half a file name is enough.** Blu looks through Downloads, Documents, Pictures and the rest, then opens or shares the file. If several match, you pick.
 - **Similar photos, found on the phone.** Attach a picture and say “Send similar pics from my gallery”. The comparison never leaves your device.

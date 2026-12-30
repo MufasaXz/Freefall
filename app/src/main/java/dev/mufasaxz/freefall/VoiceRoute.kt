@@ -188,6 +188,15 @@ internal class SpeechFrames(
         return false
     }
 
+    /** Waits for the next sentence. How loudly this person speaks is kept. */
+    fun again() {
+        speech = false
+        voiced = 0
+        run = 0
+        quiet = 0
+        elapsed = 0
+    }
+
     override fun close() {
         input.fill(0f)
         release()

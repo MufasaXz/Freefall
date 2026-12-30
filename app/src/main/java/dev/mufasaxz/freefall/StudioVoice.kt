@@ -50,29 +50,97 @@ internal object StudioVoice {
         val gain = (if (answer == null) .145 else .15) / sqrt(sum / count)
         for (i in dry.indices) dry[i] = (dry[i] * gain).toFloat()
         val out = if (answer == null) clean(dry) else inRoom(dry, answer)
-        for (i in out.indices) out[i] = (tanh(out[i] * 1.35f) / 1.12f).coerceIn(-1f, 1f) * (32000f / 32767f)
-        return out
+        return shape(out)
     }
 
     /** Second-order Butterworth high-pass at 140 Hz. */
-    private fun clean(voice: FloatArray): FloatArray {
-        val k = tan(PI * 140 / RATE)
-        val norm = 1 / (1 + sqrt(2.0) * k + k * k)
-        val a1 = 2 * (k * k - 1) * norm
-        val a2 = (1 - sqrt(2.0) * k + k * k) * norm
-        var x1 = 0.0
-        var x2 = 0.0
-        var y1 = 0.0
-        var y2 = 0.0
-        return FloatArray(voice.size) {
-            val x = voice[it].toDouble()
+    private class Rumble {
+        private val k = tan(PI * 140 / RATE)
+        private val norm = 1 / (1 + sqrt(2.0) * k + k * k)
+        private val a1 = 2 * (k * k - 1) * norm
+        private val a2 = (1 - sqrt(2.0) * k + k * k) * norm
+        private var x1 = 0.0
+        private var x2 = 0.0
+        private var y1 = 0.0
+        private var y2 = 0.0
+
+        fun next(sample: Float): Float {
+            val x = sample.toDouble()
             val y = norm * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2
             x2 = x1
             x1 = x
             y2 = y1
             y1 = y
-            y.toFloat()
+            return y.toFloat()
         }
+    }
+
+    private fun clean(voice: FloatArray): FloatArray {
+        val filter = Rumble()
+        return FloatArray(voice.size) { filter.next(voice[it]) }
+    }
+
+    /** The same sound for a voice that arrives in pieces, while it is still being spoken. */
+    class Stream(private val rate: Int, private val answer: FloatArray?) {
+        private val filter = Rumble()
+        private var before = 0f
+        private var sum = 0.0
+        private var count = 0
+        private var gain = 0.0
+        private val echo = FloatArray(DELAY)
+        private var tail = FloatArray(0)
+
+        /** The pieces should be at least a tenth of a second long. */
+        fun next(voice: FloatArray): FloatArray {
+            if (voice.isEmpty()) return voice
+            for (v in voice) if (abs(v) > .02f) {
+                sum += v * v
+                count++
+            }
+            val target = if (count == 0) 1.0 else (if (answer == null) .145 else .15) / sqrt(sum / count)
+            val from = if (gain == 0.0) target else gain
+            // Loudness settles over the first words instead of jumping between pieces.
+            gain = if (gain == 0.0) target else gain + (target - gain) * .25
+            val dry = FloatArray((voice.size.toLong() * RATE / rate).toInt())
+            for (i in dry.indices) {
+                val at = (i + 1).toDouble() * rate / RATE - 1
+                val n = floor(at).toInt()
+                val a = if (n < 0) before else voice[n]
+                val b = voice[min(n + 1, voice.lastIndex)]
+                dry[i] = ((a + (b - a) * (at - n)) * (from + (gain - from) * i / dry.size)).toFloat()
+            }
+            before = voice.last()
+            val out = if (answer == null) FloatArray(dry.size) { filter.next(dry[it]) } else inRoom(dry, answer)
+            return shape(out)
+        }
+
+        /** What still rings in the room after the last word. */
+        fun rest(): FloatArray {
+            val out = shape(FloatArray(min(tail.size, TAIL)) { tail[it] * (1 - it / min(tail.size, TAIL).toFloat()) })
+            tail = FloatArray(0)
+            echo.fill(0f)
+            gain = 0.0
+            sum = 0.0
+            count = 0
+            before = 0f
+            return out
+        }
+
+        private fun inRoom(dry: FloatArray, answer: FloatArray): FloatArray {
+            val wet = convolve(dry, answer, dry.size + answer.size)
+            for (i in tail.indices) if (i < wet.size) wet[i] += tail[i] / .35f
+            val out = FloatArray(dry.size) {
+                dry[it] + .35f * wet[it] + .25f * if (it < DELAY) echo[it] else dry[it - DELAY]
+            }
+            tail = FloatArray(wet.size - dry.size) { .35f * wet[dry.size + it] }
+            for (i in 0 until DELAY) echo[i] = dry.getOrElse(dry.size - DELAY + i) { 0f }
+            return out
+        }
+    }
+
+    private fun shape(voice: FloatArray): FloatArray {
+        for (i in voice.indices) voice[i] = (tanh(voice[i] * 1.35f) / 1.12f).coerceIn(-1f, 1f) * (32000f / 32767f)
+        return voice
     }
 
     private fun inRoom(voice: FloatArray, answer: FloatArray): FloatArray {

@@ -95,6 +95,13 @@ class Main : ComponentActivity() {
     internal val chatting
         get() = chat != null
 
+    /** The connected model is still working on the latest request. */
+    internal val answering
+        get() = replying || modelRequest?.busy == true
+
+    internal var confirming = false
+        private set
+
     internal val replying
         get() = chat?.session?.busy == true || lookupClient != null
 
@@ -1204,7 +1211,9 @@ class Main : ComponentActivity() {
                 .setPositiveButton("Confirm") { _, _ -> if (sky.unlocked) accept() }
                 .create()
         popup.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        popup.setOnDismissListener { confirming = false }
         popup.show()
+        confirming = true
         popup.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
         return popup
     }
@@ -1545,7 +1554,7 @@ class Main : ComponentActivity() {
         }
         val ready = session?.ready == true
         val live = session?.listening == true
-        val talking = direct?.isListening == true || voiceTap != null
+        val talking = direct?.isListening == true || voiceTap != null || sky.live?.working == false
         val active =
             sky.active || talking || modelRequest?.busy == true || sky.engine.sketching || replying
         val thinking =
@@ -3281,8 +3290,37 @@ class Main : ComponentActivity() {
         return true
     }
 
+    /** Live conversation failed a moment ago, so the usual microphone is used for a while. */
+    private var liveRest = 0L
+
+    internal fun listenWithoutLive() {
+        liveRest = SystemClock.elapsedRealtime() + 600_000L
+        if (page in talkPages) listenOnce()
+    }
+
+    private fun liveReady() =
+        aiAvailable &&
+            page == "home" &&
+            !sky.muse.preferred &&
+            prefs.getBoolean("liveTalk", true) &&
+            SystemClock.elapsedRealtime() >= liveRest &&
+            CloudVoice().talks
+
     private fun listenOnce() {
         if (example != null) heard("")
+        if (liveReady()) {
+            request(listOf(RECORD_AUDIO)) {
+                if (!sky.unlocked || sky.ui !== this || page !in talkPages || sky.live != null)
+                    return@request
+                if (!granted(RECORD_AUDIO))
+                    return@request sky.show("Allow microphone access to speak.")
+                prepareSpeech()
+                sky.show("Listening…")
+                runCatching { startForegroundService(Intent(this, Session::class.java).setAction("talk")) }
+                    .onFailure { listenWithoutLive() }
+            }
+            return
+        }
         if (sky.muse.preferred || CloudVoice.enabled) {
             request(listOf(RECORD_AUDIO)) {
                 if (!sky.unlocked || sky.ui !== this || page !in talkPages || voiceTap != null)
@@ -3958,6 +3996,13 @@ class Main : ComponentActivity() {
             tag("VOICE")
             text(disclosure)
             switchRow("Use $name for voice", CloudVoice.enabled) { CloudVoice.enable(it) }
+            if (CloudVoice().talks) {
+                switchRow("Live conversation", prefs.getBoolean("liveTalk", true)) {
+                    prefs.edit().putBoolean("liveTalk", it).apply()
+                    if (!it) sky.live?.end()
+                }
+                text("After a mic tap, $name hears each sentence until you say stop or stay quiet for a minute. Silence isn’t sent.")
+            }
             BluControl.live(this)?.let { live ->
                 button("Live voice and screen") { startActivity(live) }
             }

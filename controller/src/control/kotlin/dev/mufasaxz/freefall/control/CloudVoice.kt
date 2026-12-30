@@ -561,6 +561,17 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         return LiveHearing(client, requireNotNull(original).config.token)
     }
 
+    /** This connection has a live model for conversations. */
+    val talks
+        get() = service == Provider.GEMINI && validRecording()
+
+    /** Starts a live conversation. Null when this connection can't. */
+    fun talk(owner: LiveTalk.Owner): LiveTalk? {
+        if (!talks) return null
+        val who = SpokenAudio.character
+        return LiveTalk(client, requireNotNull(original).config.token, LiveTalk.instruction(who.manner), who.gemini, owner)
+    }
+
     private fun replyOnce(prompt: String, jpeg: ByteArray?, quick: Boolean = false): String {
         val session = requireNotNull(original)
         val result = readWithModel(speech = quick) { model ->

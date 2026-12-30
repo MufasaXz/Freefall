@@ -190,14 +190,34 @@ class Replies(private val sky: Sky) {
         }
     }
 
-    private fun fresh(words: String, allowCloud: Boolean) {
+    /**
+     * An answer from a live conversation, spoken in Blu’s own voice. [instead] is used when that voice
+     * can’t be reached or keeps the person waiting.
+     */
+    internal fun answer(text: String, instead: () -> Unit) {
+        if (closed || !sky.unlocked) return
+        stop()
+        val words = text.trim().take(1500)
+        if (words.isEmpty()) return
+        if (Recordings.has(sky, sky.voice, words)) return recorded(words, true)
+        fresh(words, true, instead)
+        val id = turn
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (id == turn && busy && track == null) {
+                stop()
+                instead()
+            }
+        }, PATIENCE)
+    }
+
+    private fun fresh(words: String, allowCloud: Boolean, otherwise: () -> Unit = { local(words) }) {
         if (
             Build.VERSION.SDK_INT < 31 ||
                 !allowCloud ||
                 !CloudVoice.enabled ||
                 !ReplyTone.eligible(words)
         )
-            return local(words)
+            return otherwise()
         val id = turn
         val client = CloudVoice()
         val voice = sky.voice
@@ -226,7 +246,7 @@ class Replies(private val sky: Sky) {
                     speech = null
                     busy = false
                     guardedUntil = SystemClock.elapsedRealtime() + 250
-                    if (!played && sky.unlocked && !closed && client.validRecording()) local(words)
+                    if (!played && sky.unlocked && !closed && client.validRecording()) otherwise()
                 }
             }
         }
@@ -444,6 +464,7 @@ class Replies(private val sky: Sky) {
     }
 
     private companion object {
+        const val PATIENCE = 4500L
         // Playing slightly fast raises the pitch, which makes the speaker sound smaller.
         const val CUTE = 1.07f
         const val SMALL = 1.18f

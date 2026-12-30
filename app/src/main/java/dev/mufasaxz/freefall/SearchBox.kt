@@ -261,5 +261,8 @@ internal object Aloud {
         )
     private val matters = Regex("""(?i)\?|couldn|can[’']t|didn[’']t|isn[’']t|\bnot\b|enable|allow|\bsay\b|tell me""")
 
+    /** Something went wrong or needs an answer, so the next step has to wait. */
+    fun stuck(line: String) = matters.containsMatchIn(line)
+
     fun needed(line: String) = matters.containsMatchIn(line) || !routine.containsMatchIn(line.trim())
 }
