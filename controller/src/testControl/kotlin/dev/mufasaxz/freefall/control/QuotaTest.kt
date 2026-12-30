@@ -24,6 +24,7 @@ class QuotaTest {
 
     @After
     fun clear() {
+        ModelRest.clear()
         CloudVoice.quotaNotice = null
         ModelSession.current = null
     }

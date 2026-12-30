@@ -69,6 +69,7 @@ class BluInkTest {
 
     @After
     fun disconnect() {
+        ModelRest.clear()
         ModelSession.current = null
     }
 
@@ -126,16 +127,17 @@ class BluInkTest {
     }
 
     @Test
-    fun onlyAnUnavailableGeminiModelCanRetryOnTheConnectedKeysAlternate() {
+    fun aGeminiModelThatCantAnswerPassesTheDrawingToTheKeysAlternate() {
         val reply = events("""{"draw":[[0,4,10,50,50,40]]}""")
         for (status in listOf(404, 401, 429, 503)) {
             bodies.clear()
+            ModelRest.clear()
             connect(ModelProvider.GEMINI, reply, firstStatus = status)
             val session = requireNotNull(ModelSession.current)
             session.fallbackModel = "gemini-3.1-flash-lite"
             val result = BluInk().draw("a line")
             val models = bodies.map { it.getString("model") }
-            if (status == 404 || status == 503) {
+            if (status != 401) {
                 assertEquals(1, result?.size)
                 assertEquals(listOf(CloudVoice.HYDROGEN, session.fallbackModel), models)
             } else {

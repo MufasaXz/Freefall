@@ -123,15 +123,16 @@ class ImageRequestsTest {
     }
 
     @Test
-    fun onlyRejectedReadRequestsMayUseTheSameSessionsFlashFallback() {
+    fun aReadRequestMovesToTheNextModelOfTheSameKey() {
         google.connect(googleKey, hydrogen, false)
         try {
             val voice = CloudVoice()
             val flash = "gemini-3.5-flash-lite"
             ModelSession.current!!.fallbackModel = flash
             val attempts = mutableListOf<String>()
-            for (status in listOf(404, 503)) {
+            for (status in listOf(404, 408, 429, 500, 503)) {
                 attempts.clear()
+                ModelRest.clear()
                 voice.readWithModel { model ->
                     attempts.add(model)
                     if (model == hydrogen) throw CloudVoice.Failure("Model unavailable", status)
@@ -139,8 +140,21 @@ class ImageRequestsTest {
                 }
                 assertEquals(listOf(hydrogen, flash), attempts)
             }
-            for (status in listOf(0, 401, 403, 429, 500, 504)) {
+            // A model that let someone wait is left out the next time.
+            attempts.clear()
+            ModelRest.clear()
+            ModelRest.failed(googleKey, hydrogen, 408, false)
+            voice.readWithModel { attempts.add(it); JSONObject() }
+            assertEquals(listOf(flash), attempts)
+            // All of them can fail, and a wrong key fails everywhere.
+            attempts.clear()
+            ModelRest.clear()
+            assertThrows(CloudVoice.Failure::class.java) { voice.readWithModel { attempts.add(it); throw CloudVoice.Failure("Empty", 429, true) } }
+            assertEquals(4, attempts.distinct().size)
+            assertEquals(attempts.distinct(), attempts)
+            for (status in listOf(0, 401, 403)) {
                 attempts.clear()
+                ModelRest.clear()
                 assertThrows(CloudVoice.Failure::class.java) {
                     voice.readWithModel { model ->
                         attempts.add(model)
@@ -162,6 +176,7 @@ class ImageRequestsTest {
                 )
             assertEquals("low", planner.getString("reasoning_effort"))
             attempts.clear()
+            ModelRest.clear()
             assertThrows(CloudVoice.Failure::class.java) {
                 voice.readWithModel { model ->
                     attempts.add(model)

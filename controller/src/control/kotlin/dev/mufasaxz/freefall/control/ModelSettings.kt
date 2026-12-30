@@ -138,19 +138,57 @@ internal class ModelSession(
         val first = if (retrying) config else with(config) {
             PlannerConfig(baseUrl, light, token, noThinking, provider, account, effort)
         }
-        return PlannerClient(first, transport, if (retrying) light else config.model, muse, ::rotate, shareLimit = true)
+        val other = rested(config.model).takeIf { it != light } ?: ModelRest.ready.first()
+        if (retrying && first.model != rested(first.model)) return client(rested(first.model), light)
+        return PlannerClient(first, transport, if (retrying) light else other, muse, { error, empty, turn, labels -> another(first.model, error, empty, turn, labels) }, shareLimit = true)
     }
 
     fun newRequest(drawing: Boolean = false): PlannerClient {
         val session = following()
         if (session !== this) return session.newRequest(drawing)
         val art = artModel?.takeIf { drawing }
-        val chosen = if (art == null) config else with(config) {
-            PlannerConfig(baseUrl, art, token, noThinking, provider, account, effort)
-        }
         requests++
-        return PlannerClient(chosen, transport, fallbackModel ?: config.model.takeIf { art != null },
-            muse = muse, rotate = ::rotate)
+        return client(art ?: rested(config.model), fallbackModel ?: config.model.takeIf { art != null })
+    }
+
+    private val shares get() = config.provider == ModelProvider.GEMINI && config.account == null
+
+    /** The chosen model, or a quick one from the same key while that one is used up or too slow. */
+    private fun rested(model: String) =
+        if (!shares || !ModelRest.resting(config.token, model)) model
+        else ModelRest.ready.firstOrNull { !ModelRest.resting(config.token, it) } ?: model
+
+    private fun client(model: String, other: String?): PlannerClient {
+        val chosen = if (model == config.model) config else with(config) {
+            PlannerConfig(baseUrl, model, token, noThinking, provider, account, effort)
+        }
+        return PlannerClient(chosen, transport, other, muse, { error, empty, turn, labels -> another(model, error, empty, turn, labels) })
+    }
+
+    /**
+     * Who takes a request over. When a limit is reached, someone who connected a second provider gets that
+     * one. Otherwise another model of the same key is closer.
+     */
+    private fun another(model: String, error: PlannerError, empty: Boolean, turn: AgentTurn?, labels: Boolean): PlannerClient? {
+        val spare = backup != null || synchronized(ModelSession) { standby.any { it !== this && !it.resting } }
+        return if (spare && (empty || error == PlannerError.LIMIT)) rotate(error, empty, turn, labels) ?: move(model, error, empty)
+        else move(model, error, empty) ?: rotate(error, empty, turn, labels)
+    }
+
+    /** Another model of the same key. Google counts each one separately. */
+    private fun move(model: String, error: PlannerError, empty: Boolean): PlannerClient? {
+        if (!shares || !held(this)) return null
+        val status = when (error) {
+            PlannerError.TIMEOUT -> 408
+            PlannerError.LIMIT -> 429
+            PlannerError.TEMPORARY -> 503
+            PlannerError.HTTP -> 404
+            else -> return null
+        }
+        ModelRest.failed(config.token, model, status, empty)
+        val next = ModelRest.ready.firstOrNull { it != model && !ModelRest.resting(config.token, it) } ?: return null
+        requests++
+        return client(next, null)
     }
 
     /** Another provider for a request that was turned down before it produced anything. */

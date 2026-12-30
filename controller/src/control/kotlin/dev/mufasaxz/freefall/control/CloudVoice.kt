@@ -90,7 +90,8 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 else -> client
             }
         val handle = transport.newCall(request)
-        if (patience > 0) handle.timeout().timeout(patience, TimeUnit.SECONDS)
+        val limit = if (patience > 0) patience else if (image) 0 else if (search && waiting > 0) waiting * 3 else waiting
+        if (limit > 0) handle.timeout().timeout(limit, TimeUnit.SECONDS)
         call = handle
         check(!cancelled)
         return try {
@@ -736,29 +737,76 @@ internal constructor(private val service: Provider, private val bound: ModelSess
             .build()
     }
 
-    // Only read-only requests can try a compatible model from this same key's catalogue.
-    // Never replay a command or retry a dropped connection, quota failure or unclear reply.
+    // Only read-only requests move to another model of this same key. Nothing was answered or done yet,
+    // so asking again is safe. A model that is empty, gone or slow is left alone for a while.
     internal fun readWithModel(
         speech: Boolean = false,
         request: (String) -> JSONObject,
-    ): JSONObject {
+    ): JSONObject = eachModel(speech) { model, _ -> request(model) }
+
+    private fun <T> eachModel(speech: Boolean, first: List<String> = emptyList(), request: (String, Boolean) -> T): T {
         val session = requireNotNull(original)
         check(stillConnected() && service == provider)
-        val primary =
-            if (speech) session.speechModel ?: session.config.model else session.config.model
-        return try {
-            request(primary)
-        } catch (e: Failure) {
-            val fallback =
-                if (primary == session.config.model) session.fallbackModel else session.config.model
-            if (
-                service != Provider.GEMINI ||
-                    fallback == null ||
-                    e.status !in setOf(400, 404, 415, 422, 503) ||
-                    !stillConnected()
-            )
-                throw e
-            request(fallback)
+        val key = session.config.token
+        val chosen = session.config.model
+        if (service != Provider.GEMINI) return request(if (speech) session.speechModel ?: chosen else chosen, true)
+        val models =
+            ModelRest.line(
+                key,
+                if (speech) listOf(session.speechModel ?: chosen) + ModelRest.ready + chosen
+                else first + chosen + session.fallbackModel + ModelRest.ready,
+            ).take(5)
+        for ((i, model) in models.withIndex()) {
+            val last = i == models.lastIndex
+            waiting = if (last) 0 else if (speech) 5 else 8
+            try {
+                return request(model, last)
+            } catch (e: Failure) {
+                ModelRest.failed(key, model, e.status, e.quota)
+                if (last || !ModelRest.passes(e.status) || !stillConnected()) throw e
+            } finally {
+                waiting = 0
+            }
+        }
+        error("No model")
+    }
+
+    /** Seconds a request may take while another model could still answer it. */
+    @Volatile private var waiting = 0L
+
+    /**
+     * A worked solution, handed over line by line while the model writes it. A model that is used up,
+     * busy or silent gives way to the next one, as long as nothing was written yet.
+     */
+    fun solve(prompt: String, jpeg: ByteArray? = null, line: (String) -> Unit): String = withBackup {
+        val token = requireNotNull(original).config.token
+        eachModel(false, SOLVERS) { model, last ->
+            check(stillConnected())
+            solveWith(Solving.request(service, model, prompt, jpeg) { endpoint(token, it) }, last, line)
+        }
+    }
+
+    private fun solveWith(request: Request, last: Boolean, line: (String) -> Unit): String {
+        // Thoughts arrive all the time, so a long silence means that this model is not coming.
+        val handle = solveClient.newBuilder().readTimeout(if (last) 60 else 14, TimeUnit.SECONDS).build().newCall(request)
+        call = handle
+        check(!cancelled)
+        var written = false
+        try {
+            return handle.execute().use { response ->
+                if (!response.isSuccessful && Quota.exhausted(response)) throw exhausted(response.code)
+                if (!response.isSuccessful) throw Failure(if (response.code == 429) "${service.label} is rate limited. Try again shortly." else "${service.label} couldn’t process this request.", response.code)
+                Solving.read(service, response.body.source()) {
+                    check(!cancelled)
+                    written = true
+                    line(it)
+                }
+            }
+        } catch (e: java.io.IOException) {
+            if (cancelled) throw e
+            throw if (written) Failure("The connection dropped before the end. Ask me again.") else Failure("${service.label} took too long. Try again.", 408)
+        } finally {
+            call = null
         }
     }
 
@@ -836,6 +884,15 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 .callTimeout(120, TimeUnit.SECONDS)
                 .build()
         }
+        private val solveClient by lazy {
+            client.newBuilder().callTimeout(100, TimeUnit.SECONDS).build()
+        }
+
+        /**
+         * For worked problems. These answered every test question correctly and begin within seconds,
+         * while larger models kept a student waiting for a minute.
+         */
+        private val SOLVERS = listOf("gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.8-flash")
         internal const val HYDROGEN = "gemini-4-hydrogen"
         internal const val QUICK = "gemini-3.5-flash-lite"
 
