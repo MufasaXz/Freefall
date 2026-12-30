@@ -586,11 +586,10 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     internal fun speechRequest(
         token: String,
         text: String,
-        indian: Boolean,
-        model: String = SpokenAudio.geminiModels.first(),
+        model: String = SpokenAudio.character.models.first(),
     ): Request {
         val path = if (service == Provider.GEMINI) "interactions" else "audio/speech"
-        val payload = SpokenAudio.payload(service, text, indian, model)
+        val payload = SpokenAudio.payload(service, text, model)
         return endpoint(token, path)
             .apply { if (service == Provider.GEMINI) header("Api-Revision", "2026-05-20") }
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
@@ -598,21 +597,20 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     }
 
     /** Called from the voice worker only for a reply explicitly eligible for cloud speech. */
-    fun synthesize(text: String, indian: Boolean): FloatArray =
-        withBackup(voice = true) { synthesizeOnce(text, indian) }
+    fun synthesize(text: String): FloatArray = withBackup(voice = true) { synthesizeOnce(text) }
 
     /**
      * Every speech model has its own small daily allowance. An empty one says nothing about the key,
      * so move on to the next model instead of reporting the whole connection as used up.
      */
-    private fun synthesizeOnce(text: String, indian: Boolean): FloatArray {
-        if (service != Provider.GEMINI) return speechFrom(text, indian, "")
+    private fun synthesizeOnce(text: String): FloatArray {
+        if (service != Provider.GEMINI) return speechFrom(text, "")
         val token = requireNotNull(original).config.token
         val models =
-            (SpokenAudio.geminiModels + COMPATIBLE).filterNot { SpeechAllowance.empty(token, it) }
+            (SpokenAudio.character.models + COMPATIBLE).filterNot { SpeechAllowance.empty(token, it) }
         for (model in models) {
             try {
-                return speechFrom(text, indian, model)
+                return speechFrom(text, model)
             } catch (e: SpeechUnavailable) {
                 SpeechAllowance.rest(token, model, e.pause)
             }
@@ -623,20 +621,20 @@ internal constructor(private val service: Provider, private val bound: ModelSess
 
     private class SpeechUnavailable(val pause: Long) : Exception()
 
-    private fun speechFrom(text: String, indian: Boolean, model: String): FloatArray {
+    private fun speechFrom(text: String, model: String): FloatArray {
         check(validRecording())
         val token = requireNotNull(original).config.token
         val request =
             if (model == COMPATIBLE)
                 endpoint(token, "models/$COMPATIBLE:generateContent")
                     .post(
-                        SpokenAudio.compatible(text, indian)
+                        SpokenAudio.compatible(text)
                             .toString()
                             .toRequestBody("application/json".toMediaType())
                     )
                     .build()
-            else if (model.isEmpty()) speechRequest(token, text, indian)
-            else speechRequest(token, text, indian, model)
+            else if (model.isEmpty()) speechRequest(token, text)
+            else speechRequest(token, text, model)
         val handle = speechClient.newCall(request)
         call = handle
         try {

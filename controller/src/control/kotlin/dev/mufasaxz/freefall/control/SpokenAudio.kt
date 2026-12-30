@@ -10,18 +10,27 @@ import org.json.JSONObject
 internal object SpokenAudio {
     const val RATE = 24000
 
-    /** Who speaks. Each has a matching Gemini voice, OpenAI voice and manner. */
-    enum class Character(val id: String, val gemini: String, val openAI: String, val manner: String) {
+    private const val FLASH = "gemini-3.8-flash-tts"
+    private const val LITE = "gemini-3.8-flash-lite-tts"
+
+    /**
+     * Who speaks. Voice, manner and first model are the ones both were recorded with for the launch
+     * film, so they sound the same here. Each model has its own daily allowance, which is small on
+     * free keys, so the other one follows.
+     */
+    enum class Character(val id: String, val gemini: String, val openAI: String, val models: List<String>, val manner: String) {
         CUTE(
             "cute",
             "Leda",
             "coral",
+            listOf(FLASH, LITE),
             "You are Blu, a tiny, cuddly cartoon companion. Use a very small, high, soft, sweet, girlish voice, like a happy little cloud. Keep the vowels round, smile as you talk and add a little bounce.",
         ),
         ULTRON(
             "ultron",
             "Rasalgethi",
             "onyx",
+            listOf(LITE, FLASH),
             "You are Ultron, a vast and patient machine intelligence who serves this person. " +
                 "Use a very deep, resonant, mature male voice with an American accent. Speak slowly and evenly, with cold confidence " +
                 "and dry amusement. This is an original character: don't imitate any actor.",
@@ -37,68 +46,47 @@ internal object SpokenAudio {
 
     private val devanagari = Regex("""\p{IsDevanagari}""")
 
-    /** Tried in this order. Each has its own daily allowance, which is small on free keys. */
-    val geminiModels = listOf("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
-    private const val MAX_PCM = 2 * RATE * 30
+    // Ultron takes his time, and the longest reply still has to fit.
+    private const val MAX_PCM = 2 * RATE * 45
     const val MAX_WIRE = MAX_PCM * 4L / 3 + 65536
 
-    /** How this particular line should feel. */
-    private fun expression(words: String): String {
-        val calm = character == Character.ULTRON
-        return when {
-            words.startsWith("Ha ha") || words.startsWith("Hee hee") ->
-                if (calm) "Give a brief, low chuckle, then recover your composure."
-                else "A brief natural giggle, then finish with a soft smile."
-            words.contains("getting angry") ->
-                if (calm) "Mock menace, quietly amused."
-                else "Playfully pretend to pout. Keep it gentle and amused."
+    /** How this particular line should feel when Blu says it. Ultron is always the same. */
+    private fun expression(words: String): String =
+        when {
+            words.startsWith("Ha ha") || words.startsWith("Hee hee") -> "Delighted, like landing after a fun slide."
+            words.contains("getting angry") -> "Playfully pretend to pout. Keep it gentle and amused."
             Regex("""(?i)^(?:sorry|i couldn.t|i didn.t|i can.t|no .+ found)""").containsMatchIn(words) ->
-                if (calm) "Courteous and unruffled, with a trace of regret."
-                else "A little sheepish and apologetic, but hopeful."
-            words.endsWith('?') ->
-                if (calm) "Quietly attentive, with a slight lift on the question."
-                else "Friendly and curious, with a small lift on the question."
+                "A little sheepish and apologetic, but hopeful."
+            words.endsWith('?') -> "Friendly and curious, with a smile."
             Regex("""(?i)^(?:sent|done|saved|shared|found|opened|ready|all set)""").containsMatchIn(words) ->
-                if (calm) "Quietly satisfied with a job well done."
-                else "Proud and delighted, like finishing a little mission."
-            words.endsWith('!') ->
-                if (calm) "Warm, with restrained enthusiasm." else "Bright and upbeat, with a smile."
-            else ->
-                if (calm) "Calm and assured. Pause briefly between steps."
-                else "Warm and conversational. Pause briefly between steps."
+                "Bright, upbeat and proud."
+            words.endsWith('!') -> "Excited and playful."
+            else -> "Warm and sincere, with a smile."
         }
-    }
 
-    private fun style(words: String, indian: Boolean): String {
-        if (devanagari.containsMatchIn(words)) {
-            val manner =
-                when (character) {
-                    Character.ULTRON ->
-                        "You are a vast, patient machine intelligence. Use a very deep, resonant, mature male voice, slow and even, with cold confidence and dry amusement. Don't imitate any actor."
-                    else -> character.manner
-                }
-            return "$manner Speak fluent, natural Hindi with native pronunciation at ${if (character == Character.ULTRON) "a measured" else "an easy"}, clear pace, never robotic. " +
-                "Say English names the way Hindi speakers do. ${expression(words)}"
-        }
-        val accent =
-            when {
-                character == Character.ULTRON -> ""
-                indian -> "Speak fluent Indian English. "
-                else -> "Speak fluent American English. "
-            }
-        return character.manner +
-            " ${accent}Use ${if (character == Character.ULTRON) "a slow, measured" else "an easy, medium"} pace that stays the same from the first word to the last, linking words naturally, never robotic. " +
-            "Vary the melody. Keep names and numbers clear. ${expression(words)}"
+    private fun style(words: String): String {
+        val hindi = devanagari.containsMatchIn(words)
+        if (character == Character.ULTRON)
+            return if (!hindi) character.manner
+            else
+                character.manner
+                    .replace(" with an American accent", "")
+                    .replace(" Speak slowly", " Speak fluent, natural Hindi with native pronunciation. Speak slowly")
+        return if (hindi)
+            "You are Blu, a tiny, cuddly cartoon companion with a very small, high, soft, sweet, girlish voice. " +
+                "Speak fluent, natural Hindi with native pronunciation. ${expression(words)}"
+        else
+            "${character.manner} Speak fluent American English at an easy, natural pace, linking words smoothly, never robotic. " +
+                expression(words)
     }
 
     fun payload(
         provider: CloudVoice.Provider,
         words: String,
-        indian: Boolean,
-        model: String = geminiModels.first(),
+        model: String = character.models.first(),
     ): JSONObject {
         require(words.length in 1..300 && words.isNotBlank())
-        val direction = style(words, indian)
+        val direction = style(words)
         if (provider == CloudVoice.Provider.OPENAI)
             return JSONObject()
                 .put("model", "gpt-4o-mini-tts")
@@ -125,9 +113,9 @@ internal object SpokenAudio {
             .put("generation_config", JSONObject().put("speech_config", speakers))
     }
 
-    fun compatible(words: String, indian: Boolean): JSONObject {
+    fun compatible(words: String): JSONObject {
         require(words.length in 1..300)
-        val text = style(words, indian) + " Read just these words aloud. " + JSONObject.quote(words)
+        val text = style(words) + " Read just these words aloud. " + JSONObject.quote(words)
         val speech =
             JSONObject()
                 .put(

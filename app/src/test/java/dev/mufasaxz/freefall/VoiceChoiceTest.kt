@@ -58,6 +58,44 @@ class VoiceChoiceTest {
     }
 
     @Test
+    fun aGeneratedVoiceGetsTheSoundOfTheFilm() {
+        val sky = RuntimeEnvironment.getApplication() as Sky
+        val rate = 24000
+        fun tone(hz: Int, level: Float) = FloatArray(rate) { level * kotlin.math.sin(2 * Math.PI * hz * it / rate).toFloat() }
+        fun level(x: FloatArray, from: Int, to: Int): Float {
+            var sum = 0.0
+            for (i in from until to) sum += x[i] * x[i]
+            return kotlin.math.sqrt(sum / (to - from)).toFloat()
+        }
+        val room = StudioVoice.room(sky)
+        assertEquals(1f, room.fold(0f) { sum, v -> sum + v * v }, .001f)
+        // A quiet and a loud recording come out equally loud.
+        val quiet = StudioVoice.apply(tone(400, .1f), rate, null)
+        val loud = StudioVoice.apply(tone(400, .8f), rate, null)
+        assertEquals(2 * rate, quiet.size)
+        assertEquals(level(loud, 9600, 38400), level(quiet, 9600, 38400), .01f)
+        // Blu loses the rumble and nothing else.
+        assertTrue(level(StudioVoice.apply(tone(40, .4f), rate, null), 9600, 38400) < .2f * level(loud, 9600, 38400))
+        // Ultron’s room rings on after the last word and then fades to nothing.
+        val ultron = StudioVoice.apply(tone(120, .4f), rate, room)
+        assertTrue(ultron.size > 2 * rate)
+        assertTrue(level(ultron, 2 * rate, 2 * rate + 4800) > .002f)
+        assertEquals(0f, ultron.last(), .0001f)
+        assertTrue(ultron.all { it.isFinite() && kotlin.math.abs(it) <= 1f })
+        assertTrue(StudioVoice.apply(FloatArray(4800), rate, room).all { it == 0f })
+    }
+
+    @Test
+    fun aNaturalLineKeepsItsSpeed() {
+        fun line(seconds: Float) = FloatArray((24000 * seconds).toInt()) { .3f * kotlin.math.sin(it * .05f) }
+        val words = "I can open apps, send messages and play music."
+        val beats = Pace.syllables(words)
+        assertEquals(1f, Pace.steady(words, line(beats / Pace.BLU_FILM), 24000, Pace.BLU_FILM))
+        assertEquals(1f, Pace.steady(words, line(beats / 5f), 24000, Pace.BLU_FILM))
+        assertTrue(Pace.steady(words, line(beats / 7f), 24000, Pace.BLU_FILM) < .78f)
+    }
+
+    @Test
     fun theSpeechFileIsReadWhateverItsHeaderHolds() {
         val file = java.io.File.createTempFile("voice", ".wav")
         val data = java.nio.ByteBuffer.allocate(60).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -75,9 +113,27 @@ class VoiceChoiceTest {
     @Test
     fun everyFixedLineIsRecordedInEveryVoice() {
         val sky = RuntimeEnvironment.getApplication() as Sky
-        val lines = Tour.entries.map { it.voice } + "I didn’t get that. Can you say it another way?"
-        for (voice in Recordings.voices) for (line in lines)
+        val lines =
+            Tour.entries.map { it.voice } +
+                listOf(
+                    "I didn’t get that. Can you say it another way?",
+                    "This is how I sound. How is it?",
+                    "Is this the one you mean?",
+                    "I found more than one. Which one do you mean?",
+                    "Tell me who to send them to.",
+                    "That phone disconnected.",
+                )
+        for (voice in Recordings.voices) for (line in lines + Persona.of(voice).hello)
             assertTrue("$voice: $line", Recordings.has(sky, voice, line))
+        // Three rounds of tickling earn every reaction once.
+        val tickle = Tickle()
+        val earned = mutableSetOf<String>()
+        repeat(3) { round ->
+            repeat(8) { tickle.tap(round * 20f + it * .1f, false) }
+            while (true) earned += (tickle.next() ?: break).words
+        }
+        assertEquals(10, earned.size)
+        for (line in earned) assertTrue(line, Recordings.has(sky, "cute", line))
         assertFalse(Recordings.has(sky, "cute", "Something new"))
     }
 }

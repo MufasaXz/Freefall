@@ -42,8 +42,8 @@ internal class Tickle {
         val i = round % 3
         val line =
             when (spoken++) {
-                0 -> Line(Reaction.GIGGLE, giggles[i], 1690)
-                1 -> Line(Reaction.PROTEST, stops[i], 1660)
+                0 -> Line(Reaction.GIGGLE, giggles[i], 2000)
+                1 -> Line(Reaction.PROTEST, stops[i], 2100)
                 2 -> Line(Reaction.POUT, "Now I’m getting angry!", 1910)
                 else -> Line(Reaction.LAUGH, laughs[i], 2040).also { round++ }
             }

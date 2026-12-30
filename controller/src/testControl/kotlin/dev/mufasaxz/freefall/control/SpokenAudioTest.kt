@@ -18,18 +18,25 @@ class SpokenAudioTest {
             for (who in SpokenAudio.Character.entries) {
                 SpokenAudio.character = who
                 for (p in Provider.entries) {
-                    val raw = SpokenAudio.payload(p, "Where next?", true).toString()
+                    val raw = SpokenAudio.payload(p, "Where next?").toString()
                     assertTrue(raw.contains(if (p == Provider.GEMINI) who.gemini else who.openAI))
-                    assertEquals(who == SpokenAudio.Character.ULTRON, raw.contains("slow, measured pace"))
-                    assertEquals(who != SpokenAudio.Character.ULTRON, raw.contains("Indian English"))
+                    assertEquals(who == SpokenAudio.Character.ULTRON, raw.contains("Speak slowly and evenly"))
+                    assertTrue(raw.contains("American"))
+                    val hindi = SpokenAudio.payload(p, "नमस्ते!").toString()
+                    assertTrue(hindi.contains("natural Hindi with native pronunciation"))
+                    assertFalse(hindi.contains("American"))
                 }
-                assertTrue(SpokenAudio.compatible("Hello.", false).toString().contains(who.gemini))
+                assertTrue(SpokenAudio.compatible("Hello.").toString().contains(who.gemini))
                 val feelings =
                     listOf("Sent it to Maya.", "I couldn’t find that.", "Ha ha! You got me!", "Where next?", "Good news!")
-                        .map { SpokenAudio.payload(Provider.OPENAI, it, false).getString("instructions") }
-                assertEquals(feelings.size, feelings.toSet().size)
+                        .map { SpokenAudio.payload(Provider.OPENAI, it).getString("instructions") }
+                // Blu’s mood follows the line. Ultron never changes his.
+                assertEquals(if (who == SpokenAudio.Character.ULTRON) 1 else feelings.size, feelings.toSet().size)
             }
             assertEquals(2, SpokenAudio.Character.entries.map { it.gemini }.toSet().size)
+            // The models the launch film was recorded with come first.
+            assertEquals("gemini-3.8-flash-tts", SpokenAudio.Character.CUTE.models.first())
+            assertEquals("gemini-3.8-flash-lite-tts", SpokenAudio.Character.ULTRON.models.first())
             assertEquals(SpokenAudio.Character.CUTE, SpokenAudio.Character.of("unknown"))
         } finally {
             SpokenAudio.character = SpokenAudio.Character.CUTE
@@ -53,7 +60,7 @@ class SpokenAudioTest {
         for (p in Provider.entries) {
             val google = p == Provider.GEMINI
             val token = if (google) "AIza-local-speech-test" else "sk-openai-speech-test"
-            val request = CloudVoice(p).speechRequest(token, "Where next?", true)
+            val request = CloudVoice(p).speechRequest(token, "Where next?")
             assertEquals(
                 p.url + if (google) "interactions" else "audio/speech",
                 request.url.toString(),
@@ -61,7 +68,7 @@ class SpokenAudioTest {
             val raw = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
             val body = JSONObject(raw)
             assertFalse(raw.contains(token))
-            assertTrue(raw.contains("Indian English"))
+            assertTrue(raw.contains("fluent American English"))
             assertTrue(raw.contains("curious"))
             if (google) {
                 assertFalse(body.getBoolean("store"))
@@ -122,7 +129,7 @@ class SpokenAudioTest {
                 byteArrayOf(),
                 byteArrayOf(1, 2, 3),
                 "RIFFstub".toByteArray(),
-                ByteArray(24000 * 2 * 31),
+                ByteArray(24000 * 2 * 46),
             )) {
             assertThrows(IllegalArgumentException::class.java) {
                 SpokenAudio.samples(Provider.OPENAI, data)
@@ -132,7 +139,7 @@ class SpokenAudioTest {
             SpokenAudio.samples(Provider.GEMINI, gemini(byteArrayOf(0, 0), 8000))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            SpokenAudio.payload(Provider.GEMINI, "z".repeat(301), false)
+            SpokenAudio.payload(Provider.GEMINI, "z".repeat(301))
         }
     }
 
@@ -142,13 +149,13 @@ class SpokenAudioTest {
             val token = "example-google-voice-test"
             CloudVoice(Provider.GEMINI).connect(token, "gemini-2.5-flash", false)
             val voice = CloudVoice()
-            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!", true) }
+            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!") }
             CloudVoice.enable(true)
             val stopped = CloudVoice()
             stopped.cancel()
-            assertThrows(IllegalStateException::class.java) { stopped.synthesize("Hello!", true) }
+            assertThrows(IllegalStateException::class.java) { stopped.synthesize("Hello!") }
             CloudVoice.disconnect()
-            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!", true) }
+            assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!") }
         } finally {
             CloudVoice.disconnect()
         }

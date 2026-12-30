@@ -9,6 +9,10 @@ internal object Pace {
     const val BLU = 5.6f
     const val ULTRON = 5f
 
+    /** How fast both speak in the launch film. */
+    const val BLU_FILM = 4.4f
+    const val ULTRON_FILM = 3.1f
+
     fun syllables(words: String): Int {
         var count = 0
         for (word in words.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}']+"))) {
@@ -49,4 +53,8 @@ internal object Pace {
         // The syllable count is an estimate, so correct most of the difference, not all of it.
         return (target / (beats / seconds)).pow(.9f).coerceIn(.66f, 1.3f)
     }
+
+    /** Leaves a natural line alone and only corrects one that is plainly rushed or dragging. */
+    fun steady(words: String, samples: FloatArray, rate: Int, target: Float): Float =
+        speed(words, samples, rate, target).let { if (it in .78f..1.28f) 1f else it }
 }
