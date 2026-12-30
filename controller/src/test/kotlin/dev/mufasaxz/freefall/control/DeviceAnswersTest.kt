@@ -18,6 +18,17 @@ class DeviceAnswersTest {
         matches(DeviceQuestion.ANDROID, "What Android version am I running?", "Android version", "安卓版本是多少？")
     }
 
+    @Test fun recognizesEverydayWordingInEnglishHinglishAndHindi() {
+        matches(DeviceQuestion.BATTERY, "What's my battery at?", "what percent is my battery", "how much battery do I have", "check my battery", "battery kitni hai", "meri battery kitni bachi hai",
+            "phone ki battery kitni hai", "कितनी बैटरी बची है", "मेरी बैटरी कितनी है", "बैटरी कितनी है?", "how is my battery doing")
+        matches(DeviceQuestion.CHARGING, "is my phone charging right now", "phone charge ho raha hai kya", "फोन चार्ज हो रहा है क्या")
+        matches(DeviceQuestion.STORAGE, "how much space is left on my phone", "kitni storage bachi hai", "फोन में कितनी जगह बची है")
+        matches(DeviceQuestion.TIME, "kitne baje hain", "time kya hua hai", "अभी कितने बजे हैं", "टाइम क्या हुआ है")
+        matches(DeviceQuestion.DATE, "aaj kya date hai", "aaj kaun sa din hai", "आज क्या तारीख है")
+        for (other in listOf("open battery settings", "turn on battery saver", "battery kaise bachaye", "what is a battery", "send my battery level to Tara", "aaj kya khau", "how much battery does a Tesla have", "kitne baje aaoge"))
+            assertNull(other, deviceQuestion(other))
+    }
+
     @Test fun localDateIncludesTheWeekday() {
         matches(DeviceQuestion.TIME, "What time is it?", "Current time", "请问现在几点？")
         matches(DeviceQuestion.DATE, "What day is it today?", "What's today's date?", "今天几号", "今天星期几？")

@@ -44,11 +44,34 @@ internal fun answerText(answer: String, color: Int) = SpannableString(answer).ap
 
 private val repeatedSpaces = Regex(" +")
 
+private const val MY = "(?:my |the |my phone(?:'s)? |this phone(?:'s)? |phone(?:'s)? )?"
+private const val MERI = "(?:(?:meri|mere|mera|phone ki|phone me|phone mein|is phone ki|मेरी|मेरे|मेरा|फोन की|फ़ोन की|फोन में|फ़ोन में) )*"
+private const val LEFT = "(?:(?:bachi|baki|baaki|bacha|khali|free|बची|बचा|बाकी|खाली) )?"
+private const val HAI = "(?: (?:hai|h|hui hai|है|हुई है))?(?: abhi| अभी)?"
+
+/** The same questions the way they are said, in English, Hinglish and Hindi. */
+private val everyday =
+    listOf(
+        "(?:what is|how is|tell me|check|show(?: me)?) ${MY}battery(?: level| percentage| percent| status| life)?(?: at| now| right now| like| doing| left)*" to DeviceQuestion.BATTERY,
+        "(?:what|how much)(?: percent| percentage)?(?: of)? ?(?:is )?${MY}battery(?: is| do i have| have i got)?(?: at| left| now| remaining)*" to DeviceQuestion.BATTERY,
+        "$MERI(?:battery|बैटरी|बैट्री) $LEFT(?:kitni|kitna|kitne percent|कितनी|कितना|कितने प्रतिशत|कितने परसेंट) ?$LEFT(?:bachi|baki|baaki|बची|बाकी)?$HAI" to DeviceQuestion.BATTERY,
+        "$MERI(?:kitni|kitna|कितनी|कितना) $LEFT(?:battery|charge|बैटरी|चार्ज) ?$LEFT(?:bachi|baki|baaki|बची|बाकी)?$HAI" to DeviceQuestion.BATTERY,
+        "is ${MY}(?:phone |battery )?(?:charging|charged|plugged in)(?: now| right now)?" to DeviceQuestion.CHARGING,
+        "$MERI(?:phone |फोन |फ़ोन )?(?:charge|charging|चार्ज|चार्जिंग) (?:ho raha|ho rha|par|pe|हो रहा|पर)$HAI(?: kya| क्या)?" to DeviceQuestion.CHARGING,
+        "how much (?:storage|space|free space|memory)(?: space)? (?:is |do i have |have i got )?(?:left|free|available|remaining)(?: on (?:my|this) phone)?" to DeviceQuestion.STORAGE,
+        "$MERI(?:kitni|kitna|कितनी|कितना) ${LEFT}(?:storage|space|jagah|स्टोरेज|जगह|स्पेस) ?$LEFT(?:bachi|baki|baaki|bacha|बची|बाकी|बचा)?$HAI" to DeviceQuestion.STORAGE,
+        "$MERI(?:storage|space|स्टोरेज|स्पेस) (?:kitni|kitna|कितनी|कितना) ?$LEFT(?:bachi|baki|baaki|bacha|बची|बाकी|बचा)?$HAI" to DeviceQuestion.STORAGE,
+        "(?:abhi |अभी )?(?:kitne baje|kitna time hua|time kya hua|time kya|kya time hua|time kitna hua|कितने बजे|टाइम क्या हुआ|कितना टाइम हुआ|क्या टाइम हुआ|समय क्या हुआ|क्या समय हुआ)(?: hai| hain| है| हैं)?" to DeviceQuestion.TIME,
+        "(?:aaj |आज )(?:kya |kaun s[ai] |kauns[ai] |क्या |कौन स[ाी] |कौनस[ाी] )?(?:date|tarikh|tareekh|day|din|तारीख|तारीख़|डेट|दिन)(?: kya| kaun sa| क्या| कौन सा)?(?: hai| है)?" to DeviceQuestion.DATE,
+        "what is the date(?: right)? now|what is today|which day is (?:it|today)|what day is today" to DeviceQuestion.DATE,
+    ).map { Regex(it.first) to it.second }
+
 internal fun deviceQuestion(text: String): DeviceQuestion? {
     if (text.length !in 1..96 || text.any { it.isISOControl() }) return null
     val question = text.trim(' ').trimEnd('?', '？', '.', '。').trimEnd(' ')
         .removePrefix("请问").trimStart(' ').lowercase().replace(repeatedSpaces, " ")
-        .replace('’', '\'').replace("what's ", "what is ")
+        .replace('’', '\'').replace("what's ", "what is ").replace("how's ", "how is ")
+    everyday.firstOrNull { it.first.matches(question) }?.let { return it.second }
     return when (question) {
         "battery", "battery level", "battery percentage", "what is my battery level",
         "what is my battery percentage", "how much battery is left", "how much battery do i have",
