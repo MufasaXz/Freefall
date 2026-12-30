@@ -91,4 +91,38 @@ class AgentJournalTest {
         journal.rememberSelection(screen("Notes", trap), goal)
         assertTrue(journal.history.isEmpty())
     }
+
+    @Test fun aTickingClockDoesNotLetASwitchFlipBack() {
+        fun page(time: String, on: Boolean) = screen("Settings", row(time), row("Wi-Fi", 2).copy(clickable = true, checked = on))
+        val journal = AgentJournal("turn off Wi-Fi")
+        assertTrue(journal.begin(page("9:01", true), AgentAction.Tap(2)))
+        assertFalse(journal.begin(page("9:02", false), AgentAction.Tap(2)))
+        // The first press never arrived, so another one is fine.
+        assertTrue(journal.begin(page("9:03", true), AgentAction.Tap(2)))
+        val both = AgentJournal("turn Wi-Fi off and on again")
+        assertTrue(both.begin(page("9:01", true), AgentAction.Tap(2)))
+        assertTrue(both.begin(page("9:02", false), AgentAction.Tap(2)))
+    }
+
+    @Test fun aSentTextIsNotTypedAgain() {
+        fun page(time: String) = screen("Chat", row(time), row("Message", 2).copy(editor = true, editable = true), row("Send", 3).copy(clickable = true))
+        val journal = AgentJournal("tell Noor see you at five")
+        val type = AgentAction.Type(2, "see you at five")
+        assertTrue(journal.begin(page("9:01"), type))
+        assertTrue("It never landed", journal.begin(page("9:02"), type))
+        assertTrue(journal.begin(page("9:03"), AgentAction.Tap(3)))
+        assertFalse(journal.begin(page("9:04"), type))
+        assertTrue(journal.begin(page("9:05"), AgentAction.Type(2, "and bring tea")))
+    }
+
+    @Test fun aListIsNotMovedUpAndDownForEver() {
+        fun page(n: Int) = screen("Shop", row("Ad $n"), row("Results", 2))
+        val journal = AgentJournal("find a blue kettle")
+        assertTrue(journal.begin(page(1), AgentAction.Scroll(ScrollDirection.DOWN, null)))
+        assertTrue(journal.begin(page(2), AgentAction.Scroll(ScrollDirection.DOWN, null)))
+        assertTrue(journal.begin(page(3), AgentAction.Scroll(ScrollDirection.UP, null)))
+        assertFalse(journal.begin(page(4), AgentAction.Scroll(ScrollDirection.DOWN, null)))
+        assertTrue(journal.begin(page(5), AgentAction.Tap(2)))
+        assertTrue(journal.begin(page(6), AgentAction.Scroll(ScrollDirection.DOWN, null)))
+    }
 }

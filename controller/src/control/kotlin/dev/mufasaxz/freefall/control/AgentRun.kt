@@ -28,7 +28,7 @@ internal class AgentRun(
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
     private val tree get() = service.tree
-    private val journal = AgentJournal { android.util.Log.d("FreefallAction",it) }
+    private val journal = AgentJournal(goal) { android.util.Log.d("FreefallAction",it) }
     private var lastIssue = R.string.agent_stuck
     private val ink = PipInkOverlay(service) { fail(R.string.agent_paper_lost) }
     private val answer = AnswerOverlay(service, manager)
@@ -584,6 +584,8 @@ internal class AgentRun(
             if (selectedIn != null && fresh?.sameNamedSelection(selectedIn, goal, quote) != true) {
                 return@read fail(R.string.agent_unverified)
             }
+            // The quote can be real while a switch or player on the same screen says otherwise.
+            fresh?.against(goal)?.let { return@read retry(it, R.string.agent_unverified) }
             val result = fresh?.result(goal, quote)?.takeIf {
                 screen?.evidence(quote) == true && currentSearch?.verifiedOn(fresh) != false
             }
