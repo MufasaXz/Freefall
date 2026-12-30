@@ -31,6 +31,8 @@ internal object Hindi {
             "This is my new voice. How is it?" to "यह मेरी नई आवाज़ है। कैसी लगी?",
             "Okay, I left it." to "ठीक है, मैंने इसे छोड़ दिया।",
             "Paused." to "रुक गया।",
+            "Closed your recent apps." to "हाल के सभी ऐप बंद कर दिए।",
+            "Tap “Clear all” to close them." to "इन्हें बंद करने के लिए “सभी हटाएं” पर टैप कीजिए।",
             "Stopped before making changes." to "कुछ बदले बिना रुक गया।",
             "The screen changed. Try again." to "स्क्रीन बदल गई। फिर से कोशिश कीजिए।",
             "The app screen changed. I stopped." to "ऐप की स्क्रीन बदल गई, इसलिए मैं रुक गया।",

@@ -480,6 +480,7 @@ class Engine(private val sky: Sky) {
         if (source == null && screen?.answerMatch(literal) == true) return
         if (source == null && screen?.answerChoice(literal) == true) return
         if (source == null && answered(literal)) return
+        if (source == null && !sky.guide && quick(QuickWords.of(literal))) return
         val repeat = source == null && !sky.guide && sky.recent.isRetry(literal)
         val words =
             if (repeat) sky.recent.retry() ?: return status("No recent task to retry.") else literal
@@ -504,6 +505,43 @@ class Engine(private val sky: Sky) {
         // An explicit action returns to the existing Home controls. Follow-ups keep their thread.
         if (ui != null && ui.chatTurn == turn && Commands.clean(words) !in Commands.stop)
             ui.closeChat()
+    }
+
+    /** Orders that are carried out at once, without a model and without forgetting the task. */
+    private fun quick(order: QuickWords.Kind?): Boolean {
+        when (order) {
+            null -> return false
+            QuickWords.Kind.WAIT -> dispatch("stop", null, null, "stop", null)
+            QuickWords.Kind.QUIET -> {
+                sky.session?.silence()
+                sky.ui?.answerVoice("")
+            }
+            QuickWords.Kind.CLOSE -> dispatch("go home", null, null, "go home", null)
+            QuickWords.Kind.CLOSE_ALL -> closeAll()
+            QuickWords.Kind.STATUS -> {
+                // Without a task it is only a friendly question.
+                if (!working || lastRequest.isBlank()) return false
+                sky.show("I’m working on “${lastRequest.take(60)}”.")
+            }
+        }
+        return true
+    }
+
+    /** Recent apps, then the button that empties the list. Its name and place differ on every phone. */
+    private fun closeAll() {
+        cancel()
+        val service = screen ?: return status("Enable screen assistance first.")
+        service.acted()
+        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) return status("Action unavailable")
+        sequence = scope.launch {
+            fun button() =
+                service.rootInActiveWindow?.let(service::nodes).orEmpty().firstOrNull { node ->
+                    node.isEnabled && node.presses() != null && QuickWords.clears(node.text?.toString() ?: node.contentDescription?.toString().orEmpty())
+                }
+            service.settle(2500) { button() != null }
+            val done = button()?.presses()?.performAction(Node.ACTION_CLICK) == true
+            status(if (done) "Closed your recent apps." else "Tap “Clear all” to close them.")
+        }
     }
 
     private fun dispatch(

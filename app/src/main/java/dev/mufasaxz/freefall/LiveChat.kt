@@ -115,7 +115,12 @@ internal class LiveChat(
         val clean = Commands.clean(words).trimEnd('.', '!', '?', ',', '।')
         when {
             clean in HANG_UP -> leave()
-            clean in Commands.stop || clean in STOP -> halt()
+            clean in Commands.stop || clean in STOP || QuickWords.of(words) == QuickWords.Kind.WAIT -> halt()
+            QuickWords.of(words) == QuickWords.Kind.QUIET -> {
+                // The work goes on, only the voice stops.
+                ignored = true
+                hush()
+            }
             else -> sky.show(words)
         }
     }
@@ -440,6 +445,8 @@ internal object Echo {
         val mine = words(said)
         val theirs = words(heard)
         if (theirs.size < 4 || theirs.size < 6 && theirs.size < mine.size) return false
+        // “Whats app” and “WhatsApp” are the same words, only split another way.
+        if (theirs.joinToString("") == mine.joinToString("")) return true
         val left = mine.toMutableList()
         return theirs.count(left::remove) >= theirs.size * .8
     }
