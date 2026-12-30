@@ -147,7 +147,7 @@ class PracticeEverydayTest : PracticeRequests() {
             Case("open WhatsApp then open Tara then go back then open Noor") { it.where == "chat Noor" }, Case("ask Noor where are you on WhatsApp", sent("where are you > Noor")), Case("WhatsApp kholo aur Noor ko hello bhejo", sent("hello > Noor")),
             Case("open my chat with Noor on WhatsApp") { it.where == "chat Noor" }, Case("open WhatsApp and search for Noor and send hello", sent("hello > Noor")), Case<Messenger>("send hello to Zed on WhatsApp") { it.sent.isEmpty() },
         )
-        for (c in cases) try1(c.said, Apps.WA, "WhatsApp", c, 9_000, { Messenger(it) }, { m, _ -> if (m.where.isEmpty()) m.chats() }, { "sent ${it.sent} at ${it.where}" })
+        for (c in cases) try1(c.said, Apps.WA, "WhatsApp", c, 9_000, { Messenger(it) }, { m, _ -> if (m.where.isEmpty()) m.chats() }, { "sent ${it.sent} at ${it.where}" }, watch = System.getenv("FREEFALL_SAY") == c.said)
         finish("everyday-messenger")
     }
 

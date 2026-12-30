@@ -184,11 +184,15 @@ class Page(val window: Int, val controls: List<Control>) {
             .indexOfFirst { !it.clickable && !it.editable && !it.top && Words.messages(it.name) }
             .let { if (it < 0) Int.MAX_VALUE else it }
 
+    /** People below “Invite to WhatsApp” can’t get a message there. */
+    private val invitesAt =
+        controls.indexOfFirst { !it.clickable && !it.editable && Words.invites(it.label) }.let { if (it < 0) Int.MAX_VALUE else it }
+
     private fun uniqueChat(predicate: (Control) -> Boolean): Int? {
         fun rows(range: IntRange) =
             range.filter { predicate(controls[it]) }.distinctBy { controls[it].row ?: it }
-        val chats = rows(0 until minOf(messagesAt, controls.size))
-        return (chats.ifEmpty { rows(controls.indices) }).singleOrNull()
+        val chats = rows(0 until minOf(messagesAt, invitesAt, controls.size))
+        return (chats.ifEmpty { rows(0 until minOf(invitesAt, controls.size)) }).singleOrNull()
     }
 
     fun inChat(name: String): Boolean {
@@ -316,6 +320,7 @@ class Page(val window: Int, val controls: List<Control>) {
                 .mapIndexedNotNull { index, c ->
                     if (
                         index > messagesAt ||
+                            index > invitesAt ||
                             (c.top && c.id !in known && !c.structuredChat && !c.countedChat) ||
                             c.editable ||
                             !c.clickable ||
@@ -337,7 +342,8 @@ class Page(val window: Int, val controls: List<Control>) {
                         !exact &&
                             (typed.startsWith("@") ||
                                 typed.any(Char::isDigit) ||
-                                spoken.any(Char::isDigit) ||
+                                // “Alex 2” is one of the people called Alex.
+                                spoken.any(Char::isDigit) && !Names.partOf(typed, spoken) ||
                                 (Apps.similarity(typed, spoken) < 80 &&
                                     !(Apps.key(typed).length >= 3 &&
                                         Apps.key(typed) == Apps.key(spoken)) &&
@@ -746,7 +752,7 @@ internal object Names {
     private val kind =
         Regex("""(?i)^(?:(?:the|my|our|mere|meri) )?(.+?) (?:channel|chanel|chenal|group|grp|chat|contact|dm|bot|wala group|wale group)(?: (?:ko|me|mein|pe|par))?$""")
 
-    /** “Tides channel” is a chat called Tides. The full words are still tried first. */
+    /** “News channel” is a chat called News. The full words are still tried first. */
     fun bare(name: String): String =
         kind.matchEntire(name.trim())?.groupValues?.get(1)?.takeIf { it.length >= 2 } ?: name.trim()
 
@@ -781,6 +787,9 @@ internal object Names {
             .takeIf { all -> all.size in 2..5 && all.all { it.length >= 2 && it.count(' '::equals) < 3 } }.orEmpty()
 
     /** A first name, a nickname or the start of a longer saved name. Always confirmed first. */
+    /** “Tara and Omar” are two people, or the name of a group. */
+    fun several(query: String) = query.contains(Regex("""(?i),| (?:and|&|aur|और|y|e|und|et) """))
+
     fun partOf(typed: String, saved: String): Boolean {
         if (typed.length < 3 || saved.length <= typed.length) return false
         val words = saved.split(Regex("""[^\p{L}\p{M}\p{N}]+""")).filter { it.isNotEmpty() }
@@ -1451,13 +1460,74 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         throw Changed(boxless)
     }
 
+    /** The round button in the lower corner, or its name in the bar at the top. */
+    private fun Page.newChat(): Int? {
+        val area = screen.root()?.rect() ?: return null
+        return uniqueRow { it.clickable && !it.editable && Words.newChat(it.label) }
+            ?: controls.indices.singleOrNull { i ->
+                val c = controls[i]
+                val at = nodes[i].rect()
+                // Some versions leave the button without words. Only its own id and place identify it then.
+                c.clickable && !c.editable && c.id in setOf("fab", "fab_new_chat", "new_chat_fab", "floating_button", "start_chat_fab") &&
+                    at.centerX() > area.left + area.width() * 3 / 5 && at.centerY() > area.top + area.height() * 3 / 5
+            }
+    }
+
+    /**
+     * Looks for somebody in the app’s own contacts: “New chat”, then its search. Null when the app has no such
+     * page or nobody there has this name, such as a group. The usual search takes over then.
+     */
+    private suspend fun contact(query: String): Triple<Page, Int, String>? {
+        val start = snapshot()?.takeIf { it.newChat() != null } ?: return null
+        try {
+            stableAction(start.window, "I couldn’t open New chat.", recover = true) { it.newChat() }
+            look(3200L, 1300L) { p ->
+                if (p.newChat() != null || p.controls.any { it.composer }) -1 else p.searchField() ?: p.searchControl() ?: -1
+            } ?: return null.also { leave() }
+            sky.show("Searching your contacts for $query…")
+            search(query, true, ready = true)
+        } catch (e: Changed) {
+            leave()
+            return null
+        }
+        val began = android.os.SystemClock.elapsedRealtime()
+        var last: List<String>? = null
+        var since = began
+        while (true) {
+            screen.awaitUpdate(120L)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val page = snapshot()
+            val rows = page?.takeIf { it.queryField(query) != null }?.chatChoices(query, true)
+            val names = rows?.map { it.title }
+            if (names != last) {
+                last = names
+                since = now
+            }
+            // The list filters while the name is typed, so it has to stand still before it is believed.
+            if (page != null && !rows.isNullOrEmpty() && now - since >= 240) {
+                val i = if (rows.size > 1) pick(query, page, rows) else rows.single().index
+                return Triple(page, i, page.controls[i].rowTitle)
+            }
+            if (now - began > 2600 || rows?.isEmpty() == true && now - since > 1100) return null.also { leave() }
+        }
+    }
+
+    /** Back to the list of chats, where the usual search starts. */
+    private suspend fun leave() {
+        val way = WayBack(screen, pkg, true)
+        repeat(3) {
+            if (snapshot()?.let { it.newChat() != null } == true) return
+            if (!way.up()) return
+        }
+    }
+
     /** Several people can share a name. The person choosing sees the rows as the app shows them. */
     private suspend fun pick(query: String, page: Page, rows: List<Page.ChatMatch>): Int {
         val choices = rows.take(6)
         val labels =
             choices.map { page.controls[it.index].label.replace('\n', ' ').take(70) }
         val answer = CompletableDeferred<Int>()
-        screen.choose("Which $query?", labels) { answer.complete(it) }
+        screen.choose("Which $query?", labels, choices.map { it.title }) { answer.complete(it) }
         val n = withTimeoutOrNull(45000L) { answer.await() } ?: -1
         if (n !in choices.indices) {
             screen.dismiss()
@@ -1475,6 +1545,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         w: Int,
         picker: Boolean,
         typed: String = query,
+        /** Ask when others have the name too, even if one has exactly this name. */
+        several: Boolean = false,
     ): Triple<Page, Int, String> {
         val visited = mutableSetOf<Int>()
         for (attempt in 0..5) {
@@ -1493,7 +1565,13 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 val spent = android.os.SystemClock.elapsedRealtime() - began
                 fun exact(name: String) =
                     if (picker) page.recipientIndex(name, typed) else page.chatRow(name, typed)
-                exact(query)?.let { i -> return Triple(page, i, query) }
+                val others = if (several) page.chatChoices(typed, true) else emptyList()
+                if (others.size > 1 && (attempt > 0 || spent >= 700)) {
+                    val i = pick(typed, page, others)
+                    return Triple(page, i, page.controls[i].rowTitle)
+                }
+                if (others.size < 2 && (!several || attempt > 0 || spent >= 350))
+                    exact(query)?.let { i -> return Triple(page, i, query) }
                 // “Family group” may still be loading below a chat called Family.
                 if (typed != query && (attempt > 0 || spent >= 850))
                     exact(typed)?.let { i -> return Triple(page, i, typed) }
@@ -1963,16 +2041,22 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
+            // A message goes to a person from the contacts. A named group or channel isn’t one.
+            val writing = chat.body.isNotBlank() && pkg in SocialApps.chats
+            val met = if (writing && typed == query && !Names.several(query)) contact(query) else null
+            val shown = if (writing && met == null) snapshot() else start
             val visible =
-                if (pkg in SocialApps.chats || pkg in SocialApps.profiles)
-                    start?.suggestChat(query, false)
+                if (met == null && (pkg in SocialApps.chats || pkg in SocialApps.profiles))
+                    // With two people of that name in view, the search shows them all and asks.
+                    shown?.takeIf { !writing || it.chatChoices(query, false).size < 2 }?.suggestChat(query, false)
                 else null
             val (list, i, title) =
-                if (visible != null && start != null) Triple(start, visible.index, query)
+                if (met != null) met
+                else if (visible != null && shown != null) Triple(shown, visible.index, query)
                 else {
                     val searchWindow = search(typed, true, ready = true)
                     sky.show("Checking the search results…")
-                    findRow(query, searchWindow, false, typed)
+                    findRow(query, searchWindow, false, typed, several = writing && typed == query)
                 }
             name = title
             val chosen = chosenRow.also { chosenRow = null }

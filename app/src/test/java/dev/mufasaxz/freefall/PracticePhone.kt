@@ -310,6 +310,10 @@ internal class PracticePhone(val app: String, label: String, private val cold: L
     private fun field(name: String): Any? = Engine::class.java.getDeclaredField(name).apply { isAccessible = true }.get(sky.engine)
 
     /** Says [request] and waits until Freefall finishes, asks something or gives up. Returns the time it took. */
+    /** What the person answers when Blu asks which one is meant. */
+    var answers: (String) -> String = { "first" }
+    val questions = mutableListOf<String>()
+
     fun say(request: String, limit: Long = 90_000): Long {
         val began = SystemClock.elapsedRealtime()
         sky.engine.run(request)
@@ -317,6 +321,10 @@ internal class PracticePhone(val app: String, label: String, private val cold: L
         var end = began
         while (SystemClock.elapsedRealtime() - began < limit && quiet < 20) {
             tick()
+            if (screen.choosing) {
+                questions += screen.asked
+                sky.engine.run(answers(screen.asked))
+            }
             val busy = (field("sequence") as Job?)?.isActive == true && field("question") == null
             if (busy) { quiet = 0; end = SystemClock.elapsedRealtime() } else quiet++
         }

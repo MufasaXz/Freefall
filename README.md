@@ -25,7 +25,7 @@ https://github.com/user-attachments/assets/41c7833a-6dc3-4071-80ba-badc74d8c9d2
 | Say | Blu |
 | --- | --- |
 | “Find all dentists near me and message them on WhatsApp saying…” | Reads their numbers in Maps, shows you the list, then sends one by one |
-| “Send Sam a message on WhatsApp saying I’m on my way” | Finds the chat, types it and sends it |
+| “Send Sam a message on WhatsApp saying I’m on my way” | Searches your contacts, asks which Sam if there are two, then types it and sends it |
 | “Play lo-fi on YouTube” · “Pause” · “Lower the brightness” | Runs the app and the phone |
 | “Open GitHub in a new tab” | Uses your browser |
 | “Compare prices for these shoes” with a photo | Checks local stores |

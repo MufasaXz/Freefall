@@ -18,12 +18,16 @@ internal class Messenger(
     /** Search opens in a window of its own. */
     val apart: Boolean = false,
     val late: Long = 300,
+    /** Everybody in the contacts, as “Select contact” finds them. */
+    val people: List<String> = listOf("Tara", "Noor Khan", "Dev", "Noor", "Ivy"),
+    /** The round button above the tabs. Some versions give it no words, and some apps have none. */
+    val plus: String? = "New chat",
 ) {
     val sent = mutableListOf<String>()
+    var viaContacts = 0
     var where = ""
     var searched = ""
     private val drafts = mutableMapOf<String, String>()
-    private val people = listOf("Tara", "Noor Khan", "Dev", "Noor", "Ivy")
     val log get() = phone.log
 
     private fun page(name: String, items: List<Item>, fresh: Boolean = false, back: () -> Unit) {
@@ -49,7 +53,7 @@ internal class Messenger(
             Item(note, r(140, 345 + i * 140, 500, 45), id = "row_message"),
         ))
 
-    fun chats(scrolled: Boolean = false): Unit = page("chats", listOf(
+    fun chats(scrolled: Boolean = false): Unit = page("chats", listOfNotNull(
         Item("Practice", r(20, 70, 300, 80), id = "toolbar_logo"),
         Item(desc = "More options", at = r(630, 70, 80, 90), tap = {}),
         Item(at = r(0, 170, 720, 1300), scroll = { down -> (down != scrolled).also { if (it) phone.later(60) { chats(down) } } },
@@ -57,6 +61,7 @@ internal class Messenger(
                 if (scrolled) null else Item("Ask Meta AI or ${talk.search}".takeIf { talk == Talk.english } ?: talk.search, r(20, 180, 680, 80), id = "my_search_bar", press = bar, tap = { search("") }),
             ) + (if (scrolled) (1..8).map { "Old group $it" } else listOf("Tara", "Dev", "Ivy") + (1..5).map { "Group $it" })
                 .mapIndexed { i, name -> row(i, name, "see you") { chat(name) } }),
+        plus?.let { Item(desc = it.ifEmpty { null }, at = r(590, 1340, 110, 110), id = "fab", tap = { contacts() }) },
         tabs(talk.chats),
     )) { phone.leave() }
 
@@ -109,9 +114,23 @@ internal class Messenger(
     )) { chats() }
 
     fun contacts(): Unit = page("contacts", listOf(
-        up { chats() }, Item("Select contact", r(110, 70, 380, 80), id = "toolbar_title"), lens { elsewhere("contacts") { contacts() } },
-        row(0, "New group", "") { log += "WRONG group" }, row(1, "Dev", "Busy") { chat("Dev") },
-    )) { chats() }
+        up { chats() }, Item("Select contact", r(110, 70, 380, 50), id = "toolbar_title"), Item("${people.size} contacts", r(110, 120, 300, 40)),
+        lens { choosing("") }, Item(desc = "More options", at = r(630, 70, 80, 90), tap = {}),
+        row(0, "New group", "") { log += "WRONG group" }, row(1, "New contact", "") { log += "WRONG contact" }, row(2, "New community", "") { log += "WRONG community" },
+        Item("Contacts on WhatsApp", r(20, 710, 400, 40)),
+    ) + people.sorted().take(5).mapIndexed { i, name -> row(i + 4, name, "Busy") { chat(name) } }) { chats() }
+
+    /** The search of “Select contact”. People without the app are listed below it with a button to invite them. */
+    private fun choosing(typed: String) {
+        val found = if (typed.isBlank()) emptyList() else people.filter { it.contains(typed.trim(), true) }.sorted()
+        if (typed.isNotBlank()) searched = typed
+        page("choosing", listOf(up { contacts() },
+            Item(typed, r(110, 70, 500, 90), id = "search_input", hint = talk.search, edit = true, focused = true, type = ::choosing)) +
+            (if (found.isEmpty()) listOf(Item(if (typed.isBlank()) "Recent" else "No results found for “$typed”", r(100, 500, 520, 60)))
+            else listOf(Item("Contacts on WhatsApp", r(20, 220, 400, 40))) + found.mapIndexed { i, name -> row(i, name, "Busy") { viaContacts++; chat(name) } }) +
+            (if (typed.isBlank()) emptyList() else listOf(Item("Invite to WhatsApp", r(20, 1150, 400, 40)), row(7, "$typed Plumber", "Invite") { log += "WRONG invite" })),
+        ) { contacts() }
+    }
 
     fun splash(ms: Long) {
         page("splash", listOf(Item(desc = "Practice", at = r(300, 700, 120, 120)))) { phone.leave() }

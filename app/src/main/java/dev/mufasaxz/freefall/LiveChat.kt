@@ -165,7 +165,7 @@ internal class LiveChat(
         var line = "Done."
         var orders = steps
         // Other people will read this message, so it keeps the person’s own words, not the model’s version.
-        if (!sky.engine.asking && Outreach.parse(spoken) != null) {
+        if (!sky.engine.asking && !choosing() && Outreach.parse(spoken) != null) {
             val now = SystemClock.elapsedRealtime()
             if (reached.second == spoken && now - reached.first < 30_000) return "Already working on it." to false
             reached = now to spoken
@@ -174,7 +174,7 @@ internal class LiveChat(
         for (step in orders) {
             told.clear()
             // A waiting question is answered with the person’s own words, never with the model’s.
-            if (sky.engine.askingFreely || sky.engine.asking && Reply.read(spoken).first != Reply.Kind.OTHER) sky.engine.run(spoken)
+            if (choosing() || sky.engine.askingFreely || sky.engine.asking && Reply.read(spoken).first != Reply.Kind.OTHER) sky.engine.run(spoken)
             else if (reviewing() && CONSENT.matches(step.trim())) return "Only the person can confirm this, on the screen." to true
             else sky.engine.run(step, voiceFirst = step)
             val finished = withTimeoutOrNull(LIMIT) {
@@ -184,6 +184,7 @@ internal class LiveChat(
             line = told.lastOrNull() ?: line
             when {
                 finished == null -> return "Still working on it." to false
+                choosing() -> return sky.screen?.asked.orEmpty() to true
                 reviewing() -> return "${told.lastOrNull().orEmpty()} The person has to confirm this on the screen.".trim() to true
                 sky.ui?.teaching == true -> {
                     // The lesson speaks for itself and has its own microphone for doubts.
@@ -195,6 +196,8 @@ internal class LiveChat(
         }
         return line to (told.isNotEmpty() && Aloud.needed(line))
     }
+
+    private fun choosing() = sky.screen?.choosing == true
 
     private fun reviewing() = sky.screen?.reviewing == true || sky.ui?.confirming == true
 
@@ -245,7 +248,7 @@ internal class LiveChat(
         var failed = 0
         while (true) {
             // Words from Blu, a song or a video are not the person’s.
-            while (sky.speaking || audio.isMusicActive || reviewing()) {
+            while (sky.speaking || audio.isMusicActive || reviewing() && !choosing()) {
                 if (idle()) return end("")
                 delay(80)
             }

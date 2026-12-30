@@ -76,6 +76,19 @@ internal object Words {
 
     fun messages(text: String) = label(text).replace(Regex("""\s*\(?\d+\)?$"""), "") in messages
 
+    private val fresh =
+        words(
+            "new chat|start chat|start a chat|new message|new conversation|start conversation|compose|new direct message|नई चैट|नया मैसेज|नया संदेश|nuevo chat|nuevo mensaje|nova conversa|nova mensagem|neuer chat|nouvelle discussion|nuova chat|obrolan baru|sohbet başlat|yeni sohbet"
+        )
+
+    /** The button that starts a chat with somebody from the contacts. */
+    fun newChat(text: String) = label(text) in fresh
+
+    private val inviting = Regex("""(?i)^(?:invite (?:to|on|your|friends).*|.* पर (?:बुलाएं|आमंत्रित करें)|invitar a .*|convidar para .*)$""")
+
+    /** Below this heading are people who don’t use the app yet. */
+    fun invites(text: String) = inviting.matches(text.trim())
+
     fun picker(text: String) = label(text) in pickers
 
     fun composer(text: String) = label(text) in composer

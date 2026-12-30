@@ -61,6 +61,7 @@ class PracticeMessengerTest : PracticeRounds() {
         try {
             val app = make(phone)
             phone.open = { if (app.where.isEmpty()) app.start() }
+            phone.answers = { "Noor" }
             val ms = phone.say(said)
             note(name, phone, ms, limit, wrong(app))
         } finally {
@@ -136,6 +137,7 @@ class PracticeMessengerTest : PracticeRounds() {
                 val trouble = phone.trouble(dice)
                 val app = Messenger(phone, talk, press, apart, late)
                 phone.open = { if (app.where.isEmpty()) app.start() }
+                phone.answers = { "Noor" }
                 phone.trace = watched(n)
                 val ms = phone.say(words)
                 note("$n $name ${talk.send} $press${if (apart) " apart" else ""} late $late $trouble “$words”", phone, ms, 22_000, if (app.sent == listOf("see you at five > Noor")) null else "sent ${app.sent} at ${app.where}")
@@ -165,6 +167,7 @@ class PracticeShopTest : PracticeRounds() {
             phone.trace = System.getenv("FREEFALL_TRACE") == name
             val app = make(phone)
             phone.open = { if (app.where.isEmpty()) app.start() }
+            phone.answers = { "Noor" }
             val ms = phone.say(said)
             note(name, phone, ms, limit, wrong(app))
         } finally {
@@ -249,6 +252,7 @@ class PracticeShopTest : PracticeRounds() {
                 val trouble = phone.trouble(dice)
                 val app = Shop2(phone, go, press, button, bare, dice.nextInt(4) == 0, dice.nextInt(4) == 0)
                 phone.open = { if (app.where.isEmpty()) app.start() }
+                phone.answers = { "Noor" }
                 phone.trace = watched(n)
                 val ms = phone.say(words)
                 val cart = words.contains("cart", true) && !words.startsWith("open Kettle Mart and")
@@ -281,6 +285,7 @@ class PracticeSocialTest : PracticeRounds() {
         try {
             val app = make(phone)
             phone.open = { if (app.where.isEmpty()) app.start() }
+            phone.answers = { "Noor" }
             val ms = phone.say(said)
             note(name, phone, ms, limit, wrong(app))
         } finally {
@@ -331,6 +336,7 @@ class PracticeSocialTest : PracticeRounds() {
                 val trouble = phone.trouble(dice)
                 val app = Social(phone, press, listOf(0, 0, 30, 60).random(dice), listOf(0, 0, 500).random(dice), dice.nextInt(4) == 0)
                 phone.open = { if (app.where.isEmpty()) app.start() }
+                phone.answers = { "Noor" }
                 phone.trace = watched(n)
                 val ms = phone.say(words)
                 val wrong = when (kind) {
