@@ -435,6 +435,24 @@ internal data class ClickTask(val steps: List<Step>) {
         /** “7 am” and “7:00 AM” are the same time. */
         private fun clock(text: String) = text.replace(' ', ' ').replace(Regex("""(?i)\b(\d{1,2}) ?([ap])\.?m\b\.?""")) { "${it.groupValues[1]}:00 ${it.groupValues[2]}m" }
 
+        /** Names people use for a button that shows another word, or only a symbol. */
+        private val same =
+            listOf(
+                "more options|more|menu|overflow menu|three dots|3 dots|three dot menu|options|teen dot",
+                "log out|logout|sign out|signout",
+                "log in|login|sign in|signin",
+                "ok|okay",
+                "attach|attachment|attachments|attach file|add attachment|paperclip",
+                "next|next track|next song|skip to next|skip",
+                "previous|previous track|previous song|last song|skip to previous",
+                "like|heart|favorite|favourite|add to favorites|add to favourites",
+                "add to cart|add to bag|add to basket|add to trolley",
+                "navigate up|back|go back|back arrow",
+                "emoji|emojis|smiley|smileys|stickers and emojis",
+            ).flatMap { row -> row.split('|').let { all -> all.map { it to all } } }.toMap()
+
+        private val small = setOf("the", "a", "an", "it", "to", "this", "that", "my", "of")
+
         private val mine = setOf("profile", "account", "my profile", "my account", "avatar", "profile picture")
         private val whose = Regex("""(?i)\baccount (?:and|&) settings\b|^signed in as\b""")
 
@@ -450,6 +468,7 @@ internal data class ClickTask(val steps: List<Step>) {
             if (a == full) return 100
             if (a.isNotEmpty() && a == bare) return 96
             if (bare.isEmpty()) return 0
+            if (same[full]?.contains(a) == true || same[bare]?.contains(a) == true) return 88
             val slug = key(id.substringAfterLast('/').replace('_', ' '))
             if (slug.isNotEmpty() && (slug == full || slug == bare)) return 84
             if (a.isEmpty()) return 0
@@ -465,6 +484,9 @@ internal data class ClickTask(val steps: List<Step>) {
                 val far = distance(a, bare)
                 if (far <= 1) return 48
             }
+            // “Archive it” and “contact the driver”: small words are often said and never written on a button.
+            val core = want.filter { it !in small || it in words }
+            if (core.size < want.size && core.isNotEmpty()) return (score(label, core.joinToString(" "), id) - 2).coerceAtLeast(0)
             return 0
         }
 
