@@ -20,6 +20,9 @@ internal data class Nearby(val query: String, val rest: String) {
         private val kinds =
             Regex("""(?i)^(?:(?:good|best|cheap|open|veg|vegetarian|indian|chinese|italian|24 hour|public|top) )*(?:restaurants?|cafes?|coffee shops?|hotels?|petrol(?: pumps?| stations?)?|gas stations?|fuel stations?|ev (?:chargers?|charging stations?)|atms?|banks?|hospitals?|clinics?|doctors?|dentists?|pharmac(?:y|ies)|chemists?|medical stores?|grocery stores?|supermarkets?|malls?|shopping malls?|bakery|bakeries|dhabas?|parks?|gyms?|schools?|colleges?|libraries|library|salons?|parking|police stations?|bus stops?|bus stands?|metro stations?|railway stations?|airports?|temples?|mosques?|churches|church|cinemas?|movie theat(?:re|er)s?|bars?|pizza(?: places?)?|food|places? to eat|toilets?|public toilets?|washrooms?|mechanics?|garages?|car washe?s?|post offices?|laundry|tourist (?:places?|attractions?)|things to do)$""")
 
+        /** Not a kind of place. */
+        fun people(name: String) = other.containsMatchIn(name)
+
         /** [free] is a page where a kind of place alone can only mean the map: the Home screen or Maps itself. */
         fun parse(raw: String, free: Boolean): Nearby? {
             val text = raw.trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")

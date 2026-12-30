@@ -163,7 +163,7 @@ internal class LiveChat(
         for (step in steps) {
             told.clear()
             // A waiting question is answered with the person’s own words, never with the model’s.
-            if (sky.engine.asking && Reply.read(spoken).first != Reply.Kind.OTHER) sky.engine.run(spoken)
+            if (sky.engine.askingFreely || sky.engine.asking && Reply.read(spoken).first != Reply.Kind.OTHER) sky.engine.run(spoken)
             else if (reviewing() && CONSENT.matches(step.trim())) return "Only the person can confirm this, on the screen." to true
             else sky.engine.run(step, voiceFirst = step)
             val finished = withTimeoutOrNull(LIMIT) {

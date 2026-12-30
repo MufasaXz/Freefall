@@ -2087,6 +2087,23 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         return Request.Chat(pkg, title, dictation.body, dictation.send)
     }
 
+    /**
+     * The name on top of a chat that was opened by its number. Null when the app says that nobody there
+     * has this number.
+     */
+    internal suspend fun opened(name: String, number: String): String? {
+        val digits = number.filter(Char::isDigit)
+        var found: String? = null
+        look(9000L) { p ->
+            found = name.takeIf(p::inChat)
+                ?: p.controls.firstOrNull { it.top && !it.editable && it.label.filter(Char::isDigit) == digits }?.label?.takeIf(p::inChat)
+            if (found != null || p.controls.any { absent.containsMatchIn(it.label) }) 0 else -1
+        } ?: throw Changed("I couldn’t open the chat with $name.")
+        return found
+    }
+
+    private val absent = Regex("""(?i)(?:isn[’']t|is not|not) on whats ?app|not registered on|invite to whats ?app|व्हाट्स ?[एऐ]प पर नहीं""")
+
     suspend fun finishMessage(
         chat: Request.Chat,
         window: Int,

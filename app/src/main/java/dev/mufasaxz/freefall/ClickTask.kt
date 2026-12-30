@@ -1690,6 +1690,55 @@ internal class Clicker(
         for ((label, at) in now) if (counting.matches(label) && then[at].let { it != null && it != label && counting.matches(it) }) running += at
     }
 
+    /** Opens each result of a map search and reads the name, phone number and address on its page. */
+    internal suspend fun directory(kind: String, limit: Int): List<Outreach.Place> {
+        val found = linkedMapOf<String, Outreach.Place>()
+        // A result has a rating or an address under its name. Tabs and chips only have a name.
+        fun fresh() = cards().filter { c ->
+            c.label !in found.keys && c.label.any(Char::isLetter) &&
+                c.node?.let { n -> screen.nodes(n).map { it.label() }.filter { it.isNotEmpty() && it != c.label }.any() } == true
+        }
+        suspend fun contact(): Pair<String?, String?> = page().let { all ->
+            Reading.read { all.map { it.label() }.let { l -> l.firstNotNullOfOrNull(Outreach::number) to l.firstNotNullOfOrNull(Outreach::mail) } }
+        }
+        // Maps shows the page it was left on until the search has loaded.
+        screen.settle(9000) { page().let { all -> Reading.read { all.any { it.label().contains(kind, true) } } } && Reading.read { fresh() }.isNotEmpty() }
+        var ends = 0
+        while (found.size < limit && ends < 2) {
+            check()
+            val next = Reading.read { fresh() }.firstOrNull()
+            if (next == null) {
+                if (scroll(true)) until(900, 300) { Reading.read { fresh() }.isNotEmpty() } else ends = 2
+                ends++
+                continue
+            }
+            ends = 0
+            sky.show("Reading ${next.label.take(40)}…")
+            val list = outline()
+            val moved = runCatching { click(ClickTask.Click(next.label), next, meant = true, cleared = true) }
+            currentCoroutineContext().ensureActive()
+            // One place that doesn’t open must not end the search for the others.
+            if (moved.isFailure) {
+                if (moved.exceptionOrNull() !is Stop) throw moved.exceptionOrNull()!!
+                found[next.label] = Outreach.Place(next.label)
+                continue
+            }
+            var seen: Pair<String?, String?> = null to null
+            until(2600, 900) { contact().also { seen = it }.first != null }
+            if (seen.first == null && scroll(true)) seen = contact()
+            found[next.label] = Outreach.Place(next.label, seen.first, seen.second)
+            // Back to the same list, where this place is already known.
+            repeat(2) {
+                if (outline() != list && Reading.read { fresh() + cards().filter { it.label in found.keys } }.none { it.label in found.keys && it.label != next.label || it.label == next.label && it.rect == next.rect }) {
+                    screen.acted()
+                    screen.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                    until(2600, 700) { outline() == list }
+                }
+            }
+        }
+        return found.values.toList()
+    }
+
     private suspend fun scroll(down: Boolean): Boolean {
         val page = root() ?: return false
         val action = if (down) Node.ACTION_SCROLL_FORWARD else Node.ACTION_SCROLL_BACKWARD

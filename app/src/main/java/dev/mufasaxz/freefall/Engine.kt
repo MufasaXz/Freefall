@@ -123,7 +123,7 @@ class Engine(private val sky: Sky) {
         sky.speak(s)
     }
 
-    private class Question(val until: Long, val reply: (Reply.Kind, String) -> Unit)
+    private class Question(val until: Long, val free: Boolean = false, val reply: (Reply.Kind, String) -> Unit)
 
     private var question: Question? = null
 
@@ -131,13 +131,17 @@ class Engine(private val sky: Sky) {
     internal val asking
         get() = question?.let { android.os.SystemClock.elapsedRealtime() <= it.until } == true
 
+    /** The answer may be any sentence, such as the text of a message. */
+    internal val askingFreely
+        get() = asking && question?.free == true
+
     private var lastRequest = ""
     private var asks = 0
     private var amending = false
 
     /** Asks out loud and in a small box, then hands the next words to [reply]. */
-    private fun question(prompt: String, box: Boolean, reply: (Reply.Kind, String) -> Unit) {
-        val asked = Question(android.os.SystemClock.elapsedRealtime() + 45_000L, reply)
+    private fun question(prompt: String, box: Boolean, free: Boolean = false, reply: (Reply.Kind, String) -> Unit) {
+        val asked = Question(android.os.SystemClock.elapsedRealtime() + 45_000L, free, reply)
         question = asked
         sky.tell(prompt)
         val ui = sky.ui
@@ -188,7 +192,9 @@ class Engine(private val sky: Sky) {
         val asked = question ?: return false
         question = null
         if (!sky.unlocked || android.os.SystemClock.elapsedRealtime() > asked.until) return false
-        val (kind, text) = Reply.read(words)
+        val (kind, text) =
+            if (asked.free && Commands.clean(words) !in Commands.stop + setOf("no", "nevermind")) Reply.Kind.NAME to words.trim()
+            else Reply.read(words)
         // A fresh request or “stop” goes the normal way and ends the waiting task.
         if (kind == Reply.Kind.OTHER) return false
         screen?.dismiss()
@@ -946,6 +952,9 @@ class Engine(private val sky: Sky) {
                     if (appIntent(place, false) == null && !Regex("(?i)(?:my|the) .*|(?:home|back|settings|recents|menu|search|wi-?fi|bluetooth|notifications?|top|bottom|profile|chats?|inbox|page|tab)\\b.*").matches(place))
                         return launch(Directions(place, true).intent().inMaps(), "Starting navigation to $place.")
                 }
+            Outreach.parse(input)?.let {
+                return outreach(it)
+            }
             Nearby.parse(input, root?.packageName?.toString().let { it == null || it == Directions.MAPS || it == sky.packageName || it == home() || "launcher" in it })?.let {
                 val more = if (it.rest.isEmpty()) emptyList() else ClickTask.everyday("open Maps then " + it.rest)?.steps?.drop(1)
                 if (more != null) return places(it.query, more)
@@ -2477,6 +2486,115 @@ class Engine(private val sky: Sky) {
     }
 
     /** Maps opens with the question already asked, which no search box can make slower or lose. */
+    /** One message to several businesses. Everything is found and shown before the first one is sent. */
+    private fun outreach(request: Outreach) {
+        val service = screen ?: return status("Enable screen assistance in Freefall settings so I can look in Maps.")
+        if (request.body.isBlank())
+            return question("What should I write to them?", true, free = true) { _, words ->
+                val body = Outreach.answer(words)
+                if (body.isNotBlank()) outreach(request.copy(body = body.take(1000)))
+            }
+        if (!shareable(request.body)) return status("This text can’t be sent to other people.")
+        phoneAccess(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS) {
+            launch(Nearby.intent(request.query).inMaps(), "Looking for ${request.query} in Maps.")
+            sequence = scope.launch {
+                try {
+                    if (!service.settle(9000) { root?.packageName?.toString() == Directions.MAPS }) throw Clicker.Stop("I couldn’t open Maps.")
+                    review(request, Clicker(sky, service, request.query).directory(request.kind, request.limit))
+                } catch (e: Clicker.Stop) {
+                    status(e.message.orEmpty())
+                } catch (e: Exception) {
+                    ensureActive()
+                    status("Maps changed while I was reading it. Nothing was sent.")
+                }
+            }
+        }
+    }
+
+    private fun review(request: Outreach, found: List<Outreach.Place>) {
+        if (found.isEmpty()) return status("I couldn’t find any ${request.kind} in Maps.")
+        val way = request.way.label
+        if (request.way == Outreach.Way.MAIL) {
+            val all = found.mapNotNull { it.mail }.distinct()
+            if (all.isEmpty()) return status("Maps shows no email address for these ${request.kind}. I can message them on WhatsApp instead.")
+            val draft = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).setPackage(FollowUp.GMAIL)
+                .putExtra(Intent.EXTRA_BCC, all.toTypedArray()).putExtra(Intent.EXTRA_TEXT, request.body)
+            return launch(draft, "The email to ${all.size} ${request.kind} is ready. Check it and press Send.")
+        }
+        val ready = found.mapNotNull { p -> p.number?.let { Outreach.international(sky, it) }?.let { p.copy(number = it) } }.distinctBy { it.number }
+        val without = found.map { it.name } - ready.map { it.name }.toSet()
+        if (ready.isEmpty()) return status("Maps shows no phone number for these ${request.kind}.")
+        val list = ready.joinToString("\n") { "${it.name.take(48)}  ${it.number}" }
+        val rest = if (without.isEmpty()) "" else "\n\nNo number: ${Outreach.names(without.map { it.take(32) })}"
+        guard("Send to ${ready.size} ${request.kind} on $way?", "“${request.body}”\n\n$list$rest\n\nNew numbers are saved in your contacts.", true) {
+            deliver(request, ready, without = without)
+        }
+    }
+
+    internal fun deliver(
+        request: Outreach,
+        left: List<Outreach.Place>,
+        sent: List<String> = emptyList(),
+        missed: List<String> = emptyList(),
+        without: List<String> = emptyList(),
+    ) {
+        val app = request.way.label
+        fun report(problem: String = "") = status(
+            listOf(
+                problem,
+                if (sent.isEmpty()) "I didn’t send any messages." else "Sent to ${Outreach.names(sent)} on $app.",
+                if (missed.isEmpty()) "" else "Not reached on $app: ${Outreach.names(missed)}.",
+                if (without.isEmpty()) "" else "No number for ${Outreach.names(without)}.",
+            ).filter(String::isNotEmpty).joinToString(" ")
+        )
+        val place = left.firstOrNull() ?: return report()
+        val number = place.number ?: return deliver(request, left.drop(1), sent, missed, without + place.name)
+        val known = Outreach.saved(sky, number)
+        fun next(reached: Boolean) =
+            deliver(request, left.drop(1), if (reached) sent + place.name else sent, if (reached) missed else missed + place.name, without)
+        val step = "${sent.size + missed.size + 1} of ${left.size + sent.size + missed.size}"
+        if (request.way == Outreach.Way.SMS) {
+            val pkg = android.provider.Telephony.Sms.getDefaultSmsPackage(sky) ?: return report("Choose a default Messages app first.")
+            val service = screen ?: return report()
+            launch(MessageAddress.text(pkg, number, request.body), "$step: ${place.name}")
+            sequence = scope.launch {
+                val done = runCatching { Navigation(service, pkg).sendSms(number, request.body) }
+                ensureActive()
+                if (done.isFailure) return@launch report("I stopped at ${place.name}. Check it in Messages.")
+                // Saved afterwards, so Messages still shows the number that is checked before sending.
+                if (known == null) Outreach.save(sky, place.name, number)
+                delay(1200)
+                next(true)
+            }
+            return
+        }
+        val pkg = listOf(Apps.WA, Apps.BUSINESS).firstOrNull { sky.packageManager.getLaunchIntentForPackage(it) != null }
+            ?: return report("WhatsApp isn’t installed.")
+        val name = known ?: place.name.also { Outreach.save(sky, it, number) }
+        launch(Outreach.chat(number, pkg), "$step: $name")
+        val service = screen ?: return report()
+        sequence = scope.launch {
+            val nav = Navigation(service, pkg)
+            try {
+                val title = nav.opened(name, number)
+                if (title != null) {
+                    val chat = Request.Chat(pkg, title, request.body, send = true)
+                    val (window, who) = nav.chat(chat, true)
+                    val said = nav.finishMessage(chat.copy(recipient = who), window, app, routine = true)
+                    if (!said.startsWith("Sent")) return@launch report("I stopped at $name. $said")
+                } else {
+                    service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                }
+                delay(1200)
+                next(title != null)
+            } catch (e: Exception) {
+                ensureActive()
+                // After a press nobody knows whether it went out, so Blu doesn’t go on by itself.
+                if (nav.sent) report("I stopped at $name. Check that chat.") else next(false)
+            }
+        }
+    }
+
     private fun places(query: String, steps: List<ClickTask.Step> = emptyList()) {
         launch(Nearby.intent(query).inMaps(), "Looking for $query in Maps.")
         if (steps.isNotEmpty()) follow(ClickTask(listOf(ClickTask.Launch("Maps")) + steps), Directions.MAPS, null, query)

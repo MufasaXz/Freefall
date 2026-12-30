@@ -26,6 +26,9 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
     var traffic = false
     var query = ""
     val saved = mutableListOf<String>()
+    /** What the page of a place says about its phone, by name. */
+    var phones = mapOf<String, String>()
+    private var list: (() -> Unit)? = null
     private val places = listOf("City Museum", "Central Park", "Lake View Cafe", "Grand Station", "Museum Road Bakery")
 
     private fun bottom(now: String): List<Item> = tabs("Explore" to { map() }, "Saved" to { list() }, "Contribute" to { give() }, now = now)
@@ -73,6 +76,7 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
 
     fun results(q: String): Unit {
         query = q
+        if (phones.isNotEmpty()) list = { results(q) }
         val found = places.filter { it.contains(q, true) }.ifEmpty { listOf("$q One", "$q Two", "$q Three") }
         page("results $q", listOf(up { map() }, Item(q, r(110, 60, 480, 90), id = "search_omnibox_text_box", tap = { typing(q) }), icon("Clear", 620, 60, 80) { map() }) +
             found.flatMapIndexed { i, p -> listOf(Item(at = r(0, 700 + 260 * i, 720, 150), tap = { place(p) }, kids = listOf(Item(p, r(20, 710 + 260 * i, 500, 60)), Item("4.$i stars", r(20, 780 + 260 * i, 200, 50)))),
@@ -82,7 +86,7 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
     fun place(p: String, tab: String = "Overview"): Unit = page("place $p", listOf(icon("Close", 620, 600, 80) { map() }, Item(p, r(20, 600, 500, 80)),
         Item("Directions", r(20, 720, 200, 90), press = press, tap = { route(p) }), Item("Start", r(235, 720, 140, 90), press = press, tap = { drive(p) }),
         Item(if (p in saved) "Saved" else "Save", r(390, 720, 140, 90), press = press, tap = { saved += p; place(p, tab) }), Item("Share", r(545, 720, 140, 90), tap = { log += "share $p" }),
-        *listOf("Overview", "Reviews", "Photos", "About").mapIndexed { i, t -> Item(t, r(180 * i, 840, 175, 90), selected = t == tab, tap = { log += "tab $t"; place(p, t) }) }.toTypedArray())) { map() }
+        *listOf("Overview", "Reviews", "Photos", "About").mapIndexed { i, t -> Item(t, r(180 * i, 840, 175, 90), selected = t == tab, tap = { log += "tab $t"; place(p, t) }) }.toTypedArray(), *listOfNotNull(phones[p]?.let { Item(it, r(20, 1000, 680, 90), tap = { log += "WRONG dial" }) }).toTypedArray())) { list?.invoke() ?: map() }
 
     fun route(to: String, mode: String = "Driving"): Unit = page("route $to $mode", listOf(up { map() }, Item("Your location", r(110, 60, 480, 80), id = "start", tap = { log += "WRONG start point" }),
         Item(to.ifEmpty { "Choose destination" }, r(110, 150, 480, 80), id = "end", tap = { typing("") }), icon("Swap start and destination", 620, 100, 80) { log += "swapped" }) +
