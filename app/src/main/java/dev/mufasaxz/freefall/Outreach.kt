@@ -47,7 +47,7 @@ internal data class Outreach(val kind: String, val place: String, val body: Stri
         private val sms = Regex("""(?i)\bsms\b|\btext messages?\b|\b(?:on|via|through|using|in|from) (?:my )?(?:google )?messages?(?: app)?\b|एसएमएस""")
         private val mail = Regex("""(?i)\bg-?mail\b|\be-?mails?\b|जीमेल|ईमेल""")
         private val says =
-            Regex("""(?i)(?<![\p{L}\p{M}])(?:saying(?: that)?|that says|which says|and say|and tell them(?: that)?|and ask(?: them)?|asking(?: them)?|likh(?:o|na|kar)(?: ki)?|bolo(?: ki)?|ki|कि|लिखो|बोलो)(?![\p{L}\p{M}])[:,]? *|: *|(?=[“"])""")
+            Regex("""(?i)(?<![\p{L}\p{M}])(?:saying(?: that)?|that says|which says|and say|and tell them(?: that)?|and ask(?: them)?|asking(?: them)?|(?:this|the following)(?: message| msg)?(?: to (?:them|all|everyone))?(?: (?:on|via|through|using|from) (?:my )?(?:whats ?app|sms|messages?|gmail|e-?mail))?(?=[.,:] )|likh(?:o|na|kar)(?: ki)?|bolo(?: ki)?|ki|कि|लिखो|बोलो)(?![\p{L}\p{M}])[.:,]? *|: *|(?=[“"])""")
         private val tail = Regex("""(?i)[,.]? *(?:(?:on|via|through|using|from|with) (?:my )?(?:whats ?app|sms|messages?|gmail|e-?mail)|(?:mere |my )?(?:whats ?app|sms|gmail) (?:pe|par|se)(?: (?:bhejo|bhej do|karo))?|व्हाट्स ?[एऐ]प (?:पर|से)(?: भेजो| भेज दो)?)[.!]?$""")
         private val lead =
             Regex("""(?i)^(?:(?:hey|please|pls|kindly|can you|could you|just|now) )*(?:(?:open )?(?:google )?maps?(?: and| pe| par)? )?(?:(?:find(?: me| out)?|search(?: for)?|get(?: me)?|look(?:ing)? for|locate|list|show(?: me)?|message|msg|text|whats ?app|e-?mail|mail|contact) |send .{0,300}?\bto )(?:(?:all|every|each|any|some|of|the|top|first|nearest|closest|best|good|\d{1,2}) )*""")

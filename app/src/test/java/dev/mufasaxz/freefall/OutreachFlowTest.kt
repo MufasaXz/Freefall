@@ -1,6 +1,11 @@
 package dev.mufasaxz.freefall
 
 import android.Manifest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +78,40 @@ class OutreachFlowTest {
             assertTrue(said, app.sent.all { it.startsWith(body, true) })
             assertEquals("Sent to Lark Dental and Fern Dental on WhatsApp. Not reached on WhatsApp: Mint Clinic. No number for Quiet Clinic.", said)
             assertEquals(emptyList<String>(), app.log)
+        }
+    }
+
+    /** The live model may shorten or translate a request. The message still goes out as it was spoken. */
+    @Test
+    fun aSpokenRequestKeepsItsOwnWords() {
+        val phone = PracticePhone(Directions.MAPS, "Maps")
+        try {
+            shadowOf(phone.sky).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+            val app = Maps(phone)
+            app.phones = mapOf("डॉक्टरों One" to "098765 43210")
+            phone.open = { if (!app.asked(it.data)) app.map() }
+            phone.start { app.map() }
+            val talk = LiveChat(phone.sky, { null }) {}
+            phone.sky.live = talk
+            fun hear(said: String, step: String): Pair<String, Boolean> {
+                val work = CoroutineScope(Dispatchers.Main.immediate).async(start = CoroutineStart.LAZY) { talk.perform(listOf(step), said) }
+                talk.follow(work)
+                work.start()
+                var ticks = 0
+                while (!work.isCompleted && ticks++ < 4000) phone.tick()
+                assertTrue(said, work.isCompleted)
+                @OptIn(ExperimentalCoroutinesApi::class) return work.getCompleted()
+            }
+            val said = "मेरे आसपास के सभी डॉक्टरों को WhatsApp पर मैसेज भेजो कि मुझे कल का अपॉइंटमेंट चाहिए।"
+            val step = "find all dentists near me and message them on WhatsApp saying I need an appointment for tomorrow"
+            val answer = hear(said, step)
+            assertTrue(answer.first, answer.second && phone.screen.reviewing)
+            val shown = ShadowAlertDialog.getLatestAlertDialog().findViewById<android.widget.TextView>(android.R.id.message)?.text.toString()
+            assertTrue(shown, "मुझे कल का अपॉइंटमेंट चाहिए।" in shown && "डॉक्टरों One  +919876543210" in shown)
+            assertEquals("Already working on it.", hear(said, step).first)
+            assertTrue("The list is still waiting", phone.screen.reviewing)
+        } finally {
+            phone.close()
         }
     }
 }

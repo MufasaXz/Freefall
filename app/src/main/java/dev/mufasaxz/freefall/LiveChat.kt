@@ -158,9 +158,20 @@ internal class LiveChat(
         }
     }
 
+    /** The last request to message several places, and when it was heard. */
+    private var reached = 0L to ""
+
     internal suspend fun perform(steps: List<String>, spoken: String): Pair<String, Boolean> {
         var line = "Done."
-        for (step in steps) {
+        var orders = steps
+        // Other people will read this message, so it keeps the person’s own words, not the model’s version.
+        if (!sky.engine.asking && Outreach.parse(spoken) != null) {
+            val now = SystemClock.elapsedRealtime()
+            if (reached.second == spoken && now - reached.first < 30_000) return "Already working on it." to false
+            reached = now to spoken
+            orders = listOf(spoken)
+        }
+        for (step in orders) {
             told.clear()
             // A waiting question is answered with the person’s own words, never with the model’s.
             if (sky.engine.askingFreely || sky.engine.asking && Reply.read(spoken).first != Reply.Kind.OTHER) sky.engine.run(spoken)

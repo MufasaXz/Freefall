@@ -31,6 +31,14 @@ class OutreachTest {
     }
 
     @Test
+    fun wordsAsTheMicrophoneWritesThem() {
+        reads("Find all doctors in my area and send them this message on my WhatsApp. Is the clinic open on Sunday?", "doctors", "Is the clinic open on Sunday?")
+        reads("मेरे आसपास के सभी डॉक्टरों को WhatsApp पर मैसेज भेजो कि मुझे कल का अपॉइंटमेंट चाहिए।", "डॉक्टरों", "मुझे कल का अपॉइंटमेंट चाहिए।")
+        reads("मेरे आसपास के सारे मेडिकल स्टोर्स को WhatsApp पे मैसेज भेजो कि क्या इंसुलिन अवेलेबल है?", "मेडिकल स्टोर्स", "क्या इंसुलिन अवेलेबल है?")
+        reads("Find all the dentists near me and message them on WhatsApp saying I need an appointment for tomorrow morning.", "dentists", "I need an appointment for tomorrow morning.")
+    }
+
+    @Test
     fun aMissingMessageIsAskedFor() {
         reads("find all doctors near my location or in my area and send this message to them through my whatsapp", "doctors", "")
         reads("find all clinics near me and message them on whatsapp", "clinics", "")
