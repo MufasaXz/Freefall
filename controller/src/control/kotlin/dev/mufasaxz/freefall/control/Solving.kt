@@ -41,7 +41,7 @@ internal object Solving {
             if (photo != null) content.put(JSONObject().put("type", "input_image").put("image_url", "data:image/jpeg;base64,$photo"))
             body = JSONObject().put("model", model).put("store", false).put("stream", true).put("max_output_tokens", TOKENS)
                 .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
-            if (model.startsWith("gpt-5")) body.put("reasoning", JSONObject().put("effort", "medium"))
+            if (model.startsWith("gpt-5") || model.startsWith("gpt-6")) body.put("reasoning", JSONObject().put("effort", "medium"))
         }
         return endpoint(path).header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()

@@ -24,6 +24,7 @@
     <string name="sign_in_signed_out">Signed out of ChatGPT in Freefall.</string>
     <string name="sign_in_revoke_failed">Signed out on this phone. Check connected apps in ChatGPT to confirm revocation.</string>
     <string name="chatgpt_usage">Using ChatGPT plan</string>
+    <string name="chatgpt_ahead">Blu starts planning while you are still speaking to it over an app, with your words and the text on screen. Turn off Agent mode to stop that.</string>
     <string name="chatgpt_welcome">Eligible requests use your ChatGPT plan. You can review limits and manage usage in ChatGPT settings.</string>
     <item type="id" name="login_chatgpt" />
     <item type="id" name="login_cancel" />

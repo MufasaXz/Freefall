@@ -124,10 +124,11 @@ internal class ModelSession(
     /** False once someone changes or disconnects the provider. An automatic switch keeps it true. */
     internal val inUse get() = tasks === following()
 
-    /** A light model from the same key. It picks the next control several times sooner. */
-    private val quickModel get() = CloudVoice.QUICK.takeIf {
-        config.provider == ModelProvider.GEMINI && config.account == null && it != config.model
-    }
+    /** A light model from the same connection. It picks the next control several times sooner. */
+    private val quickModel get() =
+        if (config.provider == ModelProvider.GEMINI) CloudVoice.QUICK.takeIf { config.account == null && it != config.model }
+        else lightModel?.takeIf { it != config.model }
+    @Volatile internal var lightModel: String? = null
 
     /** One step of a task. The stronger model takes over when a step went wrong. */
     fun stepRequest(retrying: Boolean = false): PlannerClient {
@@ -136,9 +137,9 @@ internal class ModelSession(
         val light = quickModel ?: return newRequest()
         requests++
         val first = if (retrying) config else with(config) {
-            PlannerConfig(baseUrl, light, token, noThinking, provider, account, effort)
+            PlannerConfig(baseUrl, light, token, noThinking, provider, account, if (account == null) effort else "low")
         }
-        val other = rested(config.model).takeIf { it != light } ?: ModelRest.ready.first()
+        val other = rested(config.model).takeIf { it != light || !shares } ?: ModelRest.ready.first()
         if (retrying && first.model != rested(first.model)) return client(rested(first.model), light)
         return PlannerClient(first, transport, if (retrying) light else other, muse, { error, empty, turn, labels -> another(first.model, error, empty, turn, labels) }, shareLimit = true)
     }
@@ -240,7 +241,8 @@ internal class ModelSession(
                 if (session.access == next) continue
                 session.access = next
                 session.live = session.config.isRealtime && next != ScreenAccess.GOAL
-                if (next == ScreenAccess.GOAL) session.earlyPlanning = false
+                // Only a ChatGPT plan can plan while somebody is still speaking.
+                session.earlyPlanning = next != ScreenAccess.GOAL
                 session.cancelRealtime()
             }
         }
@@ -322,6 +324,7 @@ internal class ModelSession(
                 if (previous === value) return
                 field = value
                 value?.successor = null
+                value?.earlyPlanning = true
                 if (value == null) spares.toList().forEach(::release)
                 changed?.invoke()
                 if (previous != null) LiveCallService.revoke(previous)
@@ -564,6 +567,7 @@ class ModelSettings : Activity() {
 
             val custom = provider == ModelProvider.CUSTOM
             var freeIds = emptySet<String>()
+            var offered = emptyList<String>()
             val url = field(R.string.model_url_hint, R.id.model_url).apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 setText(previous?.config?.baseUrl ?: provider.url)
@@ -643,7 +647,8 @@ class ModelSettings : Activity() {
                             if (lookup !== client) return@runOnUiThread
                             lookup = null
                             setText(R.string.model_list)
-                            if (provider.router) freeIds = catalog.models.map { it.id }.toSet()
+                            offered = catalog.models.map { it.id }
+                            if (provider.router) freeIds = offered.toSet()
                             if (catalog.models.isEmpty()) {
                                 val field = if (catalog.error == PlannerError.KEY && key.isAttachedToWindow) key else name
                                 field.error = getString(catalog.error?.messageId() ?: R.string.model_list_failed)
@@ -667,7 +672,7 @@ class ModelSettings : Activity() {
                 key.text.clear()
                 resetModelOptions()
             }
-            key.onEdit { freeIds = emptySet(); cancelLookup() }
+            key.onEdit { freeIds = emptySet(); offered = emptyList(); cancelLookup() }
             name.onEdit {
                 resetModelOptions()
                 updateLiveHint()
@@ -697,7 +702,10 @@ class ModelSettings : Activity() {
                     } else if (!blank() && rates == null) {
                         note.setText(R.string.model_bad_rates)
                     } else {
-                        ModelSession.connect(ModelSession(config, rates).apply { homeRequests = provider.router })
+                        ModelSession.connect(ModelSession(config, rates).apply {
+                            homeRequests = provider.router
+                            lightModel = ModelPicks.light(provider, offered)
+                        })
                         key.text.clear()
                         finish()
                     }
@@ -929,10 +937,13 @@ class ModelSettings : Activity() {
                         status.setTextColor(mint)
                         status.text = ready
                         var pending: ModelTransport? = transport
-                        showModels(catalog.models, onDismiss = { pending?.close() }) { selected ->
+                        val offered = ModelPicks.sorted(catalog.models)
+                        showModels(offered, onDismiss = { pending?.close() }) { selected ->
                             val connection = pending ?: return@showModels
                             pending = null
-                            ModelSession.connect(ModelSession(config(selected.id, selected.effort), null, connection))
+                            ModelSession.connect(ModelSession(config(selected.id, selected.effort), null, connection).apply {
+                                lightModel = ModelPicks.light(provider, offered.map { it.id })
+                            })
                             finish()
                         }
                     }
@@ -942,6 +953,7 @@ class ModelSettings : Activity() {
         setContentView(page {
             header(provider.title) { finish() }
             line(label(R.string.chatgpt_usage), 24)
+            if (chat) line(label(R.string.chatgpt_ahead), 10)
             line(status, 18)
             line(reconnect)
             line(list)

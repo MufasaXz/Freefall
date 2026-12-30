@@ -97,6 +97,7 @@ object SavedConnections {
             .putOpt("input", session.rates?.input?.toPlainString()).putOpt("output", session.rates?.output?.toPlainString())
             .put("home", session.homeRequests).put("voice", session.voiceConsent)
             .putOpt("fallback", session.fallbackModel).putOpt("speech", session.speechModel)
+            .putOpt("light", session.lightModel)
             .putOpt("art", session.artModel).put("images", JSONArray(session.imageModels))
             .putOpt("backup", session.backup?.let(::pack))
     }
@@ -117,6 +118,7 @@ object SavedConnections {
             fallbackModel = text("fallback")
             // Connections saved by an earlier build named a slower model here.
             speechModel = if (provider == ModelProvider.GEMINI) CloudVoice.QUICK else text("speech")
+            lightModel = text("light")
             artModel = text("art")
             imageModels = row.getJSONArray("images").let { a -> (0 until a.length()).map(a::getString) }
             backup = row.optJSONObject("backup")?.let { runCatching { unpack(it) }.getOrNull() }

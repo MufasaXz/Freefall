@@ -123,7 +123,7 @@ internal fun plannerMessages(goal: String, labels: List<String>, noThinking: Boo
 internal fun fastEffort(model: String): String? = when (model.replace(Regex("""-\d{4}-\d{2}-\d{2}$"""), "")) {
     "gpt-5", "gpt-5-mini", "gpt-5-nano" -> "minimal"
     "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano" -> "none"
-    "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra" -> "low"
+    "gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra" -> "low"
     else -> null
 }
 

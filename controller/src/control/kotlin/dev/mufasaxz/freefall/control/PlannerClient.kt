@@ -255,6 +255,7 @@ internal class PlannerClient(
     private val shareLimit: Boolean = false
 ) {
     private val transport = session ?: ModelTransport()
+    internal val model get() = config.model
     private val started = AtomicBoolean()
     private val stopped = AtomicReference<PlannerError?>()
     private val active = AtomicReference<Call?>()

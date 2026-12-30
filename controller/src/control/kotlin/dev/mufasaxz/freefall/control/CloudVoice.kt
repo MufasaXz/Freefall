@@ -204,7 +204,12 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                     speechModel = selectModel(data, speech = true)
                     selectModel(data).also { primary -> fallbackModel = selectModel(data, primary) }
                 }
-                Provider.OPENAI -> selectOpenAI(result.getJSONArray("data"))
+                Provider.OPENAI -> {
+                    val data = result.getJSONArray("data")
+                    val offered = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id") }
+                    speechModel = ModelPicks.light(ModelProvider.OPENAI, offered)
+                    selectOpenAI(data)
+                }
             }
         return model ?: throw Failure("No compatible fast ${service.label} model was available.")
     }
@@ -223,6 +228,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 voiceConsent = useVoice
                 fallbackModel = this@CloudVoice.fallbackModel?.takeUnless { it == model }
                 speechModel = this@CloudVoice.speechModel
+                if (service == Provider.OPENAI) lightModel = speechModel
                 imageModels = this@CloudVoice.images
             }
         synchronized(ModelSession) {
@@ -936,7 +942,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 model == "gemini-helium" ||
                 model == "gemini-3.1-pro-preview"
 
-        private val planners = listOf("gpt-5.4-mini", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini")
+        private val planners = ModelPicks.OPENAI
 
         private fun connectedSession() =
             ModelSession.current?.takeIf(::usable)
