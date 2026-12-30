@@ -18,9 +18,9 @@ import org.robolectric.annotation.GraphicsMode
 class ContactSearchTest {
     private val friends = listOf("Lena Hart", "Lena Moss", "Marco", "Marco Silva", "Yuki Tanaka", "Omar")
 
-    private fun messenger(people: List<String> = friends, plus: String? = "New chat", check: (PracticePhone, Messenger) -> Unit) {
+    private fun messenger(people: List<String> = friends, plus: String? = "New chat", groups: List<String> = emptyList(), check: (PracticePhone, Messenger) -> Unit) {
         val phone = PracticePhone(Apps.WA, "WhatsApp")
-        val app = Messenger(phone, people = people, plus = plus)
+        val app = Messenger(phone, people = people, plus = plus, groups = groups)
         phone.open = { if (app.where.isEmpty()) app.chats() }
         try {
             check(phone, app)
@@ -69,6 +69,38 @@ class ContactSearchTest {
     fun aFullNameGoesStraightThrough() = messenger { phone, app ->
         phone.say("send running late to Marco Silva on WhatsApp")
         assertEquals(phone.sky.status, listOf("running late > Marco Silva"), app.sent)
+        assertTrue(phone.questions.toString(), phone.questions.isEmpty())
+    }
+
+    @Test
+    fun aNameIsFoundByItsSound() {
+        for ((said, answer, to) in listOf(Triple("send running late to Leena on WhatsApp", "Moss", "Lena Moss"), Triple("send running late to Yukee Tanaka on WhatsApp", "yes", "Yuki Tanaka"), Triple("send running late to Umar on WhatsApp", "haan", "Omar")))
+            messenger { phone, app ->
+                phone.answers = { answer }
+                phone.say(said)
+                assertEquals(said + " " + phone.sky.status, listOf("running late > $to"), app.sent)
+                assertEquals(1, phone.questions.size)
+            }
+        messenger { phone, app ->
+            phone.answers = { "no" }
+            phone.say("send running late to Umar on WhatsApp")
+            assertTrue(app.sent.isEmpty())
+            assertEquals(listOf("Did you mean Omar?"), phone.questions)
+        }
+    }
+
+    /** A group is found by the usual search, because no contact has its name. */
+    @Test
+    fun aGroupIsStillFound() = messenger(groups = listOf("Weekend Hikers")) { phone, app ->
+        val ms = phone.say("send running late to Weekend Hikers on WhatsApp")
+        assertEquals(phone.sky.status, listOf("running late > Weekend Hikers"), app.sent)
+        assertTrue("$ms ms", ms < 12_000)
+    }
+
+    @Test
+    fun nobodyOfThatNameGetsNothing() = messenger { phone, app ->
+        phone.say("send running late to Quentin on WhatsApp")
+        assertTrue(app.sent.isEmpty())
         assertTrue(phone.questions.toString(), phone.questions.isEmpty())
     }
 
@@ -137,10 +169,12 @@ class ContactSearchTest {
         val rows = listOf("Lena Hart", "Lena Moss", "Lena K")
         for ((said, want) in listOf(
             "first" to 0, "the third one" to 2, "doosra wala" to 1, "दूसरा वाला" to 1, "send it to Lena Moss" to 1,
-            "Hart" to 0, "Lina Moss" to 1, "none" to -1, "रहने दो" to -1,
+            "Hart" to 0, "Lina Moss" to 1, "लीना मॉस को" to 1, "हार्ट" to 0, "लीना हार्ट" to 0, "none" to -1, "रहने दो" to -1,
         )) assertEquals(said, want, Choice.spoken(said, rows))
         assertNull(Choice.spoken("Lena", rows))
         assertTrue(Choice.unclear("Lena", rows))
+        assertNull(Choice.spoken("लीना", rows))
+        assertTrue(Choice.unclear("लीना", rows))
         assertFalse(Choice.unclear("open the camera", rows))
         assertFalse(Echo.of("Lena Moss", Choice.question(rows)))
         assertEquals("I found Lena Hart, Lena Moss and Lena K. Which one do you mean?", Choice.question(rows))

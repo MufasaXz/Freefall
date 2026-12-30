@@ -285,7 +285,8 @@ class Page(val window: Int, val controls: List<Control>) {
             all.filter { it.exact }.ifEmpty { all }.singleOrNull()
         }
 
-    internal fun chatChoices(query: String, searching: Boolean, typedAs: String = query): List<ChatMatch> {
+    /** With [alike], rows whose name only sounds like [query]. */
+    internal fun chatChoices(query: String, searching: Boolean, typedAs: String = query, alike: Boolean = false): List<ChatMatch> {
         if (
             searching && queryField(typedAs) == null ||
                 !searching && controls.any { it.search && it.value.isNotBlank() || it.composer }
@@ -338,6 +339,7 @@ class Page(val window: Int, val controls: List<Control>) {
                         return@mapIndexedNotNull null
                     val spoken = Commands.clean(title)
                     val exact = spoken == typed
+                    if (alike) return@mapIndexedNotNull if (Sounds.alike(query, title)) ChatMatch(index, title, false) else null
                     if (
                         !exact &&
                             (typed.startsWith("@") ||
@@ -1479,6 +1481,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
      */
     private suspend fun contact(query: String): Triple<Page, Int, String>? {
         val start = snapshot()?.takeIf { it.newChat() != null } ?: return null
+        // A group is in the list of chats but not in the contacts. Its name needs no second guess.
+        val listed = start.suggestChat(query, false)?.exact == true
         try {
             stableAction(start.window, "I couldn’t open New chat.", recover = true) { it.newChat() }
             look(3200L, 1300L) { p ->
@@ -1508,8 +1512,43 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 val i = if (rows.size > 1) pick(query, page, rows) else rows.single().index
                 return Triple(page, i, page.controls[i].rowTitle)
             }
-            if (now - began > 2600 || rows?.isEmpty() == true && now - since > 1100) return null.also { leave() }
+            if (now - began > 2600 || rows?.isEmpty() == true && now - since > 1100) break
         }
+        return (if (listed) null else alike(query)) ?: null.also { leave() }
+    }
+
+    /**
+     * Speech recognition spells “Lena” as “Leena” or “लीना”, and the app’s search needs the saved spelling.
+     * So the list is narrowed to the first letter and read by sound. The person always confirms the name.
+     */
+    private suspend fun alike(query: String): Triple<Page, Int, String>? {
+        for (letter in Sounds.first(query)) alike(query, letter)?.let { return it }
+        return null
+    }
+
+    private suspend fun alike(query: String, letter: String): Triple<Page, Int, String>? {
+        try {
+            search(letter, true, ready = true)
+        } catch (e: Changed) {
+            return null
+        }
+        val found = LinkedHashMap<String, Unit>()
+        for (turn in 0..3) {
+            screen.settle(900) { snapshot()?.queryField(letter) != null }
+            screen.awaitUpdate(240L)
+            val page = snapshot()?.takeIf { it.queryField(letter) != null } ?: return null
+            val rows = page.chatChoices(query, true, letter, alike = true)
+            if (rows.isNotEmpty()) {
+                val i = pick(query, page, rows)
+                return Triple(page, i, page.controls[i].rowTitle)
+            }
+            val before = found.size
+            page.controls.forEach { found[it.label] = Unit }
+            val list = nodes.indices.filter { i -> nodes[i].isScrollable && nodes[i].actionList.any { it.id == Node.ACTION_SCROLL_FORWARD } }.maxByOrNull { nodes[it].rect().height() }
+            if (list == null || found.size == before) return null
+            scroll(page, list, true)
+        }
+        return null
     }
 
     /** Back to the list of chats, where the usual search starts. */

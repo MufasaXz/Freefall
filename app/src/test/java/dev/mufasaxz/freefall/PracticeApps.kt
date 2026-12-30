@@ -22,6 +22,8 @@ internal class Messenger(
     val people: List<String> = listOf("Tara", "Noor Khan", "Dev", "Noor", "Ivy"),
     /** The round button above the tabs. Some versions give it no words, and some apps have none. */
     val plus: String? = "New chat",
+    /** Chats that no contact stands for. */
+    val groups: List<String> = emptyList(),
 ) {
     val sent = mutableListOf<String>()
     var viaContacts = 0
@@ -175,7 +177,7 @@ internal class Messenger(
         searched = typed
         phone.later(late) {
             if (turn != searches || where != "search") return@later
-            val found = people.filter { it.contains(typed.trim(), true) }
+            val found = (people + groups).filter { it.contains(typed.trim(), true) }
             page("search", listOf(up { chats() }, box) +
                 (if (found.isEmpty()) listOf(Item("No results found", r(200, 500, 320, 60))) else listOf(Item(talk.chats, r(20, 220, 300, 50)))) +
                 found.mapIndexed { i, name -> row(i, name, "see you") { chat(name) } } +

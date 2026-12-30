@@ -21,6 +21,29 @@ internal object Sounds {
         return out.toString()
     }
 
+    private fun words(text: String) = text.split(Regex("""[^\p{L}\p{M}\p{N}]+""")).map(::key).filter { it.length >= 2 }
+
+    /** Every spoken word sounds like a word of the saved name: “Leena” and “लीना” for Lena Hart. */
+    fun alike(said: String, saved: String): Boolean {
+        val theirs = words(saved)
+        return words(said).let { asked -> asked.isNotEmpty() && asked.all { it in theirs } }
+    }
+
+    /** How many words of [saved] were heard in [said]. */
+    fun shared(said: String, saved: String): Int = words(said).toSet().let { heard -> words(saved).count { it in heard } }
+
+    private val starts = mapOf('अ' to "a", 'आ' to "a", 'इ' to "i", 'ई' to "i", 'उ' to "u", 'ऊ' to "u", 'ए' to "e", 'ऐ' to "a", 'ओ' to "o", 'औ' to "a")
+
+    // “Umar” and “Omar”, “Kris” and “Chris”: the same sound at the start, written with another letter.
+    private val twins = listOf("uo", "ie", "kc", "jz", "fp", "vw").flatMap { listOf(it[0] to it, it[1] to it.reversed()) }.toMap()
+
+    /** The letters a saved name most likely starts with, the likeliest first. */
+    fun first(said: String): List<String> {
+        val c = said.trim().firstOrNull()?.lowercaseChar() ?: return emptyList()
+        val letter = if (Devanagari.has(c.toString())) starts[c]?.first() ?: key(said).firstOrNull() else c.takeIf { it.isLetter() }
+        return letter?.let { l -> (twins[l] ?: "$l").map(Char::toString) }.orEmpty()
+    }
+
     private fun devanagari(text: String): String {
         val out = StringBuilder()
         for ((i, c) in text.withIndex()) {
