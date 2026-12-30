@@ -30,6 +30,14 @@ class ClickTaskTest {
                 is ClickTask.Search -> "<find ${it.query}>"
                 is ClickTask.Follow -> "<follow ${it.name}>"
                 is ClickTask.Launch -> "<open ${it.app}>"
+                is ClickTask.Unfollow -> "<unfollow ${it.name}>"
+                is ClickTask.Keys -> it.signs.joinToString("", "<keys ", ">")
+                is ClickTask.Switch -> "<${if (it.on) "on" else "off"} ${it.name}>"
+                is ClickTask.Do -> "<${it.verb} ${it.thing}>"
+                is ClickTask.Play -> "<play ${it.name}>"
+                ClickTask.Close -> "<close>"
+                is ClickTask.Visit -> "<page of ${it.name}>"
+                is ClickTask.Add -> "<add ${it.name} to ${it.place}>"
                 ClickTask.Message -> "<message>"
                 ClickTask.Send -> "<send>"
             }
@@ -320,5 +328,17 @@ class ClickTaskTest {
             File(it, "cursor.png").outputStream().use { o -> sheet.compress(Bitmap.CompressFormat.PNG, 100, o) }
         }
         assertTrue(gone)
+    }
+
+    @Test
+    fun aSecondPressIsOnlyForHarmlessButtons() {
+        for (label in listOf("Send", "Buy now", "Like", "Add to cart", "Follow Mira", "Confirm order")) assertTrue(label, ClickTask.once(label) || ClickTask.serious(label))
+        for (label in listOf("Settings", "Blue mug", "Chats", "Search")) assertFalse(label, ClickTask.once(label))
+    }
+
+    @Test
+    @Config(qualifiers = "es")
+    fun aPhoneInAnotherLanguageGetsNoSecondPress() {
+        for (label in listOf("Enviar", "Comprar", "Ajustes")) assertTrue(label, ClickTask.once(label))
     }
 }

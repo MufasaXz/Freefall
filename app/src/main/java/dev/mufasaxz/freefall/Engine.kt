@@ -2613,7 +2613,7 @@ class Engine(private val sky: Sky) {
                 try {
                     if (target != null && old != target)
                         service.settle(9000) { root?.packageName?.toString() == target }
-                    status(Clicker(sky, service, if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
+                    status(Clicker(sky, service, "", if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
                 } catch (e: Clicker.Lost) {
                     // Once a message is part of the request, only the person decides how it goes on.
                     val sending = task.steps.any { it is ClickTask.Send || it is ClickTask.Message }

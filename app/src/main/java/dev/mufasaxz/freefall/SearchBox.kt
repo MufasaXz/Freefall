@@ -18,6 +18,10 @@ internal object Reading {
         if (android.os.Build.FINGERPRINT == "robolectric") Dispatchers.Unconfined
         else Dispatchers.Default.limitedParallelism(1)
 
+    /** The keyboard can block while it asks the app, so it gets a thread that may wait. */
+    val keys: CoroutineDispatcher =
+        if (android.os.Build.FINGERPRINT == "robolectric") Dispatchers.Unconfined else Dispatchers.IO
+
     /** How long the last page took to read. Busy pages are read less often. */
     @Volatile
     var cost = 0L
@@ -43,16 +47,10 @@ internal fun searchOpeners(nodes: List<Node>): List<Node> =
         .sortedWith(
             compareBy(
                 { if (Words.search(it.label())) 0 else 1 },
-                { if (it.opener() != null) 0 else 1 },
+                { if (it.presses() != null) 0 else 1 },
                 { it.rect().top },
             )
         )
-
-private fun Node.opener(field: Rect? = null): Node? =
-    generateSequence(this) { it.parent }
-        .take(5)
-        .takeWhile { it.isEnabled && !it.isPassword && (field == null || !it.rect().contains(field)) }
-        .firstOrNull { it.isVisibleToUser && it.isClickable }
 
 /** Lines on screen that read like a search box, for apps that draw one without describing it. */
 internal suspend fun Screen.seenSearch(): Rect? {
@@ -97,7 +95,7 @@ internal suspend fun Screen.openBox(node: Node): Boolean {
 internal suspend fun Screen.typeSearch(query: String, known: Boolean = false): Boolean {
     if (android.os.Build.VERSION.SDK_INT < 33) return false
     val pkg = root()?.packageName?.toString() ?: return false
-    return withContext(Dispatchers.IO) {
+    return withContext(Reading.keys) {
         runCatching {
                 val ime = inputMethod
                 val info = ime?.currentInputEditorInfo
@@ -126,6 +124,29 @@ internal suspend fun Screen.typeSearch(query: String, known: Boolean = false): B
     }
 }
 
+/** Something only the person can answer is on top: a permission, a fingerprint or the notification shade. */
+internal fun Screen.askingPerson(): Boolean {
+    val front = rootInActiveWindow?.packageName?.toString() ?: return false
+    return front.endsWith("permissioncontroller") || front.endsWith("packageinstaller") || front == "com.android.systemui"
+}
+
+/** Google’s sign-in and account sheets, which slide over any app. */
+internal const val SHEETS = "com.google.android.gms"
+
+/** Waits while a question is open that only the person can answer, and closes a sign-in sheet unanswered. */
+internal suspend fun Screen.clearTop() {
+    if (askingPerson()) {
+        (application as Sky).show("Answer the question on the screen and I’ll carry on.")
+        settle(30_000) { !askingPerson() }
+        awaitUpdate(160)
+    }
+    if (rootInActiveWindow?.packageName?.toString() == SHEETS) {
+        acted()
+        performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(1200) { rootInActiveWindow?.packageName?.toString() != SHEETS }
+    }
+}
+
 /**
  * Runs a search that is already typed: the keyboard’s own key, then the button beside the box.
  * Running one search twice changes nothing. False means the page offers neither, as with live results.
@@ -137,15 +158,57 @@ internal suspend fun Screen.submitSearch(query: String): Boolean {
             it.isEditable && !it.isPassword && !it.isShowingHintText && Words.same(it.text?.toString().orEmpty(), query)
         }.let { same -> same.firstOrNull { it.isFocused } ?: same.firstOrNull() }
     fun look(all: List<Node>) = all.map { it.label() to it.rect() }
-    suspend fun moved(before: List<Pair<String, Rect>>, limit: Long) = settle(limit) { look(page()) != before }
+    suspend fun moved(before: List<Pair<String, Rect>>, limit: Long) = settle(limit) { Reading.read { look(page()) } != before }
 
     // Suggestions change the page too. A search that ran closes the keyboard or leaves the box.
     suspend fun ran(limit: Long) =
         settle(limit) { !keyboardOpen || Reading.read { box(page())?.isFocused != true } }
 
+    /** The button a person would press: beside the box, or right under it on a web page. */
+    fun button(all: List<Node>, field: Node): Node? {
+        val at = field.rect()
+        val u = resources.displayMetrics.density
+        fun named(n: Node) = Words.search(n.label()) || Words.searchId(n.viewIdResourceName.orEmpty().substringAfterLast('/'))
+        val able = all.filter { !it.isEditable && !it.rect().isEmpty && it.presses(at) != null }
+        val row = able.filter { abs(it.rect().centerY() - at.centerY()) < 40 * u }
+        val after = row.filter { it.rect().centerX() > at.centerX() }
+        return after.firstOrNull(::named)
+            // Drawn by the app itself and never described as a button, but plainly named.
+            ?: all.firstOrNull {
+                !it.isEditable && it.childCount == 0 && it.rect().left >= at.right - 60 * u &&
+                    abs(it.rect().centerY() - at.centerY()) < 40 * u && named(it)
+            }
+            ?: after.firstOrNull { it.rect().left >= at.right - 60 * u && Words.go(it.label()) }
+            ?: row.firstOrNull(::named)
+            ?: able.firstOrNull {
+                it.rect().top >= at.bottom && it.rect().top - at.bottom < 200 * u &&
+                    it.className?.endsWith("Button") == true && Words.search(it.label())
+            }
+    }
+    var buttons = 0
+    suspend fun press(): Boolean {
+        val (node, before) =
+            Reading.read { page().let { all -> box(all)?.let { button(all, it) } to look(all) } }
+        if (node == null || buttons++ > 1) return false
+        val at = node.rect()
+        val open = keyboardOpen
+        // Late suggestions also change the page, so an open keyboard is the better witness.
+        suspend fun worked(limit: Long) = if (open) ran(limit) else moved(before, limit)
+        cursor.fly(at)
+        cursor.press()
+        acted()
+        if (node.presses()?.performAction(Node.ACTION_CLICK) == true && worked(1700)) return true
+        // Some buttons say yes to a click and only answer to a finger.
+        val root = root() ?: return true
+        if (!Reading.read { node.refresh() } || node.rect() != at) return worked(300)
+        return inject(Touch("tap", listOf(at.centerX(), at.centerY()), 60L), root.windowId, root.packageName?.toString().orEmpty()) &&
+            worked(1300)
+    }
+
     var pressed = false
     var asked = 0
     var keyed = false
+    var tapped = false
     for (round in 0..5) {
         val (field, before) = Reading.read { page().let { box(it) to look(it) } }
         if (field == null) return pressed
@@ -158,41 +221,33 @@ internal suspend fun Screen.submitSearch(query: String): Boolean {
             continue
         }
         // The key a person would press, on the keyboard itself.
-        if (!keyed && raiseKeyboard(field)) {
-            keyed = true
-            if (tapEnterKey() && ran(1500)) return true
+        if (!keyed) {
+            if (!keyboardOpen && press()) return true
+            if (raiseKeyboard(field)) {
+                keyed = true
+                tapped = tapEnterKey()
+                if (tapped && ran(1000)) return true
+                if (press()) return true
+            }
         }
         if (submitEditor(field, field.text?.toString().orEmpty(), searchOnly = true)) {
             if (moved(before, 1500) && (!keyboardOpen || ran(500))) return true
             pressed = true
             break
         }
+        // The real key was pressed and there is no other way in, so the results are already here.
+        if (tapped) return pressed
         // The keyboard needs a moment to attach before its Search key exists.
         awaitUpdate(140)
     }
-    if (keyboardOpen && Reading.read { box(page())?.isFocused == true } && tapEnterKey(guess = true)) {
+    if (!tapped && keyboardOpen && Reading.read { box(page())?.isFocused == true } && tapEnterKey(guess = true)) {
         if (ran(1500)) return true
         // A layout with something else in that corner may have typed a character.
         Reading.read { page().firstOrNull { it.isEditable && it.isFocused && !it.isPassword } }
             ?.takeIf { it.text?.toString().orEmpty().startsWith(query) && !Words.same(it.text.toString(), query) }
             ?.setTextAction(query)
     }
-    val (field, all) = Reading.read { page().let { box(it) to it } }
-    if (field == null) return pressed
-    val at = field.rect()
-    val before = Reading.read { look(all) }
-    val near = resources.displayMetrics.density * 40
-    val button = Reading.read {
-        all.firstOrNull { n ->
-            !n.isEditable &&
-                abs(n.rect().centerY() - at.centerY()) < near &&
-                (Words.search(n.label()) || Words.searchId(n.viewIdResourceName.orEmpty().substringAfterLast('/'))) &&
-                n.opener(at) != null
-        }?.opener(at)
-    }
-    if (button == null) return pressed
-    acted()
-    return (button.performAction(Node.ACTION_CLICK) && moved(before, 1500)) || pressed
+    return press() || pressed
 }
 
 /** Blu shows what it did. It only talks for answers, questions and problems. */

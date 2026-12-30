@@ -663,15 +663,23 @@ class Screen : AccessibilityService() {
         val list = mutableListOf<AccessibilityNodeInfo>()
         var count = 0
         val excluded = dev.mufasaxz.freefall.control.PrivateApps.get(this)
+        val area = root.rect()
+        val at = Rect()
+        // Cross-platform apps put a button inside dozens of boxes, so the depth is generous.
         fun add(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || ++count > 420 || depth > 32 || n.packageName?.toString() in excluded)
+            if (n == null || ++count > 700 || depth > 90 || n.packageName?.toString() in excluded)
                 return
             if (n.isPassword) {
                 if (includePasswordMarker && n.isVisibleToUser) list.add(n)
                 return
             }
             if (n.isVisibleToUser) list.add(n)
-            for (i in 0 until minOf(100, n.childCount)) add(n.getChild(i), depth + 1)
+            else if (depth > 0) {
+                // Tabs that wait beside this one hold nothing a person can see. Reading them is slow.
+                n.getBoundsInScreen(at)
+                if (!at.isEmpty && !area.isEmpty && !Rect.intersects(area, at)) return
+            }
+            for (i in 0 until minOf(200, n.childCount)) add(n.getChild(i), depth + 1)
         }
         add(root, 0)
         return list

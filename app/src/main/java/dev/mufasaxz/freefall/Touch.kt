@@ -89,6 +89,8 @@ internal suspend fun Screen.inject(touch: Touch, window: Int, packageId: String)
     val area = Rect(x - pad, y - 1, x + pad, y + 1)
     if (touch.points.size == 4) area.union(touch.points[2], touch.points[3])
     if (clear(area)) kotlinx.coroutines.delay(80)
+    // A slow phone needs more than a frame to move Blu’s own card away.
+    if (blocks(area)) settle(600) { !blocks(area) }
     if (
         blocks(area) ||
             windows.any {
@@ -106,6 +108,7 @@ internal suspend fun Screen.inject(touch: Touch, window: Int, packageId: String)
 internal suspend fun Screen.tapKey(at: Rect, app: String): Boolean {
     if (app == packageName || reviewing) return false
     if (clear(at)) kotlinx.coroutines.delay(80)
+    if (blocks(at)) settle(600) { !blocks(at) }
     if (blocks(at) || root()?.packageName?.toString() != app) return false
     val spot = Touch("tap", listOf(at.centerX(), at.centerY()), 60L)
     return perform(spot.build(Rect(at).apply { inset(-2, -2) }) ?: return false, spot.ms)

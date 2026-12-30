@@ -39,10 +39,33 @@ internal data class ClickTask(val steps: List<Step>) {
 
     data class Launch(val app: String) : Step
 
+    /** Opens somebody’s page. An empty name means the person who was searched for. */
+    data class Visit(val name: String) : Step
+
+    /** The keys of a calculator or a number pad, one by one. [fresh] clears what was there. */
+    data class Keys(val signs: List<String>, val fresh: Boolean) : Step
+
+    /** Turns something on or off, and leaves it alone when it already is. */
+    data class Switch(val name: String, val on: Boolean) : Step
+
+    /** “Start the stopwatch”: a button with those words, or Start on the page called Stopwatch. */
+    data class Do(val verb: String, val thing: String) : Step
+
+    /** Opens [name] and presses Play if it doesn’t play by itself. */
+    data class Play(val name: String) : Step
+
+    data object Close : Step
+
+    /** An empty name means the person whose page is open. */
+    data class Unfollow(val name: String) : Step
+
+    /** Finds [name], opens it and puts it in the cart. It never goes on to pay. */
+    data class Add(val name: String, val place: String) : Step
+
     companion object {
         private val join =
             Regex(
-                """(?i)\s*(?:,\s*(?:and\s+)?then\s+|\s(?:and\s+)?then\s+|\s(?:phir|uske baad)\s+|(?:,\s*(?:and\s+)?|\sand\s+)(?=(?:(?:double |long )?(?:click|tap|press|hit)|scroll|go back|type|write|enter|search|follow|message|open)\b|send(?: (?:it|this|that|now|the message))?(?:$|,|\s(?:and|then)\b)|send (?!.*\b(?:to|on|via|in)\b)))"""
+                """(?i)\s*(?:,\s*(?:and\s+)?then\s+|\s(?:and\s+)?then\s+|\s(?:phir|uske baad)\s+|(?:,\s*(?:and\s+)?|\sand\s+)(?=(?:(?:double |long )?(?:click|tap|press|hit)|scroll|go back|type|write|enter|search|follow|message|comment|open)\b|(?:like|save)(?:$|,|\s(?:it|this|that|the|and|then)\b)|unfollow\b|add (?:.+ )?to (?:the |my )?(?:cart|bag|basket|trolley|wishlist)\b|send(?: (?:it|this|that|now|the message))?(?:$|,|\s(?:and|then)\b)|send (?!.*\b(?:to|on|via|in)\b)))"""
             )
         private val click =
             Regex(
@@ -62,7 +85,7 @@ internal data class ClickTask(val steps: List<Step>) {
             Regex("""(?i)^(${orders.joinToString("|")}|last) (.+)$""")
         private val role =
             Regex(
-                """(?i) (?:button|icon|tab|link|option|menu item|app|chat|contact|message|email|mail|field|box|image|card)$"""
+                """(?i) (?:button|icon|tab|link|option|menu item|app|chat|contact|message|email|mail|field|box|bar|image|card)$"""
             )
         private val elsewhere =
             Regex(
@@ -95,9 +118,63 @@ internal data class ClickTask(val steps: List<Step>) {
         private val send = Regex("""(?i)^send(?: (?:it|this|that|now|the message|karo|kar do|kardo))?$""")
         private val say = Regex("""(?i)^(?:send|message) (.{1,220})$""")
         private val open = Regex("""(?i)^(?:open|select|choose) (?:the |up )?(.{1,80})$""")
+        private val adding = Regex("""(?i)^(?:please )?add(?: (?:(?:the|a|one) )?(.{1,80}?))? (?:in|to|into) (?:the |my )?(cart|bag|basket|trolley|wishlist)$""")
+        private val placed = Regex("""(?i) (?:on|in|from) \S""")
         private val typing =
             Regex("""(?i)^(?:(?:this|the|following) (?:name|text|message|word|username|user name)[:,]? |this[:,] ?)""")
-        private val literal = Regex("""(?i)^(?:search|follow|message|open) .+""")
+        private val literal = Regex("""(?i)^(?:search|follow|message|open|like|save|comment|add) .+""")
+        private val liking = Regex("""(?i)^(?:like|save)(?: (?:it|this|that|the|first|latest|last|top|one|post|photo|picture|video|reel|short))*$""")
+        private val commenting = Regex("""(?i)^comment (.{1,220}?)(?: (?:on|under) (?:it|this|that|the)(?: \w+){0,2})?$""")
+        private val typingIn = Regex("""(?i)^(?:type|write|enter|put) (.{1,120}?) (?:in|into|on) (?:the )?search(?: ?bar| ?box| field)?$""")
+        private val sending = Regex("""(?i)^(?:click|tap|press|hit)(?: on)?(?: the)? send(?: button| icon| key)?$""")
+        private val unfollow = Regex("""(?i)^unfollow(?: (.{1,60}))?$""")
+        private val theirPage = Regex("""(?i)^(?:open|visit|go to|show)(?: me)? (?:(?:their|his|her|the|this|that)(?: (?:user|person|account|creator)(?:['’]s)?)? )?(?:profile|account|page)$""")
+        private val somePage = Regex("""(?i)^(?:open|visit|go to|show)(?: me)? (.{2,60}?)(?:['’]s)? (?:profile|account)$""")
+        /** These already have quicker ways of their own to search and open a result. */
+        private val direct = Regex("""(?i)^(?:the )?(?:you ?tube|yt|google|chrome|browser|gmail|play ?store|spotify|whats ?app|telegram|settings|files)\b.*""")
+
+        private val looseJoin =
+            Regex("""(?i)\s*(?:,\s*(?:and\s+)?|\sand\s+)(?=(?:start|stop|pause|resume|reset|play|record|calculate|solve|work out|do(?= \d)|multiply|divide|subtract|find|look for|get|show|choose|select|turn (?:on|off)|switch (?:on|off)|close|save|add) \S)|\s*,\s*(?=(?:start|stop|pause|resume|reset|play|record|close|save)\b)""")
+        private val kholo = Regex("""(?i)^(.{2,40}?) (?:kholo|khol do|kholkar|khol kar|khol ke|open karo|open kar ke|open karke)(?:,? (?:aur|phir|and|then))? (?=\S)""")
+        private val summing = Regex("""(?i)^(?:calculate|compute|work out|solve|do|find|what(?:['’]s| is))(?: the)?(?: sum)? (.+)$""")
+        private val keying = Regex("""(?i)^(?:(?:type|enter|write|press|click|tap|dial|put)(?: (?:on|in))? )?(.+)$""")
+        private val turning = Regex("""(?i)^(?:turn|switch) (on|off) (?:the |my )?(.{1,60})$|^(?:turn|switch) (?:the |my )?(.{1,60}?) (on|off)$""")
+        private val doing = Regex("""(?i)^(start|stop|pause|resume|reset|record)(?: (?:the |a |an |my |new |it|this)*(.{0,40}))?$""")
+        private val playing = Regex("""(?i)^play(?: (?:the |a )?(.{1,80}))?$""")
+        private val closing = Regex("""(?i)^close(?: (?:it|this|that|the (?:sheet|menu|page|window|popup|dialog|panel)))?$""")
+        private val routing = Regex("""(?i)^(?:get|show)(?: me)? (?:the )?(?:directions|route|way)(?: (?:to|for) (.{1,60}))?$""")
+        private val looking = Regex("""(?i)^(?:find|look for) (?:the |a )?(.{1,120})$""")
+        private val otherVerb =
+            Regex("""(?i)^(?:tell|read|call|remind|set|send|ask|wait|say|check|take|make|translate|summari[sz]e|what|how|why|when|where|is|are|do|copy|delete|remove|buy|pay|order|if|repeat|keep|return|lock|unlock|switch|turn|go|scroll|swipe|open|show|find|look|get|give|don.t|not)\b""")
+
+        /** Things people say as the next step without “click”: “start it”, “turn on Traffic”, “25 times 4”. */
+        private fun everyday(part: String, before: List<Step>): List<Step>? {
+            summing.matchEntire(part)?.let { m -> KeyPad.parse(m.groupValues[1])?.let { k -> return listOf(Keys(if (k.last() == "=") k else k + "=", true)) } }
+            if (Regex("(?i)^(?:add|subtract|multiply|divide) ").containsMatchIn(part)) KeyPad.parse(part)?.let { return listOf(Keys(if (it.last() == "=") it else it + "=", true)) }
+            // “Type 12 plus 30” may be meant for a text box, which is found out on the page itself.
+            val calculator = (before.firstOrNull() as? Launch)?.app?.contains("calc", true) == true
+            if (calculator || !writing.matches(part)) keying.matchEntire(part)?.let { m -> KeyPad.parse(m.groupValues[1])?.let { return listOf(Keys(it, false)) } }
+            turning.matchEntire(part)?.groupValues?.let { g -> return listOf(Switch(g[2] + g[3], (g[1] + g[4]).equals("on", true))) }
+            if (closing.matches(part)) return listOf(Close)
+            doing.matchEntire(part)?.groupValues?.let { return listOf(Do(it[1].lowercase(), it[2].trim().replace(Regex("(?i)^(?:my )?(?:voice|audio|sound)(?: recording| note)?$"), "recording"))) }
+            playing.matchEntire(part)?.let { return listOf(Play(it.groupValues[1].takeUnless { n -> n.lowercase() in pointing }.orEmpty())) }
+            routing.matchEntire(part)?.let { m ->
+                val to = m.groupValues[1]
+                return listOfNotNull(if (to.isEmpty() || to.lowercase() in pointing) null else named(to.replaceFirst(Regex("(?i)^the "), ""), Kind.TAP) ?: return null, Click("Directions"))
+            }
+            looking.matchEntire(part)?.let { return listOf(Search(it.groupValues[1])) }
+            return null
+        }
+
+        /** “Click on Settings then Audio quality” */
+        private fun bare(part: String, before: Step?): Step? =
+            if (before !is Click && before !is Keys || part.split(' ').size > 4 || otherVerb.containsMatchIn(part)) null
+            else Click(part.trim('"', '“', '”').replaceFirst(Regex("(?i)^(?:on )?(?:the )?"), ""))
+
+        /** What follows “open App and …” when it needs more than clicks. */
+        fun everyday(raw: String): ClickTask? =
+            parse(raw, true)
+                ?.takeIf { it.steps.first() is Launch }
 
         /** Splits at the verbs, but leaves “rock and open air” whole inside dictated text. */
         private fun split(text: String): List<String> {
@@ -125,42 +202,78 @@ internal data class ClickTask(val steps: List<Step>) {
             return out.map { it.trim() }.filter { it.isNotEmpty() }
         }
 
-        fun parse(raw: String): ClickTask? {
-            val text = raw.trim().trimEnd('.', '!', '?', ',').replace(Regex("""\s+"""), " ")
+        fun parse(raw: String, loose: Boolean = false): ClickTask? {
+            val text = kholo.replace(raw.trim().trimEnd('.', '!', '?', ',').replace(Regex("""\s+"""), " ")) { "open ${it.groupValues[1]} then " }
             if (text.length !in 3..400 || NumberCommand.parse(text) != null) return null
             // One typed line with Enter already has its own careful path.
             if (KeyboardRequest.text(text) != null || KeyboardRequest.only(Commands.clean(text))) return null
-            val parts = split(text)
+            val parts =
+                split(text).let { all ->
+                    if (!loose) all
+                    else all.flatMap { p -> if (writing.matches(p) || say.matches(p)) listOf(p) else p.split(looseJoin).map { it.trim() }.filter { it.isNotEmpty() } }
+                }
             if (parts.isEmpty() || parts.size > 10) return null
             val steps = mutableListOf<Step>()
             for ((i, part) in parts.withIndex()) {
                 val typed = steps.lastOrNull() is Write
+                val cart = adding.matchEntire(part)?.groupValues
+                val said = if (loose && i > 0) everyday(part, steps) else null
                 when {
+                    said != null -> steps += said
+                    // In an app that was just opened, “press 5” is the key with a 5 on it.
+                    loose && i > 0 && click.matchEntire(part)?.groupValues?.get(2)?.matches(Regex("""\d{1,2}""")) == true ->
+                        steps += Click(click.matchEntire(part)!!.groupValues[2])
+                    cart != null && i > 0 -> {
+                        val it = Regex("(?i)(?:(?:it|this|that|item|product|one)(?: (?:item|product|one))?)?").matches(cart[1])
+                        steps += Add(if (it) "" else cart[1], cart[2].lowercase())
+                    }
+                    i > 0 && liking.matches(part) -> steps += Click(part.substringBefore(' ').replaceFirstChar { it.uppercase() })
+                    i > 0 && commenting.matches(part) -> {
+                        steps += Click("Comment")
+                        steps += Write(commenting.matchEntire(part)!!.groupValues[1].trim('"', '“', '”'))
+                        steps += Send
+                    }
+                    typingIn.matches(part) -> steps += Search(typingIn.matchEntire(part)!!.groupValues[1].trim('"', '“', '”'))
+                    i > 0 && theirPage.matches(part) && steps.any { it is Search } -> steps += Visit("")
+                    i > 0 && somePage.matches(part) -> steps += Visit(somePage.matchEntire(part)!!.groupValues[1])
                     enter.matches(part) -> steps += Submit(false)
                     find.matches(part) ->
                         steps +=
                             if (typed || part.contains("keyboard", true) || i == 0 && part.startsWith("search", true))
                                 Submit(true)
                             else Click("Search")
+                    typed && sending.matches(part) -> steps += Send
+                    unfollow.matches(part) -> {
+                        val name = unfollow.matchEntire(part)!!.groupValues[1].ifBlank { "this" }
+                        steps += Unfollow(if (person.matches(name)) "" else name.trim('"', '“', '”').removePrefix("@"))
+                    }
                     send.matches(part) -> if (typed) steps += Send else return null
                     message.matches(part) && (i > 0 || part.startsWith("open", true)) -> steps += Message
-                    else -> steps += step(part, i) ?: return null
+                    // “Press 25 times 4” in an app that was just opened.
+                    i > 0 && click.matchEntire(part)?.let { KeyPad.parse(it.groupValues[2]) } != null -> steps += Keys(KeyPad.parse(click.matchEntire(part)!!.groupValues[2])!!, false)
+                    else -> steps += step(part, i) ?: (if (loose) bare(part, steps.lastOrNull()) else null) ?: return null
                 }
                 // “Then send hello” both types it and sends it.
                 if (i > 0 && !send.matches(part) && !message.matches(part) && say.matches(part)) steps += Send
             }
-            val social = steps.any { it is Follow || it is Message }
+            val social = steps.any { it is Follow || it is Message || it is Unfollow }
             // “Open Clock and click on Timer”, but not “open Chrome and open YouTube”.
-            val pressed = parts.drop(1).any { click.matches(it) || hindi.matches(it) }
+            val pressed = parts.drop(1).any { click.matches(it) || hindi.matches(it) || adding.matches(it) || liking.matches(it) || commenting.matches(it) }
+            // Opening something among the results, or going back and on again, needs the page itself.
+            val returns = steps.any { it is Back } && steps.any { it is Click }
+            val intoSearch = parts.any(typingIn::matches)
+            val further = intoSearch || steps.any { it is Visit } || steps.indexOfFirst { it is Search }.let { at -> at >= 0 && steps.drop(at + 1).any { it is Click } }
             val good =
                 when (val first = steps.first()) {
                     is Click -> true
                     is Submit -> steps.size == 1 && first.search
                     is Follow -> first.name.isEmpty() || steps.size > 1 || !advice.containsMatchIn(first.name)
                     is Write -> steps.any { it is Submit || it is Send }
+                    is Unfollow -> steps.size > 1 || first.name.isEmpty() || !Regex("(?i) (?:on|in) ").containsMatchIn(first.name)
                     is Message -> steps.any { it is Write }
-                    is Launch -> social && steps.size > 1 || pressed
-                    is Search -> social && steps.size > 1
+                    // One switch, search or button already has a quicker way.
+                    is Launch -> if (loose) steps.size > 2 || steps.size == 2 && steps[1].let { it is Keys || it is Do || it is Play || it is Switch || it is Click && it.order != 0 } else steps.size > 1 && (social || pressed || returns || further && !direct.matches(first.app))
+                    is Search -> steps.size > 1 && (social || (pressed || further) && placed.containsMatchIn(first.query) && !direct.matches(first.query.substringAfterLast(" on ").substringAfterLast(" in ")))
                     else -> false
                 }
             return if (good) ClickTask(steps) else null
@@ -217,6 +330,11 @@ internal data class ClickTask(val steps: List<Step>) {
             }
         }
 
+        private val posts = setOf("post", "comment", "reply", "publish", "post comment", "send comment", "पोस्ट करें", "publicar", "comentar", "publier", "posten", "kirim")
+
+        /** The button under a comment box says Post more often than Send. */
+        fun postButton(label: String) = key(label) in posts
+
         private val sends = Regex("""^send(?: (?:message|now|button|btn|sms|mms|text message|text|dm|reply|icon|view))*$""")
 
         fun sendButton(label: String, id: String) =
@@ -244,6 +362,51 @@ internal data class ClickTask(val steps: List<Step>) {
                 """(?i)\b(?:pay|payment|buy|purchase|order|checkout|transfer|withdraw|delete|erase|wipe|reset|remove|uninstall|install|allow|grant|authori[sz]e|subscribe|password|passcode|pin|otp|cvv|bank|unlock|sign out|log ?out|block)\b"""
             )
 
+        private val acting =
+            Regex(
+                """(?i)\b(?:add|like|love|react|follow|send|post|share|save|play|pause|next|previous|skip|plus|minus|more|less|increase|decrease|remove|delete|submit|confirm|order|buy|pay|call|dial|record|start|stop|upload|download|vote|join|leave|request|apply|redeem|subscribe|mute|accept|decline|book|bid|repeat|shuffle)\b|[+−]"""
+            )
+
+        /** Pressing one of these twice could do it twice. */
+        /** Only the control that opens or runs a search, however it was named. */
+        fun searches(name: String) = Words.search(name.replace(role, ""))
+
+        private val anyone = setOf("one", "result", "results", "item", "product", "link", "option", "video", "post", "photo", "picture", "listing", "entry", "card", "song", "row", "thing", "account", "person", "profile", "match", "suggestion", "recording", "place", "restaurant", "cafe", "hotel", "shop", "store", "note", "file", "track", "album", "playlist", "reel", "short", "clip", "game", "book", "article", "email", "mail", "chat", "conversation", "message", "alarm", "city")
+
+        /** “The second one” points at a place in a list, not at a word. */
+        fun counted(step: Click) = step.order != 0 && key(step.name) in anyone
+
+        private val again =
+            mapOf(
+                "start" to listOf("Start", "Begin", "Play", "Resume"),
+                "stop" to listOf("Stop", "Done", "End", "Pause"),
+                "pause" to listOf("Pause", "Stop"),
+                "resume" to listOf("Resume", "Continue", "Play", "Start"),
+                "reset" to listOf("Reset", "Clear"),
+                "record" to listOf("Record", "Start recording", "New recording", "Start"),
+            )
+
+        fun short(verb: String) = again[verb] ?: listOf(verb)
+
+        fun whole(verb: String, thing: String): List<String> =
+            if (verb == "record" || thing.equals("recording", true) && verb == "start") listOf("Start recording", "Record", "Record audio", "New recording")
+            else if (thing.equals("recording", true) && verb == "stop") listOf("Stop recording", "Stop", "Finish recording", "Save", "Done")
+            else listOf(if (thing.isEmpty()) verb else "$verb $thing")
+
+        private val single =
+            Regex(
+                """(?i)\b(?:like|love|react|follow|unfollow|send|post|share|save|submit|confirm|order|buy|pay|call|dial|remove|delete|upload|download|vote|join|leave|request|apply|redeem|subscribe|accept|decline|book|bid|skip|next|previous|plus|minus|more|less|increase|decrease|repeat|shuffle|mute|play)\b|\badd(?:$| (?:.+ )?to\b| (?:friend|contact|item|more|one)\b)|[+−]"""
+            )
+
+        /**
+         * Pressing one of these twice could send, buy or undo something without a sign on the page.
+         * The words are English, so on a phone in another language no button counts as harmless.
+         */
+        fun once(label: String) =
+            single.containsMatchIn(label) || android.content.res.Resources.getSystem().configuration.locales[0].language != "en"
+
+        fun acts(label: String) = acting.containsMatchIn(label)
+
         /** Money, permissions, secrets and anything that can’t be undone always get a question. */
         fun serious(label: String) = heavy.containsMatchIn(label)
 
@@ -257,11 +420,20 @@ internal data class ClickTask(val steps: List<Step>) {
 
         private fun key(s: String) = Commands.clean(s).replace(gap, " ").trim()
 
+        /** “7 am” and “7:00 AM” are the same time. */
+        private fun clock(text: String) = text.replace(' ', ' ').replace(Regex("""(?i)\b(\d{1,2}) ?([ap])\.?m\b\.?""")) { "${it.groupValues[1]}:00 ${it.groupValues[2]}m" }
+
+        private val mine = setOf("profile", "account", "my profile", "my account", "avatar", "profile picture")
+        private val whose = Regex("""(?i)\baccount (?:and|&) settings\b|^signed in as\b""")
+
         /** How well a visible label answers the spoken name. Zero means it doesn’t. */
         fun score(label: String, wanted: String, id: String = ""): Int {
-            val a = key(label)
-            val full = key(wanted)
-            val bare = key(wanted.replace(role, ""))
+            KeyPad.sign(wanted.replace(role, ""))?.let { if (KeyPad.sign(label) == it) return 98 }
+            val a = key(clock(label))
+            val full = key(clock(wanted))
+            val bare = key(clock(wanted.replace(role, "")))
+            if (bare in mine && whose.containsMatchIn(label)) return 90
+            if (bare == "record" && whole("record", "").any { key(it) == a }) return 90
             if (full.isEmpty()) return 0
             if (a == full) return 100
             if (a.isNotEmpty() && a == bare) return 96
@@ -307,6 +479,7 @@ internal data class ClickTask(val steps: List<Step>) {
 internal class Clicker(
     private val sky: Sky,
     private val screen: Screen,
+    asked: String = "",
     private val ask: (suspend (String) -> Pair<Reply.Kind, String>?)? = null,
 ) {
     open class Stop(message: String) : Exception(message)
@@ -315,6 +488,9 @@ internal class Clicker(
     open class Lost(message: String) : Stop(message)
 
     private class Missing(message: String) : Lost(message)
+
+    /** Nothing was pressed, because the page changed under the cursor. Looking again is safe. */
+    private class Moved(message: String) : Lost(message)
 
     private var asked = 0
 
@@ -353,6 +529,8 @@ internal class Clicker(
             sky.ui?.moveTaskToBack(true)
             screen.settle(3200) { root() != null }
         }
+        screen.clearTop()
+        if (root() == null) screen.settle(2500) { root() != null }
         if (root() == null) {
             val front = screen.root()?.packageName?.toString()
             throw Stop(
@@ -360,7 +538,7 @@ internal class Clicker(
                 else "Open the app or page you want me to click in."
             )
         }
-        var known = false
+        known = false
         try {
             for ((i, step) in task.steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -369,18 +547,43 @@ internal class Clicker(
                 if (i > 0) screen.awaitUpdate(70)
                 when (step) {
                     is ClickTask.Click -> {
-                        click(step)
+                        // With words already in the box, the Search button means “run it”.
+                        if (step.kind == ClickTask.Kind.TAP && ClickTask.searches(step.name)) {
+                            // The page may hide its search, or need two presses to reach the box.
+                            if (task.steps.getOrNull(i + 1) is ClickTask.Write) reach()
+                            else if (filled()) submit(true)
+                            else if (look(step).isEmpty()) reach()
+                            else click(step)
+                        } else click(step)
                         searched = ""
                     }
                     is ClickTask.Scroll ->
                         if (!scroll(step.down)) throw Lost("There’s nothing more to scroll here.")
-                    is ClickTask.Write -> write(step.text)
+                    is ClickTask.Write -> {
+                        // “Message hello” on a profile first has to open the chat.
+                        if (task.steps.getOrNull(i + 1) is ClickTask.Send) composer()
+                        // Late results can close the search box that was just opened.
+                        val before = task.steps.getOrNull(i - 1)
+                        if (before is ClickTask.Click && ClickTask.searches(before.name) && !screen.settle(700) { box() != null }) reach()
+                        write(step.text)
+                    }
                     is ClickTask.Submit -> submit(step.search)
                     is ClickTask.Search -> search(step.query, task.steps.getOrNull(i + 1) is ClickTask.Follow)
                     is ClickTask.Follow -> if (!follow(step.name)) known = true
-                    is ClickTask.Launch -> screen.awaitUpdate(400)
+                    is ClickTask.Launch ->
+                        if (searched.isEmpty()) screen.awaitUpdate(400)
+                        // The app was opened with the question, so its answers are on the way.
+                        else until(5000, 1500) { cards().isNotEmpty() || look(ClickTask.Click(searched)).isNotEmpty() }
+                    is ClickTask.Visit -> visit(step.name)
+                    is ClickTask.Add -> add(step.name, step.place)
+                    is ClickTask.Keys -> keys(step.signs, step.fresh)
+                    is ClickTask.Switch -> switch(step.name, step.on)
+                    is ClickTask.Do -> perform(step.verb, step.thing)
+                    is ClickTask.Play -> play(step.name)
+                    ClickTask.Close -> close()
+                    is ClickTask.Unfollow -> unfollow(step.name)
                     ClickTask.Message -> message()
-                    ClickTask.Send -> send(typed)
+                    ClickTask.Send -> send(typed, comment = (task.steps.getOrNull(i - 2) as? ClickTask.Click)?.name.equals("comment", true))
                     ClickTask.Back -> {
                         screen.acted()
                         screen.performGlobalAction(
@@ -393,25 +596,56 @@ internal class Clicker(
         } finally {
             screen.cursor.rest()
         }
+        if (unseen.isNotEmpty() && task.steps.last().let { it is ClickTask.Click || it is ClickTask.Play || it is ClickTask.Do } && ClickTask.once(unseen)) return "I pressed ${unseen.take(40)}, but the page didn’t change."
         return when (val last = task.steps.last()) {
             is ClickTask.Send -> "Sent."
+            is ClickTask.Add -> "Added to your ${last.place}. Please check it before you order."
+            is ClickTask.Unfollow -> "Unfollowed."
+            is ClickTask.Search -> "I entered your search."
             is ClickTask.Follow -> if (known) "You already follow them." else "Followed."
+            is ClickTask.Keys -> if (answer.isEmpty()) "Done." else "Done. It says $answer."
+            is ClickTask.Switch -> if (known) "It’s already ${if (last.on) "on" else "off"}." else "Turned ${if (last.on) "on" else "off"} ${last.name}."
             is ClickTask.Click -> if (task.steps.size == 1) "Clicked ${last.name}." else "Done."
             else -> "Done."
         }
     }
 
     private var typed = ""
-    private var searched = ""
+    private var answer = ""
+    private var known = false
+    private var searched = asked
 
     private suspend fun page(): List<Node> =
         Reading.read {
             root()?.let { screen.nodes(it) }.orEmpty().filter { it.isEnabled && it.isVisibleToUser && !it.rect().isEmpty }
         }
 
-    private suspend fun outline() = page().let { all -> Reading.read { all.map { it.label() to it.rect() } } }
+    private suspend fun outline() =
+        page().let { all -> Reading.read { all.map { Triple(it.label(), it.rect(), it.isSelected || it.isCheckable && it.isChecked) } } }
 
     private suspend fun fields() = page().filter { it.isEditable && !it.isPassword }
+
+    private suspend fun filled() = fields().any { it.isFocused && it.typed().isNotEmpty() && searches(it) }
+
+    /** Waits up to [limit], but not on a page that stopped changing [still] ago. An empty page may be loading. */
+    private suspend fun until(limit: Long, still: Long, done: suspend () -> Boolean): Boolean {
+        fun now() = android.os.SystemClock.elapsedRealtime()
+        var last = outline()
+        var since = now()
+        var over = false
+        val good =
+            screen.settle(limit) {
+                if (done()) return@settle true
+                val seen = outline()
+                if (seen != last) {
+                    last = seen
+                    since = now()
+                }
+                over = now() - since >= if (seen.size < 4) maxOf(still, 3500L) else still
+                over
+            }
+        return good && !over
+    }
 
     private fun Node.typed() = if (isShowingHintText) "" else text?.toString().orEmpty().trim()
 
@@ -427,7 +661,7 @@ internal class Clicker(
         }
         val node = field
         val text = node?.typed().orEmpty()
-        if (search && text.isNotEmpty()) {
+        if (text.isNotEmpty() && (search || node?.let(::searches) == true)) {
             screen.cursor.press()
             if (screen.submitSearch(text)) return
         } else if (node != null && text.isNotEmpty()) {
@@ -436,6 +670,11 @@ internal class Clicker(
             screen.cursor.arrive()
             screen.cursor.press()
             if (screen.submitEditor(node, node.text.text(), false)) {
+                screen.settle(1600) { outline() != before }
+                return
+            }
+            // The key itself, as asked.
+            if (screen.keyboardOpen && screen.tapEnterKey(search = false)) {
                 screen.settle(1600) { outline() != before }
                 return
             }
@@ -462,45 +701,86 @@ internal class Clicker(
         fields().let { all ->
             all.firstOrNull(::searches)
                 ?: all.firstOrNull { query.isNotEmpty() && Words.same(it.typed(), query) }
-                ?: all.singleOrNull { it.isFocused }
+                // A box for a comment or a message is never the place to search.
+                ?: all.singleOrNull { it.isFocused && !Words.writing(about(it)) }
         }
 
-    private suspend fun search(query: String, person: Boolean = false) {
+    /** Finds the way to a box to search in, from whatever page the app was left on. */
+    private suspend fun reach() {
+        val pkg = root()?.packageName?.toString() ?: throw Stop("The screen changed.")
+        val messenger = pkg in SocialApps.chats
+        val way = WayBack(screen, pkg, messenger)
+        // Only the list of chats has the search that finds everybody.
+        if (messenger) for (turn in 0..6) if (!(way.hasArrow() && way.up()) && !way.tab()) break
         // A search tab often opens a page with the real box on it.
-        val pressed = mutableSetOf<Pair<String, Rect>>()
-        var asked = false
-        while (box() == null) {
+        val pressed = mutableSetOf<String>()
+        val touched = mutableSetOf<String>()
+        // Everything that was there when something was pressed. A second press would undo a slow first one.
+        val known = mutableSetOf<String>()
+        fun key(node: Node) = node.viewIdResourceName.text() + node.rect()
+        var read = false
+        // After a press the page gets longer to answer than after a step that was seen to work.
+        var patience = 1100L
+        for (round in 0..15) {
+            if (box() != null) break
             check()
-            var next: Node? = null
-            screen.settle(if (pressed.isEmpty()) 4200 else 1500) {
-                next = page().let { all -> Reading.read { searchOpeners(all) } }
-                    .firstOrNull { (it.label() to it.rect()) !in pressed }
-                next != null || box() != null
+            screen.clearTop()
+            var openers = emptyList<Node>()
+            until(if (round == 0) 6500 else 3200, patience) {
+                openers = page().let { all -> Reading.read { searchOpeners(all) } }
+                openers.any { key(it) !in known } || box() != null
             }
             if (box() != null) break
-            val opener = next?.takeIf { pressed.size < 4 }
-            // An icon without a name can still be read off the screen.
-            val seen = if (opener == null && !asked) screen.seenSearch() else null
-            when {
-                opener != null -> {
-                    pressed += opener.label() to opener.rect()
+            val fresh = openers.firstOrNull { key(it) !in known }
+            // The click was accepted and nothing opened. A finger on the glass is different.
+            val deaf = if (fresh == null) openers.firstOrNull { key(it) in pressed && key(it) !in touched } else null
+            val opener = fresh ?: if (deaf == null) openers.firstOrNull { key(it) !in pressed } else null
+            if (opener != null) {
+                pressed += key(opener)
+                known += openers.map(::key)
+                patience = 900
+                try {
                     click(ClickTask.Click("Search"), Target("Search", opener.rect(), opener, true), true)
+                } catch (e: Moved) {
+                    screen.awaitUpdate(160)
                 }
-                seen != null -> {
-                    asked = true
+            } else if (deaf != null) {
+                touched += key(deaf)
+                patience = 1500
+                val at = deaf.rect()
+                screen.inject(Touch("tap", listOf(at.centerX(), at.centerY()), 60L), deaf.windowId, pkg)
+            } else {
+                // An icon without a name can still be read off the screen.
+                val seen = if (read || way.hasArrow()) null else screen.seenSearch().also { read = true }
+                if (seen != null) {
                     click(ClickTask.Click("Search"), Target("Search", seen, null, true), true)
-                }
-                asked && pressed.isNotEmpty() -> break
-                else -> {
-                    asked = true
-                    pressed += "" to Rect()
-                    click(ClickTask.Click("Search", 1))
+                } else if (way.step()) {
+                    pressed.clear()
+                    touched.clear()
+                    known.clear()
+                    patience = 420
+                } else {
+                    val (kind, name) = help(Missing("I can’t see Search here."), "I can’t see Search here. What should I click instead?")
+                    if (kind == Reply.Kind.SKIP) return
+                    if (kind == Reply.Kind.NAME) click(ClickTask.Click(name))
+                    read = false
                 }
             }
-            screen.settle(2200) { box() != null }
         }
+    }
+
+    private suspend fun search(query: String, person: Boolean = false) {
+        reach()
         val field = box()
-        if (field != null) write(query, field)
+        if (field != null)
+            try {
+                write(query, field)
+            } catch (e: Lost) {
+                // Late results can replace the page just as the first letter goes in.
+                screen.awaitUpdate(300)
+                reach()
+                write(query, box() ?: throw e)
+            }
         else if (!screen.typeSearch(query)) throw Lost("I can’t find the search box here.")
         // Apps swap the box for another while it opens, and the words can be lost with it.
         for (again in 0..1) {
@@ -609,8 +889,9 @@ internal class Clicker(
     private suspend fun follow(asked: String): Boolean {
         val name = asked.ifEmpty { searched }
         val opened = mutableSetOf<String>()
+        val twice = mutableSetOf<String>()
         var lines = emptyList<String>()
-        for (round in 0..5) {
+        for (round in 0..7) {
             var found = emptyList<Button>()
             var rows = emptyList<Person>()
             screen.settle(if (round == 0 || opened.isNotEmpty()) 5000 else 3000) {
@@ -626,7 +907,7 @@ internal class Clicker(
                 if (able.isEmpty()) return false
                 val step = ClickTask.Click("Follow")
                 val target = pick(step, able.map { Target(it.node.label(), it.node.rect(), it.node, true) })
-                click(step, target, true)
+                if (!tried(step, target, true)) continue
                 val at = target.rect
                 if (!screen.settle(3000) {
                     buttons(name, lines).none { it.state == 2 && it.match == best && Rect.intersects(it.node.rect(), at) }
@@ -643,6 +924,12 @@ internal class Clicker(
                 continue
             }
             if (rows.isEmpty()) {
+                // The box can lose its words while it opens. Without them there is nothing to find.
+                if (searched.isNotEmpty() && opened.isEmpty() && "again" !in twice && box()?.typed().isNullOrEmpty()) {
+                    twice += "again"
+                    search(searched, true)
+                    continue
+                }
                 if (opened.isEmpty() && asked.isNotEmpty() && searched.isEmpty() && page().let { all -> all.any(::searches) || Reading.read { searchOpeners(all) }.isNotEmpty() }) {
                     search(name, true)
                     continue
@@ -652,21 +939,212 @@ internal class Clicker(
             val person = pick(ClickTask.Click(name), rows.map { it.target })
             opened += "${person.label}|${person.rect.top}"
             lines = rows.firstOrNull { it.target === person }?.takeIf { it.rank > 10 }?.lines.orEmpty()
-            click(ClickTask.Click(name), person, person.sure)
+            val row = "${person.label}|${person.rect.top}"
+            val pressed = tried(ClickTask.Click(name), person, person.sure)
+            // Opening the same row again is harmless, and a busy page can swallow the first press.
+            if (!pressed || !until(2600, 1800) { page().none { "${it.label()}|${it.rect().top}" == row } } && twice.add(row)) opened -= row
         }
         val (kind, other) =
             help(Lost("I can’t see a Follow button here."), "I can’t see a Follow button here. Whose account is it?")
         return if (kind == Reply.Kind.SKIP) true else follow(if (kind == Reply.Kind.NAME) other else name)
     }
 
+    private suspend fun writable() = fields().any { !about(it).contains("search", true) }
+
     private suspend fun message() {
-        suspend fun composer() = fields().any { !about(it).contains("search", true) }
-        if (composer()) return
+        if (writable()) return
         click(ClickTask.Click("Message"))
-        if (!screen.settle(5000) { composer() }) throw Lost("The chat didn’t open.")
+        if (!screen.settle(5000) { writable() }) throw Lost("The chat didn’t open.")
     }
 
-    private suspend fun send(text: String) {
+    /** Opens the chat of the profile on screen when there is nowhere to write yet. */
+    private suspend fun composer() {
+        if (until(1500, 500) { writable() }) return
+        if (look(ClickTask.Click("Message")).size == 1) message()
+    }
+
+    /** Opens the page of [asked], or of whoever was searched for. */
+    private suspend fun visit(asked: String) {
+        val name = asked.ifEmpty { searched }
+        if (name.isEmpty()) throw Lost("Whose profile should I open?")
+        repeat(3) {
+            // The page may already be theirs.
+            if (box() == null && page().let { all -> Reading.read { all.any { n -> who(n, name) > 1 && n.rect().top < screen.dp(130) && press(n) == null } } }) return
+            var rows = emptyList<Person>()
+            until(6000, 1600) {
+                rows = people(name, emptySet())
+                rows.any { it.exact && it.rank > 10 }
+            }
+            if (rows.isEmpty()) {
+                if (searched.isEmpty()) return@repeat search(name, true)
+                throw Lost("I can’t find an account called $name here.")
+            }
+            val person = pick(ClickTask.Click(name), rows.map { it.target })
+            val at = person.rect
+            if (tried(ClickTask.Click(name), person, person.sure) && until(2800, 1900) { page().none { it.label() == person.label && it.rect() == at } }) return
+        }
+        throw Lost("I couldn’t open the profile of $name.")
+    }
+
+    /** Opens the row or card called [name], and searches for it when it isn’t on the page. */
+    private suspend fun reveal(name: String) {
+        val step = ClickTask.Click(name)
+        suspend fun shown() = Reading.read { matches(step, 60) }
+        if (!until(3000, 900) { shown().isNotEmpty() } && searched != name) {
+            search(name)
+            until(6000, 1500) { box()?.isFocused != true && shown().isNotEmpty() }
+        }
+        // The words in the search box, or repeated above the results, are not the product.
+        val found = shown().let { all -> all.filter { t -> t.node?.let(::press)?.let { opens(it, t.label) } == true }.ifEmpty { all } }
+        val exact = found.filter { ClickTask.score(it.label, name) >= 96 }
+        if (found.isEmpty()) click(step) else click(step, pick(step, exact.ifEmpty { found }))
+    }
+
+    private val time = Regex("""\d?\d:\d\d(?::\d\d)?(?: ?[AaPp][Mm])?""")
+
+    /** Every press has to show on the display before the next one, so no digit is lost or doubled. */
+    private suspend fun keys(signs: List<String>, fresh: Boolean) {
+        var pad = emptyMap<String, Node>()
+        suspend fun read() = page().let { all ->
+            Reading.read {
+                val keys = all.mapNotNull { n -> KeyPad.sign(n.label())?.let { it to n } }.groupBy({ it.first }, { it.second })
+                pad = keys.mapValues { (_, same) -> same.maxWith(compareBy({ press(it) != null }, { it.rect().top })) }
+                all.filter { n -> n !in pad.values && !time.matches(n.label()) }.map { it.label().ifEmpty { it.typed() } }
+            }
+        }
+        until(6500, 1500) { read(); signs.all { it in pad } }
+        signs.firstOrNull { it !in pad }?.let { throw Lost("I can’t see a key for $it here.") }
+        var finger = false
+        suspend fun tap(sign: String, sure: Boolean) {
+            check()
+            val before = read()
+            val key = pad[sign] ?: throw Lost("I can’t see a key for $sign here.")
+            val at = key.rect()
+            suspend fun touch() = screen.inject(Touch("tap", listOf(at.centerX(), at.centerY()), 40), key.windowId, key.packageName.toString())
+            screen.acted()
+            if (finger || press(key)?.performAction(Node.ACTION_CLICK) != true) {
+                finger = true
+                if (!touch()) throw Lost("Something is covering the keys.")
+            }
+            if (screen.settle(if (sure) 2500 else 450) { read() != before } || !sure) return
+            // Some keys only answer to a finger.
+            finger = true
+            if (!touch() || !screen.settle(2500) { read() != before }) throw Lost("The $sign key didn’t answer.")
+        }
+        pad[signs.first()]?.let { screen.cursor.fly(it.rect()); screen.cursor.arrive() }
+        if (fresh && "AC" in pad) tap("AC", false)
+        for (sign in signs) {
+            val old = if (sign == "=") read() else emptyList()
+            tap(sign, sign != "=")
+            if (sign == "=") {
+                val result = page().firstOrNull { it.viewIdResourceName.orEmpty().substringAfterLast('/').contains("result", true) && it.label().isNotBlank() }?.label()
+                answer = result ?: read().filter { it !in old && it.any(Char::isDigit) }.minByOrNull { it.length }.orEmpty()
+            }
+        }
+    }
+
+    /** The switch may be the control itself, or sit at the end of the row that names it. */
+    private suspend fun switch(name: String, on: Boolean) {
+        val target = find(ClickTask.Click(name))
+        val node = target.node
+        val box = page().let { all ->
+            Reading.read {
+                val row = target.rect
+                node?.takeIf { it.isCheckable } ?: node?.let(::press)?.takeIf { it.isCheckable }
+                    ?: all.filter { it.isCheckable && it.rect().let { r -> r.centerY() in row.top - screen.dp(12)..row.bottom + screen.dp(12) } }.minByOrNull { kotlin.math.abs(it.rect().centerY() - row.centerY()) }
+            }
+        }
+        // Read again from the page, because the control may be drawn anew when it changes.
+        val it = box ?: node?.let(::press) ?: node
+        val place = it?.rect()
+        suspend fun state() = page().let { all -> Reading.read { all.any { n -> n.rect() == place && (n.isChecked || n.isSelected) } } }
+        if (state() == on) {
+            known = true
+            return
+        }
+        known = false
+        click(ClickTask.Click(name), if (box == null) target else Target(target.label, box.rect(), box, target.sure))
+        if (box != null && !screen.settle(2500) { state() == on }) {
+            // The state is known, so a second press can’t undo the first.
+            screen.inject(Touch("tap", listOf(box.rect().centerX(), box.rect().centerY()), 50), box.windowId, box.packageName.toString())
+            if (screen.settle(2000) { state() == on }) return
+        } else return
+        throw Stop("I pressed $name, but it’s still ${if (on) "off" else "on"}.")
+    }
+
+    private suspend fun button(names: List<String>): Target? =
+        names.firstNotNullOfOrNull { n -> look(ClickTask.Click(n)).filter { ClickTask.score(it.label, n) >= 84 }.singleOrNull() }
+
+    private suspend fun perform(verb: String, thing: String) {
+        val whole = ClickTask.whole(verb, thing)
+        val short = ClickTask.short(verb)
+        suspend fun tab() =
+            if (thing.isEmpty()) null
+            else look(ClickTask.Click(thing)).singleOrNull { ClickTask.score(it.label, thing) >= 96 && it.node?.let { n -> n.isSelected || press(n)?.isSelected == true } != true }
+        var hit: Target? = null
+        var page: Target? = null
+        until(6500, 1300) {
+            hit = button(whole)
+            page = if (hit == null) tab() else null
+            hit != null || page != null || button(short) != null
+        }
+        page?.let {
+            click(ClickTask.Click(it.label), it)
+            until(3500, 1100) { button(whole + short) != null }
+        }
+        val it = hit ?: button(whole + short) ?: return click(ClickTask.Click(whole.first()))
+        click(ClickTask.Click(it.label), it, true)
+    }
+
+    private suspend fun play(name: String) {
+        if (name.isNotEmpty()) reveal(name)
+        var it: Target? = null
+        until(if (name.isEmpty()) 5000 else 2200, 1100) {
+            it = button(listOf("Play"))
+            it != null
+        }
+        it?.let { t -> click(ClickTask.Click(t.label), t, true) } ?: if (name.isEmpty()) click(ClickTask.Click("Play")) else Unit
+    }
+
+    private suspend fun close() {
+        val cross = page().let { all -> Reading.read { all.filter { Words.close(it.label(), it.viewIdResourceName.orEmpty()) && press(it) != null }.maxByOrNull { it.rect().top } } }
+        if (cross != null) return click(ClickTask.Click("Close"), Target(cross.label().ifEmpty { "Close" }, cross.rect(), cross, true), true)
+        screen.acted()
+        screen.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        screen.awaitUpdate(700)
+    }
+
+    private suspend fun unfollow(asked: String) {
+        if (asked.isNotEmpty()) visit(asked)
+        var button: Button? = null
+        until(5000, 1500) {
+            button = buttons(asked).firstOrNull { it.match > 1 }
+            button != null
+        }
+        val mine = button ?: throw Lost("I can’t see whom you follow here.")
+        if (mine.state != 1) throw Stop("You don’t follow them.")
+        val step = ClickTask.Click(mine.node.label())
+        click(step, Target(mine.node.label(), mine.node.rect(), mine.node, true), true)
+        // Most apps ask once more, or open a small menu.
+        val again = ClickTask.Click("Unfollow")
+        if (until(1800, 900) { look(again).any { it.sure && it.node?.let(::press) != null && it.rect != mine.node.rect() } })
+            click(again, look(again).last { it.sure }, true)
+        if (!screen.settle(3000) { buttons(asked).none { it.match > 1 && it.state == 1 } }) throw Stop("I pressed it, but you still follow them. Please check.")
+    }
+
+    /** The product is opened first, so that only the one that was asked for goes in the cart. */
+    private suspend fun add(name: String, place: String) {
+        if (name.isNotEmpty()) reveal(name)
+        val names = (listOf(place) + listOf("cart", "bag", "basket", "trolley")).distinct().map { "Add to $it" } + "Add item"
+        var button: Target? = null
+        until(5000, 1500) {
+            button = names.firstNotNullOfOrNull { n -> look(ClickTask.Click(n)).filter { ClickTask.score(it.label, n) >= 96 }.singleOrNull() }
+            button != null
+        }
+        button?.let { click(ClickTask.Click(it.label), it) } ?: click(ClickTask.Click(names.first()))
+    }
+
+    private suspend fun send(text: String, comment: Boolean = false) {
         suspend fun box() = fields().firstOrNull { !it.isShowingHintText && it.text?.toString()?.trim() == text.trim() }
         if (text.isBlank() || box() == null) throw Stop("The message changed, so I didn’t send it.")
         var buttons = emptyList<Node>()
@@ -674,7 +1152,7 @@ internal class Clicker(
             buttons =
                 page().filter {
                     !it.isEditable && press(it) != null &&
-                        ClickTask.sendButton(it.label(), it.viewIdResourceName.text())
+                        (ClickTask.sendButton(it.label(), it.viewIdResourceName.text()) || comment && ClickTask.postButton(it.label()))
                 }.distinctBy { (press(it) ?: it).rect() }
             buttons.isNotEmpty()
         }
@@ -683,15 +1161,38 @@ internal class Clicker(
         if (!screen.settle(3000) { box() == null }) throw Stop("I pressed Send, but the text is still there. Check the chat.")
     }
 
-    private fun press(node: Node): Node? =
-        generateSequence(node) { it.parent }
-            .take(7)
-            .takeWhile { it.windowId == node.windowId && it.isEnabled && !it.isPassword }
-            .firstOrNull { it.isVisibleToUser && it.isClickable }
+    private fun press(node: Node): Node? = node.presses()
 
     private suspend fun look(step: ClickTask.Click): List<Target> = Reading.read { matches(step) }
 
-    private fun matches(step: ClickTask.Click): List<Target> {
+    /**
+     * The things in the main list, such as products or posts: the largest group of boxes of one size.
+     * Tabs, filters and buttons are smaller and stay out of the count.
+     */
+    private fun cards(): List<Target> {
+        val page = root() ?: return emptyList()
+        val area = page.rect()
+        val high = screen.dp(52)
+        val boxes =
+            screen.nodes(page).filter { n ->
+                val r = n.rect()
+                n.isEnabled && !n.isEditable && n.isClickable && r.height() >= high && r.width() >= area.width() / 4 &&
+                    r.top >= area.top + area.height() / 10 && r.height() < area.height() * 4 / 5 && Rect.intersects(area, r)
+            }
+        fun words(n: Node) = screen.nodes(n).map { it.label() }.firstOrNull { it.length > 1 }
+        val named = boxes.mapNotNull { n -> words(n)?.let { n to it } }
+        val outer = named.filter { (n) -> named.none { (o) -> o != n && o.rect() != n.rect() && o.rect().contains(n.rect()) } }
+        return outer
+            .groupBy { (n) -> n.rect().width() / screen.dp(12) }
+            .values.let { all -> all.filter { it.size > 1 }.ifEmpty { all } }
+            .maxByOrNull { group -> group.sumOf { (n) -> n.rect().let { it.width().toLong() * it.height() } } }.orEmpty()
+            .sortedWith(compareBy({ (n) -> n.rect().top / 24 }, { (n) -> n.rect().left }))
+            .map { (n, label) -> Target(label, n.rect(), n, true) }
+    }
+
+    /** With [floor], every control that answers at least that well, and not only the best. */
+    private fun matches(step: ClickTask.Click, floor: Int = 0): List<Target> {
+        if (ClickTask.counted(step)) cards().takeIf { it.size >= maxOf(1, step.order) }?.let { return it }
         val page = root() ?: return emptyList()
         val area = page.rect()
         val hits =
@@ -701,11 +1202,13 @@ internal class Clicker(
                 // The words Blu just typed are not the result it is looking for.
                 if (node.isEditable && node.typed().isNotEmpty() && Words.same(node.typed(), step.name)) return@mapNotNull null
                 val label = node.label().ifBlank { node.hintText?.toString().orEmpty() }
+                // Nor is the bar that repeats them above the results.
+                if (searched.isNotEmpty() && Words.same(label, searched) && listOfNotNull(node, press(node)).any { Words.searchId(it.viewIdResourceName.orEmpty().substringAfterLast('/')) }) return@mapNotNull null
                 val s = ClickTask.score(label, step.name, node.viewIdResourceName.orEmpty())
                 if (s == 0) null else Triple(node, label, s)
             }
         if (hits.isEmpty())
-            return if (!Words.search(step.name)) emptyList()
+            return if (!ClickTask.searches(step.name)) emptyList()
             else searchOpeners(screen.nodes(page)).take(1).map { Target(it.label().ifBlank { "Search" }, it.rect(), it, true) }
         // A label and the row around it are one control.
         val grouped =
@@ -714,7 +1217,11 @@ internal class Clicker(
                 .map { (_, group) -> group.maxBy { it.third } }
         val top = grouped.maxOf { it.third }
         // Equal answers compete. A clickable one beats a heading that says the same.
-        val best = grouped.filter { it.third >= if (step.order != 0) 50 else top }
+        // A loose word in a heading, like Recordings for “record”, gives way to a button.
+        val buttons = if (floor > 0 || step.order != 0 || top >= 84) emptyList() else grouped.filter { press(it.first) != null }
+        val best =
+            if (buttons.isNotEmpty() && grouped.none { it.third == top && press(it.first) != null }) buttons.filter { b -> b.third == buttons.maxOf { it.third } }
+            else grouped.filter { it.third >= if (floor > 0) floor else if (step.order != 0) 50 else top }
         val able = best.filter { press(it.first) != null }.ifEmpty { best }
         return able
             .sortedWith(compareBy({ it.first.rect().top / 24 }, { it.first.rect().left }))
@@ -723,7 +1230,7 @@ internal class Clicker(
                 // Press where the words are, so a link inside a long card is still the one hit.
                 val whole = (press(node) ?: node).rect()
                 val at = if (shown.height() > 6 && shown.width() > 6) shown else whole
-                Target(label.ifBlank { step.name }, at, node, s >= 60)
+                Target(label.ifBlank { step.name }, at, node, s >= 60 || best === buttons || best.size == 1 && s >= 50 && grouped.size > 1 && press(node) != null)
             }
     }
 
@@ -742,7 +1249,11 @@ internal class Clicker(
     }
 
     private suspend fun find(step: ClickTask.Click): Target {
-        val until = android.os.SystemClock.elapsedRealtime() + 14_000
+        val until = android.os.SystemClock.elapsedRealtime() + 20_000
+        val way = WayBack(screen, root()?.packageName?.toString().orEmpty())
+        // Below first, then back up past the place it started from.
+        var down = !ClickTask.searches(step.name)
+        var turned = false
         var scrolls = 0
         var tries = 0
         while (android.os.SystemClock.elapsedRealtime() < until) {
@@ -751,9 +1262,22 @@ internal class Clicker(
             var found = look(step)
             // Give a page that is still loading a moment before moving it.
             if (found.isEmpty() && ++tries > 4) {
+                screen.clearTop()
+                if (way.notice()) {
+                    tries = 2
+                    continue
+                }
                 found = read(step)
+                // Scrolling through every chat is slow. Its own search is not.
+                if (found.isEmpty() && way.messenger && step.name.lowercase() !in controls) break
                 if (found.isEmpty()) {
-                    if (scrolls++ >= 6 || !scroll(true)) break
+                    if (scrolls++ >= (if (turned) 9 else 6) || !scroll(down)) {
+                        if (turned) break
+                        turned = true
+                        down = !down
+                        scrolls = 0
+                        if (!scroll(down)) break
+                    }
                     tries = 3
                 }
             }
@@ -789,19 +1313,59 @@ internal class Clicker(
     private fun words(node: Node): List<String> =
         (0 until minOf(12, node.childCount)).mapNotNull { node.getChild(it)?.label()?.takeIf(String::isNotBlank) }
 
+    private val controls =
+        setOf("settings", "calls", "updates", "status", "communities", "menu", "more", "more options", "camera", "back", "send", "attach", "mute", "new chat", "new group", "archived", "starred", "unread", "groups", "contacts", "saved messages")
+
+    /** In a messenger, a name that isn’t on the page is a chat further down. Its search finds it. */
+    private suspend fun person(step: ClickTask.Click): Boolean {
+        val pkg = root()?.packageName?.toString() ?: return false
+        if (pkg !in SocialApps.chats || step.order != 0 || step.kind != ClickTask.Kind.TAP || step.name.lowercase() in controls || step.name.length !in 2..60) return false
+        return try {
+            Navigation(screen, pkg).chat(Request.Chat(pkg, step.name, "", false))
+            true
+        } catch (e: Navigation.Changed) {
+            false
+        }
+    }
+
+    /** False when the page changed under the cursor and nothing was pressed. */
+    private suspend fun tried(step: ClickTask.Click, target: Target, meant: Boolean) =
+        try {
+            click(step, target, meant)
+            true
+        } catch (e: Moved) {
+            screen.awaitUpdate(180)
+            false
+        }
+
+    private var revealed = false
+
     private suspend fun click(step: ClickTask.Click) {
         var wanted = step
+        var again = 0
         while (true) {
             val target =
                 try {
                     find(wanted)
                 } catch (e: Missing) {
+                    if (person(wanted)) return
+                    // “Search Central Park and save it”: the button is on the page of the result.
+                    if (searched.isNotEmpty() && !revealed && ClickTask.acts(wanted.name) && !Words.same(wanted.name, searched)) {
+                        revealed = true
+                        reveal(searched)
+                        continue
+                    }
                     val (kind, name) = help(e, "I can’t see ${wanted.name} here. What should I click instead?")
                     if (kind == Reply.Kind.SKIP) return
                     if (kind == Reply.Kind.NAME) wanted = step.copy(name = name, order = 0)
                     continue
                 }
-            return click(wanted, target)
+            try {
+                return click(wanted, target)
+            } catch (e: Moved) {
+                if (++again > 4) throw e
+                screen.awaitUpdate(180)
+            }
         }
     }
 
@@ -809,6 +1373,7 @@ internal class Clicker(
     private suspend fun click(step: ClickTask.Click, target: Target, meant: Boolean = false) {
         val window = root()?.windowId ?: throw Stop("The screen changed.")
         val id = target.node?.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')
+        val earlier = outline()
         screen.cursor.fly(target.rect)
         val named = meant || ClickTask.score(target.label, step.name) >= 96
         if (
@@ -834,20 +1399,21 @@ internal class Clicker(
         screen.cursor.arrive()
         check()
         val page = root()
-        if (page == null || page.windowId != window) throw Lost("The screen changed. Try again.")
+        if (page == null || page.windowId != window) throw Moved("The screen changed. Try again.")
         // The page may have moved while the cursor travelled. Never press a stale spot.
         if (target.node != null && (!target.node.refresh() || !target.node.isVisibleToUser))
-            throw Lost("${target.label} moved. Try again.")
+            throw Moved("${target.label} moved. Try again.")
         val rect = if (target.node != null) target.node.rect() else target.rect
-        if (rect.isEmpty) throw Lost("${target.label} moved. Try again.")
+        if (rect.isEmpty) throw Moved("${target.label} moved. Try again.")
         if (rect != target.rect) screen.cursor.fly(rect)
-        val before = outline()
+        val start = outline().also { compare(earlier, it) }
+        unseen = ""
         screen.cursor.press()
         screen.acted()
         val node = target.node?.let(::press)
         val done =
             when (step.kind) {
-                ClickTask.Kind.TAP -> node?.performAction(Node.ACTION_CLICK) == true
+                ClickTask.Kind.TAP -> !finger && node?.performAction(Node.ACTION_CLICK) == true
                 ClickTask.Kind.HOLD ->
                     node?.isLongClickable == true && node.performAction(Node.ACTION_LONG_CLICK)
                 ClickTask.Kind.DOUBLE -> false
@@ -866,12 +1432,65 @@ internal class Clicker(
                     listOf(rect.centerX(), rect.centerY()),
                     if (step.kind == ClickTask.Kind.HOLD) 680 else 50,
                 )
-            if (!screen.inject(touch, window, page.packageName.toString()))
+            if (!screen.inject(touch, window, page.packageName.toString())) {
+                if (screen.keyboardOpen) {
+                    // The keyboard covers the lower half of the page. Close it and look again.
+                    screen.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                    if (screen.settle(1200) { !screen.keyboardOpen }) throw Moved("The keyboard is covering ${target.label}.")
+                }
                 throw Lost("Something is covering ${target.label}.")
+            }
         }
-        screen.settle(1100) {
-            outline() != before || root()?.windowId != window
+        suspend fun moved() = root()?.windowId != window || outline().let { now -> ticked(start, now); still(now) != still(start) }
+        if (screen.settle(1100, ::moved)) return
+        unseen = target.label
+        if (step.kind != ClickTask.Kind.TAP || node == null || !done || target.node.isSelected || ClickTask.once(target.label) || ClickTask.serious(target.label)) return
+        // Some buttons accept a click and only answer to a finger, and a busy page can swallow one.
+        // A slow page gets time first, and a button that has changed its name is not pressed again.
+        if (screen.settle(1500, ::moved) || !live()) {
+            unseen = ""
+            return
         }
+        if (!Reading.read { target.node.refresh() } || target.node.rect() != rect || page().none { it.rect() == rect && it.label().ifBlank { it.hintText.text() }.ifBlank { target.label } == target.label }) return
+        screen.acted()
+        if (screen.inject(Touch("tap", listOf(rect.centerX(), rect.centerY()), 50), window, page.packageName.toString()) && screen.settle(1800, ::moved)) {
+            unseen = ""
+            finger = true
+        }
+    }
+
+    /** A card or a row with several things on it leads somewhere. */
+    private suspend fun opens(node: Node, label: String) =
+        !ClickTask.acts(label) && !ClickTask.serious(label) && !node.isCheckable &&
+            Reading.read { screen.nodes(node).map { it.label() }.filter { it.isNotEmpty() }.distinct().size > 1 }
+
+    /** What was pressed last, when nothing on the page answered. */
+    private var unseen = ""
+
+    /** This app has a button that ignored a click and answered a finger. */
+    private var finger = false
+
+    private val counting = Regex("""[\d\s:.,%]+(?:[AaPp][Mm])?""")
+
+    /** Where a clock or a counter runs by itself. Any other number that changes is the page answering. */
+    private val running = mutableSetOf<Rect>()
+
+    private fun still(page: List<Triple<String, Rect, Boolean>>) = page.map { if (it.second in running && counting.matches(it.first)) it.copy(first = "") else it }
+
+    /** A clock that moves on by a second or two does so by itself. */
+    private fun ticked(old: List<Triple<String, Rect, Boolean>>, now: List<Triple<String, Rect, Boolean>>) {
+        fun seconds(text: String) = if (time.matches(text)) text.substringBefore(' ').split(':').fold(0) { all, n -> all * 60 + n.toInt() } else null
+        val then = old.associate { it.second to it.first }
+        for ((label, at) in now) {
+            val a = then[at]?.let(::seconds) ?: continue
+            val b = seconds(label) ?: continue
+            if (b != a && (b - a in -2..5 || a - b >= 55)) running += at
+        }
+    }
+
+    private fun compare(old: List<Triple<String, Rect, Boolean>>, now: List<Triple<String, Rect, Boolean>>) {
+        val then = old.associate { it.second to it.first }
+        for ((label, at) in now) if (counting.matches(label) && then[at].let { it != null && it != label && counting.matches(it) }) running += at
     }
 
     private suspend fun scroll(down: Boolean): Boolean {

@@ -202,6 +202,8 @@ class Page(val window: Int, val controls: List<Control>) {
     }
 
     // A row can expose both its content description and a nested title.
+    private val ticking get() = Regex("""\d?\d:\d\d(?::\d\d)?""")
+
     fun uniqueRow(predicate: (Control) -> Boolean): Int? =
         controls.indices
             .filter { predicate(controls[it]) }
@@ -213,6 +215,9 @@ class Page(val window: Int, val controls: List<Control>) {
     }
 
     /** The box to type a search into. With several, the one nearest the top. */
+    /** The page without its clocks, which change by themselves. */
+    fun settled() = controls.filterNot { ticking.matches(it.label) }
+
     fun searchField(): Int? = controls.indices.filter { controls[it].search }.let { it.singleOrNull() ?: it.firstOrNull { i -> controls[i].top } }
 
     /** The first control that describes a search, such as “Search for products”. */
@@ -225,10 +230,18 @@ class Page(val window: Int, val controls: List<Control>) {
 
     /** [any] also accepts boxes that only describe a search. A chat list could hold such a name. */
     fun searchControl(any: Boolean = false): Int? =
-        uniqueRow { it.searchButton }
+        // Explore is the search in some apps, but “Search here” at the top always is.
+        uniqueRow { it.searchButton && it.name != "explore" }
+            ?: controls.indices.singleOrNull { i -> controls[i].let { it.top && it.clickable && !it.editable && Words.searchBar(it.label) } }
+            ?: uniqueRow { it.searchButton }
             ?: uniqueRow { it.searchLike }
             ?: controls.indices.firstOrNull { controls[it].top && controls[it].searchLike }
-            ?: if (any) searchBar() else null
+            ?: if (any) searchBar()
+            else
+                // A bar that never says it can be pressed still has to look and be named like one.
+                controls.indices.firstOrNull { i ->
+                    controls[i].let { it.top && !it.editable && Words.searchId(it.id) && Words.searchBar(it.label) }
+                }
 
     fun resultIndex(query: String): Int? {
         if (queryField(query) == null) return null
@@ -737,6 +750,36 @@ internal object Names {
     fun bare(name: String): String =
         kind.matchEntire(name.trim())?.groupValues?.get(1)?.takeIf { it.length >= 2 } ?: name.trim()
 
+    /** Words that begin what somebody wants to say and are hardly ever part of a name. */
+    private val starts =
+        setOf(
+            "i", "i'm", "i’m", "im", "i'll", "i’ll", "i've", "you", "we", "we'll", "he", "she", "it", "it's", "it’s", "they", "please", "can", "could", "will", "would",
+            "are", "is", "do", "did", "does", "don't", "don’t", "have", "where", "what", "when", "why", "how", "who", "hi", "hello", "hey", "ok", "okay", "yes", "no", "happy",
+            "good", "thanks", "thank", "sorry", "call", "come", "see", "send", "let", "let's", "let’s", "wait", "meet", "bring", "get", "not", "am", "running", "reached", "reaching",
+            "leaving", "coming", "congratulations", "congrats", "kya", "kahan", "kab", "main", "mai", "mujhe", "aaj", "kal", "haan", "nahi", "kaise",
+        )
+
+    private val nobody =
+        setOf("me", "us", "you", "who", "whom", "what", "which", "where", "when", "why", "how", "if", "whether", "it", "this", "that", "her", "him", "them", "blu", "ultron", "freefall")
+
+    /** “Tell me what’s new” is a question for Blu. It names nobody who could get a message. */
+    fun nobody(text: String) = text.trim().substringBefore(' ').trimEnd(',').lowercase() in nobody
+
+    /** Tells “Mira Rao” from “I’m late” in “Mira Rao I’m late”. Null when it could all be one name. */
+    fun andWords(text: String): Pair<String, String>? {
+        val words = text.trim().split(' ').filter { it.isNotEmpty() }
+        if (words.size < 2 || nobody(text)) return null
+        val at = (1..minOf(4, words.lastIndex)).firstOrNull { words[it].lowercase().trimEnd(',') in starts } ?: return null
+        // A name written with capitals throughout is one name, such as “Good Morning Club”.
+        if (words.drop(at).all { it.first().isUpperCase() } && words.size - at > 1) return null
+        return words.take(at).joinToString(" ").trimEnd(',') to words.drop(at).joinToString(" ")
+    }
+
+    /** “Mira, Ravi and Anu” as three names. Only used when nothing answers to the whole. */
+    fun each(text: String): List<String> =
+        text.split(Regex("""(?i)\s*(?:,|&|\band\b|\baur\b)\s*""")).map { it.trim() }.filter { it.isNotEmpty() }
+            .takeIf { all -> all.size in 2..5 && all.all { it.length >= 2 && it.count(' '::equals) < 3 } }.orEmpty()
+
     /** A first name, a nickname or the start of a longer saved name. Always confirmed first. */
     fun partOf(typed: String, saved: String): Boolean {
         if (typed.length < 3 || saved.length <= typed.length) return false
@@ -834,10 +877,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         sky.engine.task?.phase = TaskState.Phase.OBSERVE
         val root = screen.root() ?: return null
         if (root.packageName?.toString() != pkg) {
-            if (entered) throw Changed("The app changed. I stopped.")
+            if (entered && !passing(root.packageName?.toString())) throw Changed("The app changed. I stopped.")
             return null
         }
         entered = true
+        away = 0
         val top = root.rect().top + screen.dp(120)
         nodes = screen.nodes(root).filter { it.packageName?.toString() == pkg && it.isEnabled }
         val indexes = nodes.withIndex().associate { it.value to it.index }
@@ -879,14 +923,38 @@ class Navigation(private val screen: Screen, private val pkg: String) {
 
     private class BeforeTap : Changed("The control moved before I could use it.")
 
+    private var away = 0L
+
+    /**
+     * Blu’s own question closes a moment after it is answered, and a sign-in sheet can slide over
+     * any app. Neither means that the person went somewhere else. Nothing is pressed meanwhile.
+     */
+    private fun passing(front: String?): Boolean {
+        if (front != screen.packageName && front != SHEETS) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (away == 0L) away = now
+        return now - away < 2500
+    }
+
     private suspend fun waitFor(
         reason: String,
         limit: Long = 7250L,
+        still: Long = 0L,
         find: (Page) -> Int,
-    ): Pair<Page, Int> {
-        val deadline = android.os.SystemClock.elapsedRealtime() + limit
-        for (attempt in 0..120) {
-            if (android.os.SystemClock.elapsedRealtime() >= deadline) break
+    ): Pair<Page, Int> = look(limit, still, find) ?: throw Changed(reason)
+
+    /**
+     * Watches the page until [find] sees what it wants. With [still] it gives up early on a page that
+     * has finished loading and hasn’t changed for that long, because more waiting won’t help.
+     */
+    private suspend fun look(limit: Long, still: Long = 0L, find: (Page) -> Int): Pair<Page, Int>? {
+        fun now() = android.os.SystemClock.elapsedRealtime()
+        var deadline = now() + limit
+        var asked = false
+        var last: Page? = null
+        var since = now()
+        var attempt = 0
+        while (now() < deadline && attempt < 400) {
             screen.awaitUpdate(
                 when (attempt) {
                     0 -> 30L
@@ -895,21 +963,61 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     else -> 260L
                 }
             )
-            val page = snapshot() ?: continue
+            attempt++
+            val page = snapshot()
+            if (page == null) {
+                if (screen.askingPerson()) {
+                    // The answer is theirs. Carry on as soon as it is given.
+                    if (!asked) {
+                        asked = true
+                        deadline = now() + 30_000L
+                        sky.show("Answer the question on the screen and I’ll carry on.")
+                    }
+                } else if (asked) {
+                    asked = false
+                    deadline = now() + limit
+                } else if (screen.rootInActiveWindow?.packageName?.toString() == SHEETS && attempt >= 3 && closed.add(SHEETS)) {
+                    screen.acted()
+                    screen.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                }
+                since = now()
+                continue
+            }
+            if (asked) {
+                asked = false
+                deadline = now() + limit
+            }
             val i = find(page)
             if (i >= 0) return page to i
-            if (attempt >= 6) clearNotice(page)
+            // A clock or a turning banner changes words. A page that is still loading changes shape.
+            if (last?.window != page.window || last.controls.map(::shape) != page.controls.map(::shape)) {
+                last = page
+                since = now()
+            } else if (android.os.Build.VERSION.SDK_INT >= 33 && now() - since > 400) {
+                // Some apps draw a new page without reporting it, and Android keeps showing the old one.
+                runCatching { screen.clearCache() }
+            }
+            if (attempt >= 4) clearNotice(page)
+            // A page without a single control may still be loading.
+            if (still > 0 && now() - since >= (if (page.controls.none { it.clickable }) maxOf(still, 3500L) else still)) return null
         }
-        throw Changed(reason)
+        return null
     }
+
+    private fun shape(c: Control) = listOf(c.id, c.clickable, c.editable, c.top, c.selected)
 
     private val closed = mutableSetOf<String>()
 
-    /** An update, backup or rating notice can cover the page. Close it once with “Not now”. */
+    /** An update, backup or rating notice can cover the page. Close it once with “Not now” or its cross. */
     private suspend fun clearNotice(page: Page) {
-        if (page.controls.any { it.editable } || page.controls.count { it.clickable } > 6) return
-        val i = page.uniqueRow { it.clickable && !it.editable && Words.dismiss(it.name) } ?: return
-        if (!closed.add(page.controls[i].name)) return
+        if (page.controls.any { it.editable }) return
+        val count = page.controls.count { it.clickable }
+        if (count > 14) return
+        val i =
+            page.uniqueRow { it.clickable && Words.dismiss(it.name) }
+                ?: page.takeIf { count <= 6 }?.uniqueRow { it.clickable && Words.close(it.label, it.id) }
+                ?: return
+        if (!closed.add(page.controls[i].name + page.controls[i].id)) return
         runCatching { act(page, i) }.onFailure { if (it is CancellationException) throw it }
     }
 
@@ -952,7 +1060,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 if (clickable != null) {
                     beforeTap()
                     val c = page.controls[index]
-                    if (!c.search && !c.searchLike && !Words.searchBar(c.label) && !c.editable && !Words.dismiss(c.name))
+                    if (!c.search && !c.searchLike && !Words.searchBar(c.label) && !c.editable && !Words.dismiss(c.name) && !Words.close(c.label, c.id))
                         committed = true
                     screen.cursor.fly(before)
                     screen.cursor.press()
@@ -1135,29 +1243,20 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             }
             throw Changed("I couldn’t type that here.")
         }
-        if (
-            text == null &&
-                recover &&
-                !ok &&
-                !changed &&
-                !bounds.isEmpty &&
-                node.refresh() &&
-                node.label() == page.controls[index].label &&
-                node.rect() == bounds &&
-                node.isVisibleToUser &&
-                !node.isPassword &&
-                node.isEnabled
-        ) {
+        // The click was refused, so nothing was pressed yet, even if a clock or a banner moved meanwhile.
+        if (recover && !ok && !bounds.isEmpty && node.refresh() && node.rect() == bounds && node.isVisibleToUser && !node.isPassword && node.isEnabled) {
+            val now = snapshot()
             val tap = Touch("tap", listOf(bounds.centerX(), bounds.centerY()), 65L)
-            if (screen.inject(tap, page.window, pkg)) {
+            if (now != null && now.window == page.window && screen.inject(tap, page.window, pkg)) {
                 val shifted =
-                    screen.settle(740) {
+                    screen.settle(1200) {
                         val verify = snapshot()
                         verify != null &&
-                            (verify.window != page.window || verify.controls != page.controls)
+                            (verify.window != now.window || verify.controls != now.controls)
                     }
                 task?.remember("gesture", "tap", shifted)
-                if (shifted) return
+                // It was touched once. Whoever asked looks for the result, which can take a while.
+                return
             }
             throw Changed("The row didn’t open. I stopped before another tap.")
         }
@@ -1177,14 +1276,15 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         replace: Boolean = false,
         beforeTap: () -> Unit = {},
         alreadyFilled: ((Page) -> Boolean)? = null,
+        anyWindow: Boolean = false,
         select: (Page) -> Int?,
     ) {
         var prior: android.graphics.Rect? = null
         repeat(14) {
-            delay(if (it < 5) 42L else 88L)
+            if (it < 5) delay(42L) else screen.awaitUpdate(88L)
             if (!sky.unlocked || sky.guide || sky.screen !== screen) throw Changed(reason)
             val page = snapshot() ?: return@repeat
-            if (page.window != window) throw Changed(reason)
+            if (page.window != window && !anyWindow) throw Changed(reason)
             if (alreadyFilled?.invoke(page) == true) return
             val row = select(page)
             if (row == null) {
@@ -1210,9 +1310,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         it.top &&
             it.clickable &&
             !it.editable &&
-            (it.name in
-                setOf("navigate up", "back", "go back", "back to chats", "back to chat list") ||
-                it.id in setOf("back_button", "back", "up", "action_bar_back"))
+            (Words.back(it.label) || Words.backId(it.id))
     }
 
     private fun Page.archive() =
@@ -1220,97 +1318,59 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             controls.none { it.composer } &&
             controls.any { it.top && !it.editable && it.name in setOf("archived chats", "archived", "archive") }
 
-    private suspend fun leaveChat(page: Page) {
-        stableAction(page.window, "Return to the conversation list and try again.") {
-            if (it.controls.any { c -> c.composer }) it.backFromChat() else null
+    /** Is there a chat list, a search or a message box here at all? */
+    private fun Page.useful() = searchField() != null || searchControl() != null || controls.any { it.search || it.composer }
+
+    /**
+     * Messengers open on the page they were left on: a chat, a profile, Settings, Calls or an old
+     * search. Only the list of chats has the search that finds everybody, so go there first.
+     * [name] is a chat that may already be open.
+     */
+    private suspend fun toChats(way: WayBack, name: String? = null): Page? {
+        val reason = "I couldn’t reach the conversation list."
+        var page = look(7250L, 1300L) { p -> if (name != null && p.inChat(name) || p.useful() || name != null && p.suggestChat(name, false) != null) 0 else -1 }?.first
+        repeat(8) {
+            if (page != null) {
+                val now = page
+                if (name != null && now.inChat(name) && now.controls.any { it.composer }) return now
+                val composer = now.controls.any { it.composer }
+                val messenger = pkg in SocialApps.chats
+                val inside = composer || messenger && now.backFromChat() != null
+                if (!inside && !(messenger && way.tab())) return now
+                if (inside && !way.up()) {
+                    // The page has a search of its own and no way out, so use what is here.
+                    if (!composer) return now
+                    throw Changed("Return to the conversation list and try again.")
+                }
+            } else if (!way.step()) throw Changed(reason)
+            page = look(1500L, 420L) { p -> if (name != null && p.inChat(name) || p.useful() || p.backFromChat() != null) 0 else -1 }?.first
         }
+        return page ?: throw Changed(reason)
     }
 
-    suspend fun search(query: String, chat: Boolean = false): Int {
-        var returned = false
-        if (chat) {
-            val (page, _) =
-                waitFor("I couldn’t reach the chat list.") { p ->
-                    if (
-                        p.controls.any { it.search || it.composer || it.searchLike } ||
-                            p.queryField(query) != null
-                    )
-                        0
-                    else -1
-                }
-            if (page.controls.any { it.composer }) {
-                leaveChat(page)
-                returned = true
-            }
-        }
+    suspend fun search(query: String, chat: Boolean = false, ready: Boolean = false): Int {
+        val way = WayBack(screen, pkg, chat)
+        if (chat && !ready) toChats(way)
         fun entry(p: Page) =
-            if (returned && p.controls.any { it.composer }) -1
-            else p.searchField() ?: p.queryField(query) ?: p.searchControl(!chat)
+            p.searchField() ?: p.queryField(query) ?: p.searchControl(!chat)
                 ?: (if (chat) null else p.controls.indices.firstOrNull { nodes[it].isFocused && p.controls[it].run { editable && top && !composer } })
                 ?: -1
-        fun opened(p: Page) =
-            p.searchField() != null || p.queryField(query) != null ||
-                p.unique { it.editable && it.top && !it.composer } != null
-        suspend fun open() = screen.settle(1700) { snapshot()?.let(::opened) == true }
         val lost = "I couldn’t find Search in this app."
-        var found =
-            try {
-                waitFor(lost, if (chat) 7250L else 4200L, ::entry)
-            } catch (e: Changed) {
-                if (chat || e.message != lost) throw e
-                null
-            }
-        if (found == null) {
+        var found = look(7250L, if (chat) 900L else 1300L, ::entry)
+        if (found == null && !chat) {
             // The box may be open and simply not described. The keyboard still knows it.
             if (screen.typeSearch(query)) return screen.root()?.windowId ?: throw Changed(lost)
             // Nothing is described as Search, so look at the page the way a person would.
-            val at = screen.seenSearch() ?: throw Changed(lost)
-            screen.cursor.fly(at)
-            screen.cursor.press()
-            if (!touch(at, screen.root()?.windowId ?: throw Changed(lost)) || !open()) throw Changed(lost)
-            found = waitFor(lost, 1200L) { p ->
-                p.searchField() ?: p.queryField(query) ?: p.unique { it.editable && it.top && !it.composer } ?: -1
-            }
+            if (!way.hasArrow()) found = seen(query)
         }
-        val (page, i) = found
-        val initial = page.controls[i]
-        val opener = !chat || initial.searchLike
-        if (!initial.editable) {
-            stableAction(page.window, "Search moved. Open the search box.", recover = true) {
-                it.searchControl(!chat)
-            }
-        } else if (!nodes[i].isFocused && !Words.same(initial.value, query) && nodes[i].refresh() && !nodes[i].isPassword) {
-            screen.openBox(nodes[i])
-        }
-        val boxless = "I couldn’t find an editable search box."
-        suspend fun field(limit: Long) =
-            waitFor(boxless, limit) { p ->
-                p.searchField()
-                    ?: p.queryField(query)
-                    ?: (if (opener)
-                        p.unique { it.editable && it.top && !it.composer }
-                    else null)
-                    ?: -1
-            }
-        val (input, field) =
-            try {
-                field(if (chat || initial.editable) 7250L else 1900L)
-            } catch (e: Changed) {
-                if (chat || initial.editable || e.message != boxless) throw e
-                // It accepted the press and did nothing. A real touch opens it.
-                snapshot()?.let { now ->
-                    now.searchControl(true)?.let { j -> touch(nodes[j].rect(), now.window) }
-                }
-                try {
-                    field(5300L)
-                } catch (again: Changed) {
-                    if (screen.typeSearch(query)) return screen.root()?.windowId ?: throw again
-                    throw again
-                }
-            }
+        while (found == null && way.step()) found = look(1500L, 420L, ::entry)
+        if (found == null && !chat) found = seen(query)
+        if (found == null) throw Changed(lost)
+        val (input, field) = openSearch(found, query, chat) ?: return screen.root()?.windowId ?: throw Changed(lost)
         if (!Words.same(input.controls[field].value, query)) {
             // A page can show a bar that only becomes a box when it is opened.
             if (!nodes[field].isFocused) screen.openBox(nodes[field])
+            val opener = !chat || !found.first.controls[found.second].editable
             // An old search is safe to replace. A message draft never reaches this point.
             try {
                 stableAction(
@@ -1319,6 +1379,8 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     text = query,
                     replace = true,
                     alreadyFilled = { it.queryField(query) != null },
+                    // The box can open in a window of its own.
+                    anyWindow = true,
                 ) { p ->
                     p.searchField()
                         ?: p.unique { it.editable && !it.composer && it.top && opener }
@@ -1330,6 +1392,63 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         if (!chat) screen.submitSearch(query)
         // Opening Search can move the app to a new window.
         return snapshot()?.takeIf { it.queryField(query) != null }?.window ?: input.window
+    }
+
+    /** Reads the picture of the page and presses what looks like a search box. */
+    private suspend fun seen(query: String): Pair<Page, Int>? {
+        val at = screen.seenSearch() ?: return null
+        screen.cursor.fly(at)
+        screen.cursor.press()
+        if (!touch(at, screen.root()?.windowId ?: return null)) return null
+        return look(2600L) { p ->
+            p.searchField() ?: p.queryField(query) ?: p.unique { it.editable && it.top && !it.composer } ?: -1
+        }
+    }
+
+    /**
+     * Presses Search until a box is there to type in. Some apps show a second bar first, and some
+     * accept a click and do nothing until a finger touches the glass. Null means it is typed already.
+     */
+    private suspend fun openSearch(found: Pair<Page, Int>, query: String, chat: Boolean): Pair<Page, Int>? {
+        val boxless = "I couldn’t find an editable search box."
+        var (page, i) = found
+        if (page.controls[i].editable) {
+            if (nodes[i].isFocused || Words.same(page.controls[i].value, query) || !nodes[i].refresh() || nodes[i].isPassword) return found
+            screen.openBox(nodes[i])
+            return look(7250L) { p -> p.searchField() ?: p.queryField(query) ?: p.unique { it.editable && it.top && !it.composer } ?: -1 }
+                ?: throw Changed(boxless)
+        }
+        fun key(p: Page, j: Int) = p.controls[j].id + nodes[j].rect()
+        val pressed = mutableSetOf<String>()
+        val touched = mutableSetOf<String>()
+        for (hop in 0..4) {
+            var at = ""
+            stableAction(page.window, "Search moved. Open the search box.", recover = true, anyWindow = true) { p ->
+                p.searchControl(!chat)?.also { at = key(p, it) }
+            }
+            pressed += at
+            val began = android.os.SystemClock.elapsedRealtime()
+            fun box(p: Page) =
+                p.searchField() ?: p.queryField(query) ?: p.unique { it.editable && it.top && !it.composer }
+            // Another search control where the first one led to is the next one to press.
+            fun next(p: Page) =
+                p.searchControl(!chat)?.takeIf { key(p, it) !in pressed && android.os.SystemClock.elapsedRealtime() - began > 260 }
+            val after = look(3200L, 1300L) { p -> box(p) ?: next(p) ?: -1 }
+            if (after != null && after.first.controls[after.second].editable) return after
+            if (after != null) {
+                page = after.first
+                continue
+            }
+            val now = snapshot() ?: break
+            val j = now.searchControl(!chat) ?: break
+            if (!touched.add(key(now, j))) break
+            touch(nodes[j].rect(), now.window)
+            look(3200L, 1500L) { p -> box(p) ?: -1 }?.let { return it }
+            page = snapshot() ?: break
+        }
+        look(1600L) { p -> p.searchField() ?: p.queryField(query) ?: -1 }?.let { return it }
+        if (!chat && screen.typeSearch(query)) return null
+        throw Changed(boxless)
     }
 
     /** Several people can share a name. The person choosing sees the rows as the app shows them. */
@@ -1359,28 +1478,36 @@ class Navigation(private val screen: Screen, private val pkg: String) {
     ): Triple<Page, Int, String> {
         val visited = mutableSetOf<Int>()
         for (attempt in 0..5) {
-            // Remote channel results often arrive after the local results.
-            repeat(if (attempt == 0) 13 else 3) {
-                if (attempt == 0 && it == 0) screen.awaitUpdate(45) else delay(210)
-                val page = snapshot() ?: return@repeat
-                if (page.queryField(typed) == null) return@repeat
+            // Remote channel results often arrive after the local results. Look at every change and
+            // let time pass, not a number of looks, before settling for something less exact.
+            val began = android.os.SystemClock.elapsedRealtime()
+            val limit = if (attempt == 0) 2750L else 640L
+            var first = attempt == 0
+            while (true) {
+                val waited = android.os.SystemClock.elapsedRealtime() - began
+                if (waited >= limit) break
+                screen.awaitUpdate(if (first) 45 else minOf(210L, limit - waited).coerceAtLeast(41L))
+                first = false
+                val page = snapshot() ?: continue
+                if (page.queryField(typed) == null) continue
+                val spent = android.os.SystemClock.elapsedRealtime() - began
                 fun exact(name: String) =
                     if (picker) page.recipientIndex(name, typed) else page.chatRow(name, typed)
                 exact(query)?.let { i -> return Triple(page, i, query) }
                 // “Family group” may still be loading below a chat called Family.
-                if (typed != query && (attempt > 0 || it >= 4))
+                if (typed != query && (attempt > 0 || spent >= 850))
                     exact(typed)?.let { i -> return Triple(page, i, typed) }
                 val rows =
                     page.chatChoices(typed, true).let { all ->
                         all.filter { c -> c.exact }.ifEmpty { all }
                     }
                 // Give late results time to arrive before asking which one is meant.
-                if (rows.size > 1 && (attempt > 0 || it >= 5) && (!picker || page.canSelectRecipient())) {
+                if (rows.size > 1 && (attempt > 0 || spent >= 1050) && (!picker || page.canSelectRecipient())) {
                     val i = pick(typed, page, rows)
                     return Triple(page, i, page.controls[i].rowTitle)
                 }
                 // A local near match must not pre-empt a delayed exact server result.
-                if ((attempt > 0 || it == 12) && (!picker || page.canSelectRecipient()))
+                if ((attempt > 0 || spent >= 2500) && (!picker || page.canSelectRecipient()))
                     page.suggestChat(typed, true)?.let { choice ->
                         return Triple(page, choice.index, typed)
                     }
@@ -1830,33 +1957,9 @@ class Navigation(private val screen: Screen, private val pkg: String) {
         val query = chat.recipient.trim()
         val typed = Names.bare(query)
         var name = query
-        suspend fun ready(exited: Boolean) =
-            waitFor("I couldn’t reach the conversation list.") { p ->
-                    if (exited && p.controls.any { it.composer }) return@waitFor -1
-                    if (
-                        p.inChat(query) ||
-                            p.controls.any { it.search || it.composer || it.searchLike } ||
-                            p.suggestChat(query, false) != null
-                    )
-                        0
-                    else -1
-                }
-                .first
-        var start = if (current) snapshot() else ready(false)
-        if (
-            !current && start?.inChat(query) != true && start?.controls?.any { it.composer } == true
-        ) {
-            leaveChat(start)
-            start = ready(true)
-        }
-        // Search inside the archive only looks there, so go back to every chat first.
-        if (!current && start?.inChat(query) != true && start?.archive() == true) {
-            stableAction(start.window, "Return to the conversation list and try again.") {
-                if (it.archive()) it.backFromChat() else null
-            }
-            screen.settle(1500) { snapshot()?.archive() == false }
-            start = ready(true)
-        }
+        val way = WayBack(screen, pkg, true)
+        // A search that was left open may only look inside one chat.
+        val start = if (current) snapshot() else toChats(way, query)
         if (start?.inChat(query) != true) {
             if (current) throw Changed("The conversation changed.")
             sky.show("Finding $query…")
@@ -1867,7 +1970,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
             val (list, i, title) =
                 if (visible != null && start != null) Triple(start, visible.index, query)
                 else {
-                    val searchWindow = search(typed, true)
+                    val searchWindow = search(typed, true, ready = true)
                     sky.show("Checking the search results…")
                     findRow(query, searchWindow, false, typed)
                 }
@@ -1890,11 +1993,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                 }
             }
             sky.show("Opening the matching conversation…")
-            stableAction(
-                list.window,
-                "I couldn’t verify one conversation for $name.",
-                recover = true,
-            ) { fresh ->
+            fun row(fresh: Page): Int? =
                 if (chosen != null) {
                     // The row was picked by eye, so it must still be the same row.
                     chosen.index.takeIf {
@@ -1909,7 +2008,10 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                     fresh.chatRow(title, typed)?.takeIf { index ->
                         fresh.controls[index].rowTitle.equals(list.controls[i].rowTitle, true)
                     }
-            }
+            stableAction(list.window, "I couldn’t verify one conversation for $name.", recover = true, select = ::row)
+            // A busy list can swallow the press. Opening the same chat again is harmless.
+            if (look(2600L, 1700L) { p -> if (p.window != list.window || row(p) == null) 0 else -1 } == null)
+                stableAction(list.window, "I couldn’t open the conversation for $name.", recover = true, select = ::row)
         }
         if (pkg in SocialApps.profiles && chat.body.isNotBlank() && snapshot()?.field(name) == null)
             profileMessage(name)
@@ -2750,9 +2852,11 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                                 !Goal.blocked(fresh.controls[j].id.replace('_', ' ')) &&
                                 fresh.controls[j].checked == null,
                     )
-                    waitFor("I couldn’t verify a change after tapping $label.") {
-                        if (it.window != fresh.window || it.controls != fresh.controls) 0 else -1
-                    }
+                    fun moved(p: Page) = if (p.window != fresh.window || p.settled() != fresh.settled()) 0 else -1
+                    // A busy page can swallow a press. A plain row or link can be pressed again.
+                    if (look(2600L, 1700L, ::moved) == null && !Goal.blocked(label) && !ClickTask.serious(label) && !ClickTask.acts(label) && !ClickTask.once(label) && fresh.controls[j].checked == null)
+                        touch(rect, fresh.window)
+                    waitFor("I couldn’t verify a change after tapping $label.", find = ::moved)
                 }
             }
         }
@@ -2918,6 +3022,7 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                                             )
                                     }
                                 else null
+                        var pressed: android.graphics.Rect? = null
                         if ((next == null && canScroll) || proposed == Proposal.More) {
                             val fresh = snapshot() ?: throw Changed("The app changed.")
                             if (fresh.window != page.window || fresh.controls != page.controls)
@@ -2973,14 +3078,17 @@ class Navigation(private val screen: Screen, private val pkg: String) {
                             )
                                 throw Changed("The control changed.")
                             act(fresh, j)
+                            if (step.desired == null && !Goal.blocked(next) && !ClickTask.once(next) && !ClickTask.serious(next)) pressed = rect
                             history += "tapped $next"
                         }
-                        val changed =
+                        suspend fun answered() =
                             screen.settle(1900) {
                                 val after = snapshot()
                                 after != null &&
-                                    (after.window != page.window || after.controls != page.controls)
+                                    (after.window != page.window || after.settled() != page.settled())
                             }
+                        // A busy page can swallow a press. A plain tab or row can be pressed again.
+                        val changed = answered() || pressed?.let { touch(it, page.window); answered() } == true
                         if (!changed)
                             throw Changed(
                                 "I ${history.last()}, but couldn’t verify a change. I stopped."

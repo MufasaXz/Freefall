@@ -54,9 +54,9 @@ internal object Words {
     fun search(text: String) = label(text) in search
 
     private val otherSearch =
-        Regex("""\b(?:voice|image|camera|photo|lens|history|clear|close|cancel|recent|saved|results?|filters?|settings|by)\b""")
+        Regex("""\b(?:voice|image|camera|photo|lens|history|clear|close|cancel|recent|saved|results?|filters?|settings)\b""")
     private val asking =
-        Regex("""^(?:what are you looking for|what do you want to (?:buy|find|eat|watch|order)|looking for something|find (?:products?|items?|anything)|type to search|start typing)\b""")
+        Regex("""^(?:what are you looking for|what do you want to (?:buy|find|eat|watch|order)|looking for something|find (?:products?|items?|anything|friends?|people|restaurants?|places?)|type (?:to search|a name)|start typing|where to|where do you want to go|enter (?:a )?(?:product|keyword|search|destination))\b""")
 
     /** A box that says what it finds, such as “Search for products” or “उत्पाद खोजें”. */
     fun searchBar(text: String): Boolean {
@@ -80,7 +80,16 @@ internal object Words {
 
     fun composer(text: String) = label(text) in composer
 
-    fun back(text: String) = label(text) in back
+    private val writing = Regex("""(?i)\b(?:message|comments?|repl(?:y|ies)|caption|compose|note|status|post)\b""")
+
+    /** A box for the person’s own words, such as “Add a comment…”. */
+    fun writing(text: String) = composer(text) || writing.containsMatchIn(text)
+
+    fun back(text: String) = label(text) in back || label(text) in setOf("back to chats", "back to chat list")
+
+    private val backParts = words("back|up|button|btn|icon|ic|iv|img|image|view|action|bar|nav|navigation|toolbar|arrow|home")
+
+    fun backId(id: String) = parts(id).let { all -> all.any { it == "back" || it == "up" || it == "btnback" || it == "ivback" || it == "backbtn" } && all.all { it in backParts || it.endsWith("back") || it.startsWith("back") } }
 
     fun dismiss(text: String) = label(text) in dismiss
 
@@ -94,12 +103,57 @@ internal object Words {
     /** A Send control that carries only an id, or an id this app made up. */
     fun sendId(id: String) = id.lowercase().let { sendId.containsMatchIn(it) && !otherSend.containsMatchIn(it) }
 
-    private val searchId =
-        Regex(
-            """^(?:.*_)?search(?:_(?:button|btn|bar|icon|box|view|action|container|text|input|edit_text|field|src_text|menu|item|row|layout|tab))*$"""
+    private val joints = Regex("""[^a-z0-9]+""")
+    private val hump = Regex("""([a-z0-9])([A-Z])""")
+
+    /** “btnSearchIcon”, “home-search-icon” and “btn_search_icon” are the same three words. */
+    private fun parts(id: String) =
+        hump.replace(id, "$1_$2").lowercase().split(joints).filter { it.isNotEmpty() }
+
+    /** What may follow the word search in the id of a control that opens or runs a search. */
+    private val searchParts =
+        words(
+            "button|btn|bar|icon|ic|iv|img|image|box|view|action|container|text|input|edit|et|tv|field|src|plate|go|frame|menu|item|row|layout|ll|rl|wrapper|holder|tab|home|main|top|toolbar|header|omnibox|magnifier|mag|query|entry|widget|fab|cta|open|new|1|2"
+        )
+    private val searchJoined =
+        Regex("""^(?:btn|iv|ic|img|icon|menu|action|et|tv|tab|nav|top|home|my|txt|edit)?search(?:button|btn|bar|icon|box|view|text|input|field|edit|edittext|tab|menu|layout|container)?$""")
+    private val otherParts =
+        words(
+            "clear|close|cancel|back|voice|mic|microphone|camera|lens|scan|scanner|photo|visual|history|recent|recents|suggestion|suggestions|filter|filters|result|results|empty|loading|progress|divider|save|saved|delete|remove|no"
         )
 
-    fun searchId(id: String) = searchId.matches(id.lowercase()) && !id.contains("clear", true) && !id.contains("back", true)
+    fun searchId(id: String): Boolean {
+        val all = parts(id)
+        val at = all.indexOfLast { searchJoined.matches(it) }
+        return at >= 0 && all.none { it in otherParts } && all.drop(at + 1).all { it in searchParts }
+    }
+
+    private val close =
+        words(
+            "close|close button|close ad|close popup|close dialog|cancel|बंद करें|cerrar|fechar|fermer|schließen|chiudi|sluiten|zamknij|kapat|tutup|đóng|ปิด|закрыть|закрити|إغلاق|بستن|סגור|閉じる|닫기|关闭|關閉|închide|zavřít|bezárás|stäng|luk|lukk|sulje|isara"
+        )
+    private val closeParts = words("close|closebtn|closebutton|ivclose|btnclose|imgclose|dismiss|cross")
+    private val closeKinds = words("button|btn|icon|ic|iv|img|image|view|action|popup|dialog|sheet|modal|banner|ad|offer|promo|interstitial")
+
+    /** The cross that takes an offer off the page. Nothing else in the id may say what it belongs to. */
+    fun close(text: String, id: String): Boolean {
+        if (text.isNotBlank()) return label(text) in close
+        val all = parts(id)
+        return all.any { it in closeParts } && all.all { it in closeParts || it in closeKinds }
+    }
+
+    private val chats =
+        words(
+            "chats|chat|चैट|चैट्स|চ্যাট|அரட்டைகள்|చాట్‌లు|चॅट|ચેટ|ਚੈਟ|چیٹس|conversas|discussions|conversaciones|sohbetler|obrolan|cuộc trò chuyện|đoạn chat|แชท|чаты|чати|الدردشات|محادثات|چت‌ها|צ'אטים|トーク|チャット|채팅|聊天|对话|czaty|gesprekken|discuții|chaty|csevegések|chattar|chatter|keskustelut"
+        )
+
+    /** The tab that lists every chat, with or without a count of new ones. */
+    fun chats(text: String) = label(text).replace(Regex("""^\(?\d+\)?\s*|[,\s(]+\d.*$"""), "").trim() in chats
+
+    private val go = words("go|ok|submit|apply|find|enter|done|जाएं|ठीक है|ir|aller|los|vai|git|đi|ไป|найти|вперёд|اذهب|移動|이동|前往")
+
+    /** A button that runs what was typed, when it stands right beside a search box. */
+    fun go(text: String) = label(text) in go
 
     private val previews =
         Regex("""(?i)message|snippet|preview|subtitle|status|date|time|count|badge|description|about|summary|last_msg""")
