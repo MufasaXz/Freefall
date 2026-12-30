@@ -717,7 +717,9 @@ class Engine(private val sky: Sky) {
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
         val deviceAction = DeviceControls.parse(text)
-        if (!sky.guide && numbering == null && deviceAction == null && Capture.parse(text) == null) {
+        // “Start navigation to …” is a trip, not a button on the page that happens to be open.
+        val trip = Directions.parse(input) != null || Directions.parse(text) != null || PlaceQuestion.parse(input, mapInFront()) != null
+        if (!sky.guide && !trip && numbering == null && deviceAction == null && Capture.parse(text) == null) {
             if (!fromPeer) here(input, prices != null)?.let {
                 return clicks(it)
             }
@@ -974,12 +976,13 @@ class Engine(private val sky: Sky) {
         if (!sky.guide) {
             if (voiceFirst != null) sky.ui?.heard(text)
             if (!fromPeer && sky.ui?.handleAttachment(text) == true) return
-            Directions.parse(text)?.let { route ->
-                val intent = route.intent()
-                if (sky.packageManager.getLaunchIntentForPackage(Directions.MAPS) != null)
-                    intent.setPackage(Directions.MAPS)
+            (PlaceQuestion.parse(input, mapInFront()) ?: PlaceQuestion.parse(text, mapInFront()))?.let {
+                return askPlace(it)
+            }
+            // The tidied text says “open” for “start”, and that would only show the way.
+            (Directions.parse(input) ?: Directions.parse(text))?.let { route ->
                 return launch(
-                    intent,
+                    map(route),
                     if (route.start) "Starting navigation to ${route.place}." else "Showing the way to ${route.place}.",
                 )
             }
@@ -988,7 +991,7 @@ class Engine(private val sky: Sky) {
                 Regex("""(?i)^(?:please )?(?:navigate|take me) to (?:the )?(.{3,120})$""").matchEntire(input.trim().trimEnd('.', '!'))?.let { m ->
                     val place = m.groupValues[1]
                     if (appIntent(place, false) == null && !Regex("(?i)(?:my|the) .*|(?:home|back|settings|recents|menu|search|wi-?fi|bluetooth|notifications?|top|bottom|profile|chats?|inbox|page|tab)\\b.*").matches(place))
-                        return launch(Directions(place, true).intent().inMaps(), "Starting navigation to $place.")
+                        return launch(map(Directions(place, true)), "Starting navigation to $place.")
                 }
             Outreach.parse(input)?.let {
                 return outreach(it)
@@ -2519,14 +2522,135 @@ class Engine(private val sky: Sky) {
             .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
             ?.activityInfo?.packageName
 
-    private fun Intent.inMaps() = apply {
-        if (sky.packageManager.getLaunchIntentForPackage(Directions.MAPS) != null) setPackage(Directions.MAPS)
+    private val mapsApp get() = sky.packageManager.getLaunchIntentForPackage(Directions.MAPS) != null
+
+    /** The browser that shows Google Maps on phones without the app. Never the chooser. */
+    private fun browserForMaps(): String? {
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val able = sky.packageManager.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.distinct()
+        val usual = web.resolveActivity(sky.packageManager)?.packageName
+        return able.firstOrNull { it == usual } ?: able.firstOrNull { it == "com.android.chrome" } ?: able.firstOrNull()
+    }
+
+    /**
+     * [app] is what Google Maps understands and [web] the same page of its website. Other apps, such as those
+     * for taxis, also claim map links. So this always names who opens it.
+     */
+    private fun map(app: Intent, web: android.net.Uri): Intent {
+        if (mapsApp) return app.setPackage(Directions.MAPS)
+        val browser = browserForMaps()
+        webMap = browser
+        return Intent(Intent.ACTION_VIEW, web).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser)
+    }
+
+    private fun map(route: Directions) = map(route.intent(), MapLink.route(null, listOf(route.place), route.mode, route.start))
+
+    private fun map(query: String) = map(Nearby.intent(query), MapLink.search(query))
+
+    private var webMap: String? = null
+    private var foundPlaces: List<Clicker.Shown> = emptyList()
+    private var foundAt = 0L
+
+    private fun mapInFront() = root?.packageName?.toString().let { it != null && (it == Directions.MAPS || it == webMap) }
+
+    private fun keep(places: List<Clicker.Shown>) {
+        if (places.isEmpty()) return
+        foundPlaces = places
+        foundAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** “How far is it?”, “distance between these” and “take me to the second one”. */
+    private fun askPlace(asked: PlaceQuestion) {
+        val service = screen
+        val front = mapInFront()
+        if (asked.pointing && service == null && foundPlaces.isEmpty()) return status("Which place? Tell me its name.")
+        sky.show("Looking at the map…")
+        sequence = scope.launch {
+            try {
+                val eye = service?.let { Clicker(sky, it) }
+                val now = if (asked.pointing && front && eye != null) eye.shown(limit = 1500) else emptyList()
+                if (now.size > 1) keep(now)
+                val recent = android.os.SystemClock.elapsedRealtime() - foundAt < 20 * 60_000L
+                val known = now.ifEmpty { if (recent) foundPlaces else emptyList() }
+                val single = if (asked.pointing && front && now.size < 2) eye?.placeTitle() else null
+                suspend fun name(spot: PlaceQuestion.Spot): String? =
+                    when (spot) {
+                        is PlaceQuestion.Spot.Named -> {
+                            // “The nearest pharmacy” is the closest one of the list that was just found.
+                            val kind = Regex("(?i)^(?:nearest|closest) (.+)$").matchEntire(spot.name)?.groupValues?.get(1)
+                            if (kind == null) spot.name
+                            else known.minByOrNull { p -> p.about.firstNotNullOfOrNull(PlaceQuestion::far)?.let(PlaceQuestion::metres) ?: Double.MAX_VALUE }?.name ?: "$kind near me"
+                        }
+                        is PlaceQuestion.Spot.Nth -> (if (spot.n < 0) known.lastOrNull() else known.getOrNull(spot.n - 1))?.name
+                        PlaceQuestion.Spot.This -> single ?: known.singleOrNull()?.name ?: known.takeIf { it.size > 1 && service != null }?.let { which(requireNotNull(service), it) }
+                        else -> null
+                    }
+                if (asked.stops == listOf(PlaceQuestion.Spot.All) && !asked.between && known.isNotEmpty()) {
+                    val far = known.take(6).mapNotNull { p -> p.about.firstNotNullOfOrNull(PlaceQuestion::far)?.let { p.name to it } }.sortedBy { PlaceQuestion.metres(it.second) }
+                    return@launch status(
+                        when {
+                            far.isEmpty() -> "The map doesn’t say how far they are. Ask me “how far is the first one”."
+                            asked.nearest -> "${far[0].first} is the closest, ${far[0].second} away."
+                            else -> "${PlaceQuestion.listed(far.take(4).map { "${it.first} is ${it.second}" })} away."
+                        }
+                    )
+                }
+                val stops = asked.stops.flatMap { spot -> if (spot == PlaceQuestion.Spot.All) known.take(4).map { it.name } else listOfNotNull(name(spot)) }
+                if (stops.isEmpty() || stops.size < asked.stops.size || asked.between && stops.size < 2)
+                    return@launch status(
+                        if (known.isEmpty()) "I don’t see any places. Tell me the name of the place."
+                        else "I see ${PlaceQuestion.listed(known.take(4).map { it.name })}. Which one do you mean?"
+                    )
+                val end = stops.last()
+                if (asked.kind != PlaceQuestion.Kind.DISTANCE && front && root?.packageName?.toString() == Directions.MAPS && service != null && asked.stops.size == 1 && asked.stops[0] !is PlaceQuestion.Spot.Named) {
+                    // Pressing the very place on the map can’t end up at another branch with the same name.
+                    val steps = (if (single == null) listOf(ClickTask.Click(end)) else emptyList()) + ClickTask.Click("Directions") +
+                        (if (asked.kind == PlaceQuestion.Kind.GO) listOf(ClickTask.Click("Start")) else emptyList())
+                    val done = runCatching { Clicker(sky, service).run(ClickTask(steps)) }
+                    ensureActive()
+                    if (done.isSuccess) return@launch status(if (asked.kind == PlaceQuestion.Kind.GO) "Starting navigation to $end." else "Showing the way to $end.")
+                }
+                val start = asked.kind == PlaceQuestion.Kind.GO
+                val from = stops.first().takeIf { stops.size > 1 }
+                val way = if (from == null) stops else stops.drop(1)
+                val old = if (front) eye?.tripNow() else null
+                val link = MapLink.route(from, way, asked.mode, start)
+                val app = if (start) Directions(end, true, asked.mode).intent() else Intent(Intent.ACTION_VIEW, link)
+                launch(map(app, link), if (start) "Starting navigation to $end." else if (asked.kind == PlaceQuestion.Kind.SHOW) "Showing the way to $end." else "Measuring the way to $end…")
+                if (asked.kind != PlaceQuestion.Kind.DISTANCE || eye == null) return@launch
+                val trip = eye.trip(end, old) ?: return@launch status("The route to $end is on the map.")
+                val time = trip.time?.let { ", about $it ${asked.mode.how}" }.orEmpty()
+                status(
+                    when {
+                        from == null -> "$end is ${trip.distance} away$time."
+                        stops.size == 2 -> "From $from to $end it’s ${trip.distance}$time."
+                        else -> "Going through ${PlaceQuestion.listed(stops)} is ${trip.distance}$time."
+                    }
+                )
+            } catch (e: Exception) {
+                ensureActive()
+                status((e as? Clicker.Stop)?.message ?: "The map changed while I was reading it. Ask me again.")
+            }
+        }
+    }
+
+    private suspend fun which(service: Screen, places: List<Clicker.Shown>): String? {
+        val answer = CompletableDeferred<Int>()
+        val some = places.take(5)
+        service.choose("Which place?", some.map { p -> (listOf(p.name) + p.about.take(2)).joinToString("  ").take(80) }, some.map { it.name }) { answer.complete(it) }
+        val n = withTimeoutOrNull(45_000L) { answer.await() } ?: -1
+        if (n !in some.indices) {
+            service.dismiss()
+            throw Clicker.Stop("Stopped. Tell me which place you mean.")
+        }
+        return some[n].name
     }
 
     /** Maps opens with the question already asked, which no search box can make slower or lose. */
     /** One message to several businesses. Everything is found and shown before the first one is sent. */
     private fun outreach(request: Outreach) {
         val service = screen ?: return status("Enable screen assistance in Freefall settings so I can look in Maps.")
+        if (!mapsApp) return status("I read phone numbers from the Google Maps app. Install it and ask me again.")
         if (request.body.isBlank())
             return question("What should I write to them?", true, free = true) { _, words ->
                 val body = Outreach.answer(words)
@@ -2534,7 +2658,7 @@ class Engine(private val sky: Sky) {
             }
         if (!shareable(request.body)) return status("This text can’t be sent to other people.")
         phoneAccess(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS) {
-            launch(Nearby.intent(request.query).inMaps(), "Looking for ${request.query} in Maps.")
+            launch(map(request.query), "Looking for ${request.query} in Maps.")
             sequence = scope.launch {
                 try {
                     if (!service.settle(9000) { root?.packageName?.toString() == Directions.MAPS }) throw Clicker.Stop("I couldn’t open Maps.")
@@ -2634,8 +2758,23 @@ class Engine(private val sky: Sky) {
     }
 
     private fun places(query: String, steps: List<ClickTask.Step> = emptyList()) {
-        launch(Nearby.intent(query).inMaps(), "Looking for $query in Maps.")
-        if (steps.isNotEmpty()) follow(ClickTask(listOf(ClickTask.Launch("Maps")) + steps), Directions.MAPS, null, query)
+        launch(map(query), "Looking for $query in ${if (mapsApp) "Maps" else "Google Maps on the web"}.")
+        if (steps.isNotEmpty()) {
+            if (mapsApp) return follow(ClickTask(listOf(ClickTask.Launch("Maps")) + steps), Directions.MAPS, null, query)
+            return
+        }
+        val service = screen ?: return
+        sequence = scope.launch {
+            try {
+                if (!service.settle(6000) { mapInFront() }) return@launch
+                val found = Clicker(sky, service, query).shown(query, 6500)
+                if (found.isEmpty()) return@launch
+                keep(found)
+                status("I found ${PlaceQuestion.listed(found.take(3).map { it.name })}. Say “take me to the first one”, or ask how far they are.")
+            } catch (e: Exception) {
+                ensureActive()
+            }
+        }
     }
 
     /** An installed app that Blu may press things in and that has no message path of its own. */

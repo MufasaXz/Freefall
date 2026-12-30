@@ -28,6 +28,8 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
     val saved = mutableListOf<String>()
     /** What the page of a place says about its phone, by name. */
     var phones = mapOf<String, String>()
+    /** How far the results are, when the list says so. */
+    var away = emptyList<String>()
     private var list: (() -> Unit)? = null
     private val places = listOf("City Museum", "Central Park", "Lake View Cafe", "Grand Station", "Museum Road Bakery")
 
@@ -39,6 +41,8 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
         fun part(name: String) = android.net.Uri.decode(said.substringAfter("$name=").substringBefore('&'))
         when {
             said.startsWith("geo:") -> results(part("q").removeSuffix(" near me"))
+            "/maps/search/" in said -> results(part("query").removeSuffix(" near me"))
+            "/maps/dir/" in said && "dir_action=navigate" in said -> drive(part("destination"))
             said.startsWith("google.navigation:") -> drive(part("q"))
             "/maps/dir/" in said -> route(part("destination"))
             else -> return false
@@ -79,7 +83,7 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
         if (phones.isNotEmpty()) list = { results(q) }
         val found = places.filter { it.contains(q, true) }.ifEmpty { listOf("$q One", "$q Two", "$q Three") }
         page("results $q", listOf(up { map() }, Item(q, r(110, 60, 480, 90), id = "search_omnibox_text_box", tap = { typing(q) }), icon("Clear", 620, 60, 80) { map() }) +
-            found.flatMapIndexed { i, p -> listOf(Item(at = r(0, 700 + 260 * i, 720, 150), tap = { place(p) }, kids = listOf(Item(p, r(20, 710 + 260 * i, 500, 60)), Item("4.$i stars", r(20, 780 + 260 * i, 200, 50)))),
+            found.flatMapIndexed { i, p -> listOf(Item(at = r(0, 700 + 260 * i, 720, 150), tap = { place(p) }, kids = listOf(Item(p, r(20, 710 + 260 * i, 500, 60)), Item("4.$i stars" + (away.getOrNull(i)?.let { " · $it" } ?: ""), r(20, 780 + 260 * i, 200, 50)))),
                 Item("Directions", r(20, 860 + 260 * i, 200, 80), tap = { route(p) }), Item("Call", r(240, 860 + 260 * i, 150, 80), tap = { log += "WRONG call" })) }) { map() }
     }
 
@@ -91,7 +95,7 @@ internal class Maps(phone: PracticePhone, press: Press = Press.CLICK) : SmallApp
     fun route(to: String, mode: String = "Driving"): Unit = page("route $to $mode", listOf(up { map() }, Item("Your location", r(110, 60, 480, 80), id = "start", tap = { log += "WRONG start point" }),
         Item(to.ifEmpty { "Choose destination" }, r(110, 150, 480, 80), id = "end", tap = { typing("") }), icon("Swap start and destination", 620, 100, 80) { log += "swapped" }) +
         listOf("Driving", "Transit", "Walking", "Cycling").mapIndexed { i, m -> Item(desc = "$m mode: ${12 + i * 9} min", at = r(180 * i, 250, 175, 90), selected = m == mode, tap = { route(to, m) }) } +
-        if (to.isEmpty()) emptyList() else listOf(Item("12 min", r(20, 1250, 200, 80)), Item("Start", r(20, 1380, 220, 100), press = press, tap = { drive(to) }), Item("Add stops", r(260, 1380, 220, 100), tap = { log += "stops" }))) { map() }
+        if (to.isEmpty()) emptyList() else listOf(Item("12 min (5.2 km)", r(20, 1250, 300, 80)), Item("Start", r(20, 1380, 220, 100), press = press, tap = { drive(to) }), Item("Add stops", r(260, 1380, 220, 100), tap = { log += "stops" }))) { map() }
 
     fun drive(to: String): Unit = page("driving $to", listOf(Item("Head north", r(20, 80, 680, 160)), icon("Mute", 600, 400) { log += "muted" }, icon("Search along route", 600, 520) { log += "along" },
         icon("Exit navigation", 20, 1450) { map() }), fresh = true) { map() }

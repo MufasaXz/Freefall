@@ -120,6 +120,8 @@ class Sky : Application() {
                         ImagePrompt.create(text) ||
                         MusicRequest.parse(text) != null ||
                         Directions.parse(text) != null ||
+                        Nearby.parse(text, false) != null ||
+                        PlaceQuestion.parse(text, false) != null ||
                         HindiRequest.parse(ChatIntent.words(raw)) != null ||
                         CallArtMode.parse(text) != null ||
                         ProfileAction.parse(text) != null ||

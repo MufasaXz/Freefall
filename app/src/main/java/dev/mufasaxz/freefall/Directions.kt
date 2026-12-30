@@ -5,12 +5,12 @@ import android.net.Uri
 
 /** A route in Google Maps. “Start navigation” begins guidance; “directions” only shows the route. */
 internal data class Directions(val place: String, val start: Boolean, val mode: Mode = Mode.DRIVE) {
-    enum class Mode(val code: String, val travel: String) {
-        DRIVE("d", "driving"),
-        MOTORBIKE("l", "two-wheeler"),
-        BICYCLE("b", "bicycling"),
-        WALK("w", "walking"),
-        TRANSIT("", "transit"),
+    enum class Mode(val code: String, val travel: String, val how: String) {
+        DRIVE("d", "driving", "by car"),
+        MOTORBIKE("l", "two-wheeler", "by motorbike"),
+        BICYCLE("b", "bicycling", "by bicycle"),
+        WALK("w", "walking", "on foot"),
+        TRANSIT("", "transit", "by public transport"),
     }
 
     fun uri(): Uri =

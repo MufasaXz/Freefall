@@ -1713,6 +1713,57 @@ internal class Clicker(
     }
 
     /** Opens each result of a map search and reads the name, phone number and address on its page. */
+    /** One result of a map with whatever stands under its name. */
+    internal data class Shown(val name: String, val about: List<String>)
+
+    private val mapButtons = Regex("""(?i)^(?:directions?|call|website|share|save[d]?|order(?: online)?|menu|reserve|book|filters?|sort(?: by)?.*|open now|top rated|start|view (?:list|map)|search this area|sign in|use app|open app|more|close|back|clear.*)$""")
+
+    /** The places a map lists now, once it shows [query]. */
+    internal suspend fun shown(query: String = "", limit: Long = 2600): List<Shown> {
+        val topic = query.replace(Regex("(?i) near (?:me|.*)$"), "").trim()
+        suspend fun read(): List<Shown> = Reading.read {
+            val loose = screen.root()?.packageName?.toString() != Directions.MAPS
+            cards().mapNotNull { c ->
+                val about = c.node?.let { n -> screen.nodes(n).map { it.label() }.filter { it.isNotEmpty() && it != c.label } }.orEmpty()
+                val name = c.label.lineSequence().first().trim()
+                Shown(name.take(60), about).takeIf { (loose || about.isNotEmpty()) && name.any(Char::isLetter) && name.length > 2 && !mapButtons.matches(name) }
+            }.distinctBy { it.name }
+        }
+        var found = emptyList<Shown>()
+        screen.settle(limit) {
+            val ready = topic.isEmpty() || page().let { all -> Reading.read { all.any { it.label().contains(topic, true) } } }
+            if (ready) found = read()
+            found.isNotEmpty()
+        }
+        return found
+    }
+
+    /** The name on the page of one place: the last line of words above its Directions button. */
+    internal suspend fun placeTitle(): String? = page().let { all ->
+        Reading.read {
+            val button = all.filter { Regex("(?i)directions?").matches(it.label()) }.singleOrNull()?.rect() ?: return@read null
+            all.filter { !it.isEditable && it.rect().bottom <= button.top + 8 && it.label().any(Char::isLetter) && !mapButtons.matches(it.label()) && it.label().length in 3..80 }
+                .maxByOrNull { it.rect().height() * 100 + it.rect().top / 10 }?.label()
+        }
+    }
+
+    /** Distance and time of the route to [end], once the map shows them. */
+    internal suspend fun trip(end: String, old: PlaceQuestion.Companion.Trip?, limit: Long = 9000): PlaceQuestion.Companion.Trip? {
+        val key = end.split(' ', ',').firstOrNull { it.length > 2 }?.take(12).orEmpty()
+        var seen: PlaceQuestion.Companion.Trip? = null
+        val began = android.os.SystemClock.elapsedRealtime()
+        val good = screen.settle(limit) {
+            val labels = page().let { all -> Reading.read { all.map { it.label() } } }
+            seen = PlaceQuestion.trip(labels)
+            // The list that was open before also has distances on it. A route has a time and is new.
+            val sure = seen?.time != null && seen != old || android.os.SystemClock.elapsedRealtime() - began > 3500
+            seen != null && sure && labels.any { it.contains(key, true) }
+        }
+        return seen?.takeIf { good || it != old }
+    }
+
+    internal suspend fun tripNow() = page().let { all -> PlaceQuestion.trip(Reading.read { all.map { it.label() } }) }
+
     internal suspend fun directory(kind: String, limit: Int): List<Outreach.Place> {
         val found = linkedMapOf<String, Outreach.Place>()
         // A result has a rating or an address under its name. Tabs and chips only have a name.
