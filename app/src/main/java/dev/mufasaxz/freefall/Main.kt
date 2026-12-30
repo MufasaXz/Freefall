@@ -3298,13 +3298,21 @@ class Main : ComponentActivity() {
         if (page in talkPages) listenOnce()
     }
 
+    private fun liveSwitch(explained: String) {
+        switchRow("Live conversation", prefs.getBoolean("liveTalk", true)) {
+            prefs.edit().putBoolean("liveTalk", it).apply()
+            if (!it) sky.live?.end()
+        }
+        text(explained)
+    }
+
     private fun liveReady() =
         aiAvailable &&
             page == "home" &&
             !sky.muse.preferred &&
             prefs.getBoolean("liveTalk", true) &&
             SystemClock.elapsedRealtime() >= liveRest &&
-            CloudVoice().talks
+            (CloudVoice().talks || LiveChat.phone(sky) != null)
 
     private fun listenOnce() {
         if (example != null) heard("")
@@ -3997,11 +4005,7 @@ class Main : ComponentActivity() {
             text(disclosure)
             switchRow("Use $name for voice", CloudVoice.enabled) { CloudVoice.enable(it) }
             if (CloudVoice().talks) {
-                switchRow("Live conversation", prefs.getBoolean("liveTalk", true)) {
-                    prefs.edit().putBoolean("liveTalk", it).apply()
-                    if (!it) sky.live?.end()
-                }
-                text("After a mic tap, $name hears each sentence until you say stop or stay quiet for a minute. Silence isn’t sent.")
+                liveSwitch("After a mic tap, $name hears each sentence until you say stop or stay quiet for a minute. Silence isn’t sent.")
             }
             BluControl.live(this)?.let { live ->
                 button("Live voice and screen") { startActivity(live) }
@@ -4019,6 +4023,9 @@ class Main : ComponentActivity() {
             if (BluControl.accountName == "ChatGPT") {
                 text("${BluControl.keyModelName}  ·  Connected", 16, accent)
                 button("Change model") { startActivity(BluControl.models(this)) }
+                if (LiveChat.phone(sky) != null) {
+                    liveSwitch("After a mic tap, your phone’s speech service hears each sentence until you say stop or stay quiet for a minute. A Gemini key makes listening faster, because a ChatGPT plan can’t carry sound.")
+                }
                 button("Disconnect ChatGPT") {
                     BluControl.forgetProvider()
                     back()

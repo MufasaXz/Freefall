@@ -7,6 +7,8 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.os.SystemClock
 import dev.mufasaxz.freefall.control.CloudVoice
 import dev.mufasaxz.freefall.control.LiveTalk
+import dev.mufasaxz.freefall.control.LocalVoice
+import dev.mufasaxz.freefall.control.SpeechLanguage
 import dev.mufasaxz.freefall.control.SpeechFocus
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
@@ -22,6 +24,8 @@ internal class LiveChat(
     private val valid: () -> Boolean = { true },
     /** Speaks in Blu’s own voice, or calls the second argument when it can’t. */
     private val speak: (String, () -> Unit) -> Unit = { _, _ -> },
+    /** The phone’s own recogniser, for connections without a live model. Gives one sentence at a time. */
+    private val phone: ((LiveChat) -> suspend () -> String?)? = null,
     private val ended: (String) -> Unit,
 ) : LiveTalk.Owner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -29,6 +33,7 @@ internal class LiveChat(
     private var ear: LiveTalk? = null
     private var voice: LiveVoice? = null
     private var over = false
+    @Volatile private var leaving = false
     @Volatile private var active = 0L
 
     private var work: Job? = null
@@ -47,9 +52,9 @@ internal class LiveChat(
 
     /** False when this connection has no live model, so the usual microphone is used. */
     fun start(): Boolean {
-        val live = connect(this) ?: return false
-        ear = live
-        voice = LiveVoice(sky, LiveTalk.VOICE_RATE)
+        ear = connect(this)
+        if (ear == null && phone == null) return false
+        if (ear != null) voice = LiveVoice(sky, LiveTalk.VOICE_RATE)
         active = SystemClock.elapsedRealtime()
         focus.acquire()
         sky.show("Listening…")
@@ -59,7 +64,7 @@ internal class LiveChat(
     fun listen() {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { record() }
+                if (ear == null) follow(requireNotNull(phone)(this@LiveChat)) else withContext(Dispatchers.IO) { record() }
             } catch (_: Exception) {
                 ensureActive()
                 end("Microphone unavailable. Check Android mic access.")
@@ -85,7 +90,7 @@ internal class LiveChat(
     fun told(line: String): Boolean {
         if (over || !working) return false
         told.add(line)
-        return true
+        return ear != null
     }
 
     /** Lines from [Engine] belong to this work until it ends. */
@@ -100,16 +105,30 @@ internal class LiveChat(
 
     override fun ready() = onMain { opened = true }
 
-    override fun heard(words: String) = onMain {
+    override fun heard(words: String) = onMain { take(words) }
+
+    private fun take(words: String) {
         active = SystemClock.elapsedRealtime()
         ignored = echoed(words)
-        if (ignored) return@onMain
+        if (ignored) return
         this.words = words
         val clean = Commands.clean(words).trimEnd('.', '!', '?', ',', '।')
         when {
-            clean in HANG_UP -> end("")
+            clean in HANG_UP -> leave()
             clean in Commands.stop || clean in STOP -> halt()
             else -> sky.show(words)
+        }
+    }
+
+    /** Nothing more is heard, but what was asked for is still finished. */
+    private fun leave() {
+        ignored = true
+        leaving = true
+        ear?.close()
+        sky.level = 0f
+        scope.launch {
+            work?.join()
+            end("")
         }
     }
 
@@ -123,8 +142,10 @@ internal class LiveChat(
         if (quiet) end("") else sky.show("Stopped.")
     }
 
-    override fun act(id: String, steps: List<String>) = onMain {
-        if (ignored) return@onMain
+    override fun act(id: String, steps: List<String>) = onMain { begin(id, steps) }
+
+    private fun begin(id: String, steps: List<String>) {
+        if (ignored) return
         val spoken = words
         val before = work
         work = scope.launch {
@@ -206,6 +227,71 @@ internal class LiveChat(
         return said.any { (time, line) -> now - time < 20_000 && Echo.of(heard, line) }
     }
 
+    /** One sentence after another with the phone’s recogniser. Blu answers in its own voice. */
+    private suspend fun follow(sentence: suspend () -> String?) {
+        opened = true
+        val audio = sky.getSystemService(AudioManager::class.java)
+        var failed = 0
+        while (true) {
+            // Words from Blu, a song or a video are not the person’s.
+            while (sky.speaking || audio.isMusicActive || reviewing()) {
+                if (idle()) return end("")
+                delay(80)
+            }
+            if (idle()) return end("")
+            val from = SystemClock.elapsedRealtime()
+            val said = sentence()
+            if (said.isNullOrBlank()) {
+                failed = if (SystemClock.elapsedRealtime() - from < 500) failed + 1 else 0
+                if (failed >= 4) return end("Listening stopped. Tap the mic to try again.")
+                delay(200)
+                continue
+            }
+            failed = 0
+            take(Commands.tapRequest(said, sky.wake).ifBlank { said })
+            if (leaving) return
+            begin("", listOf(words))
+            delay(120)
+        }
+    }
+
+    private fun idle() = SystemClock.elapsedRealtime() - active > QUIET && !working && !busy()
+
+    private suspend fun sentence(phone: LocalVoice): String? = suspendCancellableCoroutine { next ->
+        var early: Job? = null
+        fun done(words: String?) {
+            early?.cancel()
+            sky.level = 0f
+            if (next.isActive) next.resumeWith(Result.success(words))
+        }
+        next.invokeOnCancellation {
+            early?.cancel()
+            phone.cancel()
+        }
+        phone.start(
+            object : LocalVoice.Feedback {
+                override fun ready() {
+                    if (!working) sky.show("Listening…")
+                }
+
+                override fun level(rmsDb: Float) {
+                    sky.level = ((rmsDb + 2) / 12).coerceIn(0f, 1f)
+                }
+
+                override fun processing() = Unit
+            },
+            { words ->
+                active = SystemClock.elapsedRealtime()
+                if (!working) sky.show(words)
+                // A finished command starts now instead of after the service’s own long pause.
+                early?.cancel()
+                early = QuickEnd.wait(words)?.let { pause -> scope.launch { delay(pause); phone.finish() } }
+            },
+            { done(it) },
+            { done(null) },
+        )
+    }
+
     private suspend fun record() {
         check(sky.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         val bytes = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -234,6 +320,7 @@ internal class LiveChat(
             var last = SystemClock.elapsedRealtime()
             while (true) {
                 currentCoroutineContext().ensureActive()
+                if (leaving) return
                 val n = mic.read(data, 0, data.size, AudioRecord.READ_NON_BLOCKING)
                 val now = SystemClock.elapsedRealtime()
                 check(n >= 0 && valid())
@@ -265,7 +352,7 @@ internal class LiveChat(
                     frames?.again()
                     plain = SpeechBoundary()
                 }
-                if (now - active > QUIET && withContext(Dispatchers.Main) { !working && !busy() }) {
+                if (now - active > QUIET && withContext(Dispatchers.Main) { idle() }) {
                     withContext(Dispatchers.Main) { end("") }
                     return
                 }
@@ -280,6 +367,18 @@ internal class LiveChat(
     }
 
     companion object {
+        /** Null when a connected assistant already hears by itself, or the phone has no speech service. */
+        fun phone(sky: Sky): ((LiveChat) -> suspend () -> String?)? {
+            if (android.os.Build.VERSION.SDK_INT < 31 || CloudVoice.enabled || !sky.prefs.getBoolean("androidSpeech", true)) return null
+            if (dev.mufasaxz.freefall.control.BluControl.accountName == null) return null
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(sky)) return null
+            return { chat ->
+                val voice = LocalVoice(sky, network = true, backup = true)
+                voice.language = requireNotNull(SpeechLanguage.parse(if (sky.indianEnglish) "en-IN" else "en-US"));
+                { chat.sentence(voice) }
+            }
+        }
+
         private const val RATE = 16000
         private const val QUIET = 60_000L
         private const val LIMIT = 45_000L

@@ -71,6 +71,21 @@ class LiveChatTest {
     }
 
     @Test
+    fun withoutALiveModelThePhoneListensSentenceAfterSentence() = shop { phone, app, _ ->
+        val lines = ArrayDeque(listOf("search mug", "add the first one to cart", "checkout karo", "goodbye"))
+        var ended: String? = null
+        val talk = LiveChat(phone.sky, { null as LiveTalk? }, phone = { { delay(700); lines.removeFirstOrNull() } }) { ended = it }
+        phone.sky.live = talk
+        assertTrue(talk.start())
+        talk.listen()
+        var ticks = 0
+        while (ended == null && ticks++ < 4000) phone.tick()
+        assertEquals("", ended)
+        assertEquals("checkout", app.where)
+        assertEquals(1, app.cart.size)
+    }
+
+    @Test
     fun onlyThePersonConfirms() = shop { phone, app, say ->
         phone.sky.prefs.edit().putBoolean("review", true).commit()
         val (line, aloud) = say("message Maya", listOf("send a message to Maya on WhatsApp saying hello"))

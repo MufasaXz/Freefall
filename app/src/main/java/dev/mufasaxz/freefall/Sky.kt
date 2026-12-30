@@ -785,7 +785,7 @@ class Session : Service() {
         if (sky.live != null || !sky.unlocked || Build.VERSION.SDK_INT < 31) return
         val client = dev.mufasaxz.freefall.control.CloudVoice()
         lateinit var next: LiveChat
-        next = LiveChat(sky, client::talk, client::validRecording, replies::answer) { endLive(next, it) }
+        next = LiveChat(sky, client::talk, client::validRecording, replies::answer, if (client.talks) null else LiveChat.phone(sky)) { endLive(next, it) }
         // The wake phrase gives up the microphone first.
         dev.mufasaxz.freefall.control.CloudVoice.microphone(next, true)
         sky.live = next

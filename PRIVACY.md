@@ -19,7 +19,8 @@ Freefall has no account, no ads and no analytics of its own. There is no Freefal
 | Ask for a route or a song | The place or the song name | Google Maps, YouTube or the music app you named |
 | Ask Blu to message, call or share | What you asked it to send | The app and person you named |
 | Use a linked phone | Commands and files you request | That phone, over your own Wi-Fi or Nearby link |
-| Tap the mic with **Live conversation** on | Each sentence you speak until you say stop or stay quiet for a minute, and how each step went. Silence stays on the phone | Google, through your Gemini key |
+| Tap the mic with **Live conversation** on | Each sentence you speak until you say stop or stay quiet for a minute, and how each step went. Silence stays on the phone | Google, through your Gemini key. Without one, Android’s speech service |
+| Speak to floating Blu with a ChatGPT plan connected | The words so far and the screen’s text, while Agent mode is on, so the plan is ready sooner | OpenAI |
 | Turn on offline voice | A download request | The host of the voice files |
 
 Provider keys and sign-ins are saved on your phone, encrypted with Android Keystore, so they survive restarts and updates. They are left out of backups, and disconnecting a provider removes its saved key. Muse pairing details are protected with Android Keystore. Google’s Nearby and on-device text recognition libraries can send Google their own diagnostics under Google’s privacy policy. Each AI provider handles your requests under its own policy.
