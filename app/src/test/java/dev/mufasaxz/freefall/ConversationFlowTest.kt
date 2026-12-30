@@ -538,7 +538,7 @@ class ConversationFlowTest {
     fun whatsappRecoversFromAnUnchangedFocusedSearchFieldAndSharesTheLastReply() =
         conversation(
             Apps.WA,
-            "send this mesaage to daniel on whats",
+            "send this message to daniel on whats",
             "Daniel",
             false,
             searchFirst = true,

@@ -55,10 +55,6 @@ object Apps {
             "ig" to "instagram",
             "phonepay" to "phonepe",
             "phonep" to "phonepe",
-            "trailnodes" to "trailnotes",
-            "trailnotz" to "trailnotes",
-            "trailnoted" to "trailnotes",
-            "trailnots" to "trailnotes",
             "terminus" to "termius",
             "termus" to "termius",
             "termious" to "termius",
@@ -77,7 +73,6 @@ object Apps {
             "filesbygoogle" to "files",
             "fikes" to "files",
             "playstore" to "googleplaystore",
-            "chessthree" to "chess3",
             "twitter" to "x",
             "fb" to "facebook",
             "googlemessages" to "messages",
@@ -106,6 +101,10 @@ object Apps {
                 "myntra" to Shop.MYNTRA.pkg,
                 "meesho" to Shop.MEESHO.pkg,
             )
+
+    private val digits =
+        listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine").withIndex().associate { it.value to it.index + 1 }
+    private val lastNumber = Regex("(?i) (${digits.keys.joinToString("|")})$")
 
     fun canonical(raw: String): String {
         val name = key(raw)
@@ -178,6 +177,8 @@ object Apps {
             if (key(spoken) == "whatsapp") "whatsapp"
             else key(spoken.replace(Regex("(?i) (?:app|application)$"), ""))
         if (raw.isEmpty()) return emptyList()
+        // “Chess three” is how “Chess 3” is said.
+        val counted = key(spoken.replace(lastNumber) { " " + digits.getValue(it.groupValues[1].lowercase()) })
         val q = if (raw == "whats" && choices.none { it.pkg == WA }) raw else canonical(raw)
         val scored =
             choices.mapNotNull {
@@ -186,7 +187,7 @@ object Apps {
                     when {
                         spoken.contains('.') && spoken.equals(it.pkg, true) -> 120
                         packages[q] == it.pkg -> 110
-                        raw == label -> 105
+                        raw == label || counted == label -> 105
                         q == label -> 100
                         q == "files" && (it.pkg in managers || canonical(label) == q) -> 97
                         q == "dolbyatmos" && (it.pkg in audioPanels || canonical(label) == q) -> 97
@@ -653,7 +654,7 @@ object Requests {
                     direct[1].lowercase() in setOf("send", "post", "text", "msg", "message"),
             )
         }
-        // "Open Telegram and Tides channel and type hello" omits the second "open".
+        // "Open Telegram and News channel and type hello" omits the second "open".
         // Supply it only for a named chat, never for another app or an arbitrary verb.
         val implied =
             Regex(
