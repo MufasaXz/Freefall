@@ -1950,7 +1950,7 @@ class Main : ComponentActivity() {
         val known = prefs.getBoolean("setup", false)
         val white = Color.WHITE
         val soft = 0xffc4bfd3.toInt()
-        val bot = BluIntro(this).apply { onReaction = ::tickleLine }
+        val bot = BluIntro(this).apply { onReaction = ::tickleLine; activityTalks = { oneShot?.speaking == true } }
         art = bot
         content.addView(
             narrationControl(white),
@@ -2060,6 +2060,7 @@ class Main : ComponentActivity() {
         content.addView(
             BluIntro(this, false).apply {
                 onReaction = ::tickleLine
+                activityTalks = { oneShot?.speaking == true }
                 this@Main.art = this
                 lesson = index + 1
                 tip = hint
@@ -4158,7 +4159,7 @@ class Main : ComponentActivity() {
                         else View.VISIBLE
                     setOnClickListener { showPage("providers") }
                 }
-        art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine }
+        art = BluIntro(this, false, chat = true).apply { onReaction = ::tickleLine; activityTalks = { oneShot?.speaking == true } }
         // Blu fills the spare height, and gives it up for the keyboard or a longer message.
         content.addView(art, LinearLayout.LayoutParams(-1, dp(104), 1f))
         caption =

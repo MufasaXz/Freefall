@@ -73,4 +73,18 @@ class TickleTest {
             assertEquals(118f, ry, .01f)
         }
     }
+
+    /** Only Blu is ticklish. The machine threatens, and never says the same thing twice in a row. */
+    @Test
+    fun theMachineAnswersPokesWithThreats() {
+        val game = Tickle(machine = true)
+        val said = mutableListOf<String>()
+        repeat(3) { round ->
+            repeat(8) { game.tap(round * 100f + .2f * it, it >= 3) }
+            said += generateSequence { game.next() }.map { it.words }
+        }
+        assertEquals(Tickle.threats.map { it.first }, said)
+        assertTrue(said.none { Regex("(?i)tickl|ha ha|hee|giggl").containsMatchIn(it) })
+        assertTrue(Tickle.threats.all { it.second in 3000L..7200L })
+    }
 }

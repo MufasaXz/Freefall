@@ -10,6 +10,8 @@ class BluFigure(private val context: Context) {
 
     /** Shows one character whatever is chosen, for the page where the person picks. */
     var core: Boolean? = null
+    /** The machine character is drawn instead of Blu. */
+    val machine get() = core ?: NeuralCore.chosen
     private val neural by lazy { NeuralCore() }
 
     private fun part(id: Int) =
@@ -63,13 +65,13 @@ class BluFigure(private val context: Context) {
         held: ((Canvas) -> Unit)? = null
     ) {
         if (size <= 0f || alpha <= 0f) return
-        if (core ?: NeuralCore.chosen) {
+        if (machine) {
             val layer = canvas.save()
             if (alpha < 1f) canvas.saveLayerAlpha(x - size, y - size, x + size, y + size, (alpha * 255).roundToInt())
             canvas.translate(x + pose.lean * size / 160, y - pose.lift * size / 160)
             canvas.rotate(pose.roll)
             canvas.scale(1 - pose.stretch * .65f, 1 + pose.stretch)
-            neural.draw(canvas, 0f, 0f, size * .45f, pose.effort, pose.voice, pose.gazeX * .05f)
+            neural.draw(canvas, 0f, 0f, size * .45f * (1 + pose.core.loom), pose.effort, pose.voice, pose.gazeX * .05f, pose.core)
             canvas.restoreToCount(layer)
             held?.invoke(canvas)
             return

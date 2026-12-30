@@ -134,6 +134,12 @@ class VoiceChoiceTest {
         }
         assertEquals(10, earned.size)
         for (line in earned) assertTrue(line, Recordings.has(sky, "cute", line))
+        for ((line) in Tickle.threats) assertTrue(line, Recordings.has(sky, "ultron", line))
+        for (words in listOf("hello", "thanks", "how are you", "are you listening", "bye"))
+            for (turn in 0..2) for ((voice, machine) in listOf("cute" to false, "ultron" to true)) {
+                val line = requireNotNull(ChatIntent.shortReply(words, machine, turn))
+                assertTrue("$voice: $line", Recordings.has(sky, voice, line))
+            }
         assertFalse(Recordings.has(sky, "cute", "Something new"))
     }
 }

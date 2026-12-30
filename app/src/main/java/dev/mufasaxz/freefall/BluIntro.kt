@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import dev.mufasaxz.freefall.control.BluFigure
 import dev.mufasaxz.freefall.control.BluPose.Move
+import dev.mufasaxz.freefall.control.CoreMood
 import kotlin.math.*
 
 /** All keyframes use elapsed seconds. The display supplies the frame cadence. */
@@ -72,7 +73,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             sceneAt = if (start < 0) 0f else elapsed()
             if (next != null) endPlay()
             isClickable = next == null
-            if (next == null) contentDescription = "Tap Blu for another move"
+            if (next == null) contentDescription = idleHint
         }
         if (next == ActivityArt.DOWNLOAD && progress == 100 && (activity != next || percent != 100))
             completedAt = if (start < 0) 0f else elapsed()
@@ -235,15 +236,20 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
 
     private val sky = c.applicationContext as Sky
     private val density = resources.displayMetrics.density
+    private val idleHint = sky.named("Tap Blu for another move")
     internal var timeline: (() -> Float)? = null
     private var start = -1L
     private var tapped = -20f
-    private val tickle = Tickle()
+    private val tickle by lazy { Tickle(figure.machine) }
+    /** How far his face is out while he talks. */
+    private var talking = 0f
     private var reactionStart = -20f
     internal var onReaction: ((String) -> Unit)? = null
     internal var line: Tickle.Line? = null
         private set
 
+    /** Set by the page, which has a voice of its own for guidance. */
+    internal var activityTalks: () -> Boolean = { false }
     private val followUp = Runnable { nextLine() }
 
     private fun nextLine() {
@@ -260,7 +266,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         }
             ?: run {
                 tickle.finished(elapsed())
-                contentDescription = if (lesson != 0) tip else "Tap Blu for another move"
+                contentDescription = if (lesson != 0) tip else idleHint
             }
         invalidate()
     }
@@ -270,7 +276,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         removeCallbacks(followUp)
         if (line != null) {
             line = null
-            contentDescription = if (lesson != 0) tip else "Tap Blu for another move"
+            contentDescription = if (lesson != 0) tip else idleHint
             invalidate()
         }
     }
@@ -293,6 +299,14 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
 
     /** Blu squishes under a finger, reaches for it, then wobbles like jelly when it lifts. */
     private fun squish(pose: dev.mufasaxz.freefall.control.BluPose, age: Float, x: Float, y: Float) {
+        if (figure.machine) {
+            // Nothing about him is soft. The grains draw back from the finger instead.
+            val r = (size * .45f).coerceAtLeast(1f)
+            pose.core.press = press
+            pose.core.touchX = (fingerX - x) / r
+            pose.core.touchY = (fingerY - y) / r
+            return
+        }
         val since = age - released
         if (!holding && since in 0f..1.1f)
             pose.stretch += .1f * exp(-4.6f * since) * sin(since * 19f)
@@ -343,7 +357,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
     }
 
     init {
-        contentDescription = "Tap Blu for another move"
+        contentDescription = idleHint
         isFocusable = true
         isClickable = true
     }
@@ -407,10 +421,21 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         return super.onTouchEvent(event)
     }
 
+    /** The machine never rests for long. A tap brings his next move at once. */
+    private fun restless(since: Float, weight: Float) {
+        val acts = CoreMood.Act.entries
+        val core = figure.pose.core
+        if (moveIndex >= 0 && since < acts[moveIndex % acts.size].seconds) return core.play(acts[moveIndex % acts.size], since)
+        if (moveIndex < 0 && greeting && since < 6f) return core.play(CoreMood.Act.GLARE, since - 1.9f)
+        val time = since - 7f
+        if (time > 0f) core.play(acts[((time / 10f).toInt() * 3 + moveIndex + 1) % acts.size], time % 10f, weight)
+    }
+
     private fun gesture(age: Float, weight: Float) {
         val pose = figure.pose
         // Keep spontaneous gestures well apart, even after an interruption.
         val since = if (moveIndex < 0) age else age - tapped
+        if (figure.machine) return restless(since, weight)
         if (moveIndex >= 0 && since < 18f) {
             pose.play(Move.entries[moveIndex], since)
             return
@@ -566,13 +591,29 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             pose.roll += 2.8f * listening * sin(t * 4)
             pose.rightY -= 3 * listening * sin(t * 4)
             if (reaction != null) {
-                pose.react(reaction.reaction, reactionAge, reaction.millis / 1000f)
+                if (figure.machine) pose.core.threaten(reaction.reaction.ordinal, reactionAge, reaction.millis / 1000f)
+                else pose.react(reaction.reaction, reactionAge, reaction.millis / 1000f)
                 if (animate && age - tapped < .2f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .2f))
             } else if (animate && !motion.visible) {
                 gesture(age, 1 - maxOf(thought, listening, attention))
                 if (age - tapped < .22f)
                     pose.blend(previous, 1 - Arrival.ease((age - tapped) / .22f))
+            }
+            if (figure.machine) {
+                // His face stays out from one line to the next and only falls apart after the last.
+                val speaks = reaction != null || sky.speaking || activityTalks()
+                talking += ((if (speaks) 1f else 0f) - talking) * (if (animate) 1 - exp(-step * (if (speaks) 5f else 2.6f)) else 1f)
+                val mood = pose.core
+                if (talking > .01f) {
+                    mood.mask = max(mood.mask, CoreMood.step(talking * 1.04f))
+                    mood.anger = max(mood.anger, .25f * talking)
+                    if (reaction == null) {
+                        mood.jaw = max(mood.jaw, (if (speaks) talking else 0f) * CoreMood.speech(t))
+                        mood.yaw += .1f * talking * sin(t * .7f)
+                    }
+                }
+                mood.rings = max(mood.rings, .8f * thought)
             }
             press += ((if (holding) 1f else 0f) - press) * (if (animate) 1 - exp(-step * 16f) else 0f)
             if (animate && !motion.visible) squish(pose, age, x, y)
@@ -587,7 +628,7 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             if (!motion.visible && (listening > .01f || thought > .01f)) signals(canvas, t, x, y)
         }
         if (animate && age - lastTouch in 0f..0.82f) touchRipple(canvas, age - lastTouch)
-        if (reaction != null) bubble(canvas, reactionAge, x, y - size * .53f, reaction)
+        if (reaction != null) bubble(canvas, reactionAge, x, y - size * (if (figure.machine) .6f else .53f), reaction)
         else if (greeting && t >= BUBBLE) speech(canvas, t - BUBBLE, x, y - size * .57f)
         else if (lesson != 0 && tip.isNotBlank()) bubble(canvas, age, x, y - size * .54f)
     }
@@ -611,7 +652,26 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         paint.alpha = 255
     }
 
+    /** Splinters of light instead of Blu’s bubbles. */
+    private fun splinters(canvas: Canvas, time: Float) {
+        paint.strokeCap = Paint.Cap.ROUND
+        repeat(14) { i ->
+            val u = ((time - i % 4 * .018f) / .62f).coerceIn(0f, 1f)
+            val pulse = (1 - u) * (1 - u)
+            val angle = i * 2.4f
+            val far = density * (22f + i % 5 * 9) * (1 - pulse)
+            val long = density * (5f + i % 3 * 4) * (1 - u)
+            paint.color = if (i % 3 == 0) 0xffffe0c4.toInt() else 0xffff5a34.toInt()
+            paint.alpha = (235 * pulse).toInt()
+            paint.strokeWidth = density * (1.1f + i % 2 * .7f)
+            canvas.drawLine(touchX + cos(angle) * far, touchY + sin(angle) * far, touchX + cos(angle) * (far + long), touchY + sin(angle) * (far + long), paint)
+        }
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.alpha = 255
+    }
+
     private fun touchRipple(canvas: Canvas, time: Float) {
+        if (figure.machine) return splinters(canvas, time)
         paint.style = Paint.Style.FILL
         repeat(11) { i ->
             val u = ((time - i % 4 * .023f) / .74f).coerceIn(0f, 1f)
@@ -726,10 +786,13 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
             else Arrival.ease(beat / .36f)
         paint.textSize = 13.5f * density
         val available = width - 32 * density
-        if (paint.measureText(words) > available)
-            paint.textSize *= available.coerceAtLeast(1f) / paint.measureText(words)
-        val w = paint.measureText(words) + density * 27
-        val h = 34 * density
+        // A long line stands in two rows instead of shrinking.
+        val middle = if (paint.measureText(words) <= available) -1 else words.indices.filter { words[it] == ' ' }.minByOrNull { abs(it - words.length / 2) } ?: -1
+        val rows = if (middle < 0) listOf(words) else listOf(words.take(middle), words.drop(middle + 1))
+        val widest = rows.maxOf(paint::measureText)
+        if (widest > available) paint.textSize *= available.coerceAtLeast(1f) / widest
+        val w = rows.maxOf(paint::measureText) + density * 27
+        val h = (if (rows.size > 1) 52 else 34) * density
         c.save()
         c.translate(width * .5f, maxOf(h * .55f, y - h * .67f))
         val pop = .87f + .13f * a + .033f * exp(-((beat - .39f) * 14).pow(2))
@@ -746,7 +809,8 @@ constructor(c: Context, private val greeting: Boolean = true, private val chat: 
         paint.style = Paint.Style.FILL
         paint.color = if (greeting || chat && palette.dark) Color.WHITE else accent
         paint.alpha = (a * 255).toInt()
-        c.drawText(words, 0f, -(paint.ascent() + paint.descent()) * .5f, paint)
+        val base = -(paint.ascent() + paint.descent()) * .5f
+        rows.forEachIndexed { i, row -> c.drawText(row, 0f, base + (i - (rows.size - 1) / 2f) * paint.textSize * 1.32f, paint) }
         c.restore()
     }
 }

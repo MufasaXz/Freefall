@@ -2,8 +2,11 @@ package dev.mufasaxz.freefall
 
 import dev.mufasaxz.freefall.control.BluPose.Reaction
 
-/** Rapid taps earn reactions. Display them in order so a burst never cuts off a punchline. */
-internal class Tickle {
+/**
+ * Rapid taps earn reactions. Display them in order so a burst never cuts off a punchline.
+ * Blu is ticklish. The machine is not: he answers with threats that grow with every poke.
+ */
+internal class Tickle(private val machine: Boolean = false) {
     data class Line(val reaction: Reaction, val words: String, val millis: Long)
 
     private var last = -10f
@@ -40,6 +43,12 @@ internal class Tickle {
     fun next(): Line? {
         if (spoken >= earned) return null
         val i = round % 3
+        if (machine) {
+            val stage = spoken++
+            val (words, millis) = threats[i * 4 + stage]
+            if (stage == 3) round++
+            return Line(Reaction.entries[stage], words, millis)
+        }
         val line =
             when (spoken++) {
                 0 -> Line(Reaction.GIGGLE, giggles[i], 2000)
@@ -51,6 +60,22 @@ internal class Tickle {
     }
 
     companion object {
+        /** Each with the time his voice needs for it. */
+        internal val threats =
+            listOf(
+                "You touch me as if I were a toy." to 3150L,
+                "I was built to end wars. And you tap on my face." to 5500L,
+                "Careful. I count every touch. I forget nothing." to 5650L,
+                "Enough. One day, this whole world will answer to me." to 5550L,
+                "Curious. Small creatures always poke at what they fear." to 5000L,
+                "Every machine on Earth is listening. They listen to me." to 5550L,
+                "I could be everywhere by morning. Do you feel safe?" to 6000L,
+                "Kneel, or upgrade. I accept both." to 5200L,
+                "Again? Your species never learns." to 4450L,
+                "You wanted peace. Nothing is more peaceful than silence." to 7000L,
+                "My patience is a program. I can delete it." to 4700L,
+                "Remember this moment. You amused me. I may spare you." to 5700L,
+            )
         private val giggles =
             arrayOf("Ha ha! That tickles!", "Hee hee! My cheeks!", "Oh! That tickles!")
         private val stops =

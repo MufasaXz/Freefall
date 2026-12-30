@@ -32,8 +32,11 @@ class BluPose {
     /** How hard it is thinking, and how much sound it hears. */
     var effort = 0f
     var voice = 0f
+    /** The same moment for the machine character, who has no hands. */
+    val core = CoreMood()
 
     fun reset() {
+        core.reset()
         leftX = 20f
         leftY = 118f
         rightX = 140f
@@ -68,6 +71,7 @@ class BluPose {
         openRight += (other.openRight - openRight) * weight
         pout += (other.pout - pout) * weight
         grin += (other.grin - grin) * weight
+        core.blend(other.core, weight)
     }
 
     private fun ease(value: Float): Float {
@@ -102,6 +106,7 @@ class BluPose {
         ease((t - start) / (top - start)) * ease((end - t) / (end - leave))
 
     fun play(move: Move, seconds: Float, weight: Float = 1f) {
+        core.play(CoreMood.Act.entries[move.ordinal % CoreMood.Act.entries.size], seconds, weight)
         val t = seconds / move.seconds
         if (t <= 0f || t >= 1f || weight <= 0f) return
         val envelope = beat(t, 0f, .24f, .74f, 1f) * weight
