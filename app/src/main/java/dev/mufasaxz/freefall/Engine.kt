@@ -668,10 +668,14 @@ class Engine(private val sky: Sky) {
         if (source != null) remoteOwner = mesh?.peers?.get(source)
         val s = Commands.clean(text)
         val deviceAction = DeviceControls.parse(text)
-        if (!sky.guide && numbering == null && deviceAction == null && Capture.parse(text) == null)
+        if (!sky.guide && numbering == null && deviceAction == null && Capture.parse(text) == null) {
+            if (!fromPeer) here(input, prices != null)?.let {
+                return clicks(it)
+            }
             (ClickTask.parse(input) ?: ClickTask.parse(text))?.let {
                 return clicks(it)
             }
+        }
         if (!sky.guide) {
             if (deviceAction is DeviceControls.Level) {
                 val ui = sky.ui
@@ -2379,6 +2383,8 @@ class Engine(private val sky: Sky) {
             if (other != null) return launch(other, "Opening $name.")
         }
         if (matches.isEmpty()) Errand.section(name, ::ordinaryApp)?.let { return clicks(it) }
+        // Nothing is called that, so it may be a page of the app in front.
+        if (matches.isEmpty() && screen != null && remoteOwner == null && roaming(front())) Here.go(name)?.let { return clicks(it) }
         val app =
             matches.singleOrNull()
                 ?: return notFound(
@@ -2623,6 +2629,40 @@ class Engine(private val sky: Sky) {
             next,
         )
 
+    /** An app that Blu may look around in: not the launcher, a chat, or one with a careful path of its own. */
+    private fun roaming(pkg: String?) =
+        pkg != null && pkg != sky.packageName && pkg != home() && "launcher" !in pkg && !Commands.protectedPackage(pkg) &&
+            pkg !in SocialApps.chats && pkg != Apps.INSTAGRAM && pkg != "com.google.android.youtube" && pkg != "com.android.systemui"
+
+    /** The app that is in front, or the one behind Freefall when the request was typed there. */
+    private fun front(): String? = root?.packageName?.toString()
+
+    /** Does the page in front sell things? A cart in a corner or a few prices give it away. */
+    private fun shopping(): Boolean {
+        val service = screen ?: return false
+        val page = root ?: return false
+        var prices = 0
+        return service.nodes(page).any { n ->
+            val label = n.label()
+            if (label.length < 24 && Here.priced(label)) prices++
+            prices > 1 || label.length < 24 && Here.shelfLabel(label)
+        }
+    }
+
+    /** “Add this in cart”, “isko cart mein daal do”, “go to checkout”: about the app in front, or one that is named. */
+    private fun here(input: String, card: Boolean): ClickTask? {
+        if (screen == null || input.length > 300) return null
+        // The prices on Blu’s own card are meant while it is up.
+        if (card && (Shopping.parse(input) != null || Shopping.rupeeChoice(input) != null)) return null
+        val pkg = front()
+        val open = roaming(pkg)
+        val shop = open && shopping()
+        val task = Here.parse(input, shop, ::ordinaryApp) ?: return null
+        if (task.steps.first() is ClickTask.Launch) return task
+        // These shops have a way of their own to compare and choose.
+        return task.takeIf { open && (Shop.entries.none { it.pkg == pkg } || Shopping.parse(input) == null) }
+    }
+
     /** “Click on this, then on that” in any app or website. Floating Blu becomes the pointer. */
     private fun clicks(request: ClickTask) {
         val service =
@@ -2678,8 +2718,14 @@ class Engine(private val sky: Sky) {
         sequence =
             scope.launch {
                 try {
-                    if (target != null && old != target)
-                        service.settle(9000) { root?.packageName?.toString() == target }
+                    if (target != null && old != target) {
+                        fun there() = root?.packageName?.toString() == target
+                        // A sign-in sheet or a question can cover the app before it is ever seen.
+                        if (service.settle(9000) { there() || service.covered() } && !there()) {
+                            service.clearTop()
+                            service.settle(4000) { there() }
+                        }
+                    }
                     status(Clicker(sky, service, asked, if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
                 } catch (e: Clicker.Lost) {
                     // Once a message is part of the request, only the person decides how it goes on.

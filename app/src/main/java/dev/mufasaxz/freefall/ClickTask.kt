@@ -45,8 +45,20 @@ internal data class ClickTask(val steps: List<Step>) {
     /** The keys of a calculator or a number pad, one by one. [fresh] clears what was there. */
     data class Keys(val signs: List<String>, val fresh: Boolean) : Step
 
-    /** Turns something on or off, and leaves it alone when it already is. */
-    data class Switch(val name: String, val on: Boolean) : Step
+    /** Turns something on or off, and leaves it alone when it already is. [hunt] looks through the app’s settings too. */
+    data class Switch(val name: String, val on: Boolean, val hunt: Boolean = false) : Step
+
+    /** A part of the app that goes by one of [labels], in sight or behind its account page or menu. */
+    data class Go(val title: String, val labels: List<String>) : Step
+
+    /** Opens one of the things in the list: by its place, or the one with the lowest price. */
+    data class Choose(val order: Int, val cheapest: Boolean) : Step
+
+    /** Up to the page where the order is checked. Paying stays with the person. */
+    data object Checkout : Step
+
+    /** Takes [name], or the only thing there, out of the cart. */
+    data class Remove(val name: String, val place: String) : Step
 
     /** “Start the stopwatch”: a button with those words, or Start on the page called Stopwatch. */
     data class Do(val verb: String, val thing: String) : Step
@@ -59,8 +71,8 @@ internal data class ClickTask(val steps: List<Step>) {
     /** An empty name means the person whose page is open. */
     data class Unfollow(val name: String) : Step
 
-    /** Finds [name], opens it and puts it in the cart. It never goes on to pay. */
-    data class Add(val name: String, val place: String) : Step
+    /** Finds [name], or what [order] and [cheapest] point at, opens it and puts it in the cart. It never goes on to pay. */
+    data class Add(val name: String, val place: String, val order: Int = 0, val cheapest: Boolean = false) : Step
 
     companion object {
         private val join =
@@ -546,7 +558,7 @@ internal class Clicker(
                 // The last step already waited for its page, so only let it settle.
                 if (i > 0) screen.awaitUpdate(70)
                 when (step) {
-                    is ClickTask.Click -> {
+                    is ClickTask.Click -> if (step.kind == ClickTask.Kind.TAP && Here.alias(step.name) != null) go(ClickTask.Go(step.name, Here.alias(step.name)!!.labels.toList())) else {
                         // With words already in the box, the Search button means “run it”.
                         if (step.kind == ClickTask.Kind.TAP && ClickTask.searches(step.name)) {
                             // The page may hide its search, or need two presses to reach the box.
@@ -575,9 +587,13 @@ internal class Clicker(
                         // The app was opened with the question, so its answers are on the way.
                         else until(5000, 1500) { cards().isNotEmpty() || look(ClickTask.Click(searched)).isNotEmpty() }
                     is ClickTask.Visit -> visit(step.name)
-                    is ClickTask.Add -> add(step.name, step.place)
+                    is ClickTask.Add -> add(step)
+                    is ClickTask.Go -> go(step)
+                    is ClickTask.Choose -> choose(step.order, step.cheapest)
+                    ClickTask.Checkout -> checkout()
+                    is ClickTask.Remove -> remove(step)
                     is ClickTask.Keys -> keys(step.signs, step.fresh)
-                    is ClickTask.Switch -> switch(step.name, step.on)
+                    is ClickTask.Switch -> switch(step.name, step.on, step.hunt)
                     is ClickTask.Do -> perform(step.verb, step.thing)
                     is ClickTask.Play -> play(step.name)
                     ClickTask.Close -> close()
@@ -599,7 +615,14 @@ internal class Clicker(
         if (unseen.isNotEmpty() && task.steps.last().let { it is ClickTask.Click || it is ClickTask.Play || it is ClickTask.Do } && ClickTask.once(unseen)) return "I pressed ${unseen.take(40)}, but the page didn’t change."
         return when (val last = task.steps.last()) {
             is ClickTask.Send -> "Sent."
-            is ClickTask.Add -> "Added to your ${last.place}. Please check it before you order."
+            is ClickTask.Add ->
+                if (known) "It’s already in your ${last.place}."
+                else if (unseen.isNotEmpty()) "I pressed ${unseen.take(40)}. Please check your ${last.place}."
+                else "Added to your ${last.place}. Please check it before you order."
+            is ClickTask.Go -> if (known) "You’re already there." else "Here’s ${last.title}."
+            is ClickTask.Choose -> "Opened ${chosen.ifEmpty { "it" }.take(60)}."
+            is ClickTask.Remove -> "Removed from your ${last.place}."
+            ClickTask.Checkout -> "You’re at checkout. Check the details and pay yourself."
             is ClickTask.Unfollow -> "Unfollowed."
             is ClickTask.Search -> "I entered your search."
             is ClickTask.Follow -> if (known) "You already follow them." else "Followed."
@@ -612,6 +635,7 @@ internal class Clicker(
 
     private var typed = ""
     private var answer = ""
+    private var chosen = ""
     private var known = false
     private var searched = asked
 
@@ -667,7 +691,6 @@ internal class Clicker(
         } else if (node != null && text.isNotEmpty()) {
             val before = outline()
             screen.cursor.fly(node.rect())
-            screen.cursor.arrive()
             screen.cursor.press()
             if (screen.submitEditor(node, node.text.text(), false)) {
                 screen.settle(1600) { outline() != before }
@@ -1031,7 +1054,7 @@ internal class Clicker(
             finger = true
             if (!touch() || !screen.settle(2500) { read() != before }) throw Lost("The $sign key didn’t answer.")
         }
-        pad[signs.first()]?.let { screen.cursor.fly(it.rect()); screen.cursor.arrive() }
+        pad[signs.first()]?.let { screen.cursor.fly(it.rect()) }
         if (fresh && "AC" in pad) tap("AC", false)
         for (sign in signs) {
             val old = if (sign == "=") read() else emptyList()
@@ -1044,8 +1067,8 @@ internal class Clicker(
     }
 
     /** The switch may be the control itself, or sit at the end of the row that names it. */
-    private suspend fun switch(name: String, on: Boolean) {
-        val target = find(ClickTask.Click(name))
+    private suspend fun switch(name: String, on: Boolean, hunt: Boolean = false) {
+        val target = (if (hunt) hunt(listOf(name), Here.Place.SETTINGS.labels.toList()) else null) ?: find(ClickTask.Click(name))
         val node = target.node
         val box = page().let { all ->
             Reading.read {
@@ -1132,16 +1155,188 @@ internal class Clicker(
         if (!screen.settle(3000) { buttons(asked).none { it.match > 1 && it.state == 1 } }) throw Stop("I pressed it, but you still follow them. Please check.")
     }
 
-    /** The product is opened first, so that only the one that was asked for goes in the cart. */
-    private suspend fun add(name: String, place: String) {
-        if (name.isNotEmpty()) reveal(name)
-        val names = (listOf(place) + listOf("cart", "bag", "basket", "trolley")).distinct().map { "Add to $it" } + "Add item"
-        var button: Target? = null
-        until(5000, 1500) {
-            button = names.firstNotNullOfOrNull { n -> look(ClickTask.Click(n)).filter { ClickTask.score(it.label, n) >= 96 }.singleOrNull() }
-            button != null
+    /** The control that answers best to one of [names], the first name winning a tie. One look at the page is enough for all of them. */
+    private suspend fun spot(names: List<String>, floor: Int = 74, high: Int = 96): Target? =
+        page().let { all ->
+            Reading.read {
+                val hits =
+                    all.mapNotNull { n ->
+                        if (n.isEditable) return@mapNotNull null
+                        val label = n.label()
+                        if (label.isEmpty() && n.viewIdResourceName == null || label.length > 44) return@mapNotNull null
+                        var top = 0
+                        var at = 0
+                        names.forEachIndexed { i, name ->
+                            val s = ClickTask.score(label, name, n.viewIdResourceName.orEmpty())
+                            if (s > top) { top = s; at = i }
+                        }
+                        if (top < floor || press(n) == null) null else Triple(n, top, at)
+                    }
+                val exact = hits.filter { it.second >= high }
+                (if (exact.isNotEmpty()) exact.minWith(compareBy({ it.third }, { -it.first.rect().top })) else hits.maxWithOrNull(compareBy({ it.second }, { -it.third })))
+                    ?.let { (n) -> Target(n.label().ifBlank { names.first() }, n.rect(), n, true) }
+            }
         }
-        button?.let { click(ClickTask.Click(it.label), it) } ?: click(ClickTask.Click(names.first()))
+
+    /** Is this page already the one with that name? Its title is a heading and not a button. */
+    private suspend fun titled(names: List<String>): Boolean {
+        val high = root()?.rect()?.let { it.top + it.height() / 6 } ?: return false
+        return page().let { all -> Reading.read { all.any { n -> n.rect().top < high && press(n) == null && names.any { ClickTask.score(n.label(), it) >= 96 } } } }
+    }
+
+    private val accounts = Here.Place.ACCOUNT.labels.toList()
+    private val menus = Here.Place.MENU.labels.toList()
+
+    /**
+     * Looks for one of [names] the way a person would: here, further down, then behind the account page,
+     * the menu or “More”, and at last from the app’s first page. [first] are doors to try before those.
+     */
+    private suspend fun hunt(names: List<String>, first: List<String> = emptyList(), limit: Long = 24_000): Target? {
+        val end = android.os.SystemClock.elapsedRealtime() + limit
+        fun over() = android.os.SystemClock.elapsedRealtime() > end
+        val tried = mutableSetOf<String>()
+        suspend fun seen(wait: Long, still: Long): Target? {
+            var hit: Target? = null
+            until(wait, still) { hit = spot(names); hit != null }
+            return hit
+        }
+        suspend fun look(depth: Int): Target? {
+            seen(if (depth == 0) 1800 else 3000, if (depth == 0) 500 else 800)?.let { return it }
+            if (depth > 0) {
+                // A menu or a settings page may be longer than the screen.
+                var down = 0
+                while (down < 4 && !over() && scroll(true)) { down++; spot(names)?.let { return it } }
+                repeat(down) { scroll(false) }
+            }
+            if (depth == 3) return null
+            for (door in listOf(first, accounts, menus, listOf("More options", "More", "See all", "View all")).filter { it.isNotEmpty() }) {
+                if (over()) return null
+                check()
+                val way = spot(door) ?: continue
+                if (names.any { ClickTask.score(way.label, it) >= 96 } || !tried.add(door.first() + way.label)) continue
+                val before = outline()
+                try {
+                    click(ClickTask.Click(way.label), way, meant = true, cleared = true)
+                } catch (e: Moved) {
+                    screen.awaitUpdate(200)
+                    continue
+                }
+                if (!until(1500, 900) { outline() != before }) continue
+                look(depth + 1)?.let { return it }
+                screen.acted()
+                screen.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                screen.awaitUpdate(500)
+            }
+            return null
+        }
+        look(0)?.let { return it }
+        val way = WayBack(screen, root()?.packageName?.toString().orEmpty())
+        for (turn in 0..5) {
+            if (over() || !way.step()) break
+            screen.awaitUpdate(200)
+            tried.clear()
+            look(if (turn == 0) 0 else 1)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun go(step: ClickTask.Go) {
+        known = false
+        if (titled(step.labels) && spot(step.labels, 96) == null) { known = true; return }
+        val target = hunt(step.labels) ?: run {
+            // Something on this page may still say it in a longer line, or only in a picture.
+            return click(ClickTask.Click(step.labels.first().takeIf { step.labels.size == 1 } ?: throw Missing("I can’t find ${step.title} in this app.")))
+        }
+        click(ClickTask.Click(target.label), target, meant = true, cleared = true)
+    }
+
+    /** Opens a thing from the list by its place or its price. */
+    private suspend fun choose(order: Int, cheapest: Boolean) {
+        var all = emptyList<Target>()
+        until(6000, 1200) { all = Reading.read { cards() }; all.size > 1 }
+        if (all.isEmpty()) throw Lost("I can’t see a list to choose from here.")
+        val card =
+            if (cheapest) {
+                val priced = Reading.read { all.mapNotNull { t -> t.node?.let { n -> Here.price(screen.nodes(n).map { it.label() }) }?.let { t to it } } }
+                priced.minByOrNull { it.second }?.first ?: throw Lost("I can’t read the prices here.")
+            } else if (order == -1) all.last()
+            else all.getOrNull(order - 1) ?: throw Stop("I can see only ${all.size}.")
+        chosen = card.label
+        click(ClickTask.Click(card.label), card, meant = true, cleared = true)
+    }
+
+    private val sizes = Regex("""(?i)\b(?:select|choose|pick|enter)(?: (?:a|the|your|an))? (?:size|colou?r|variant|option|quantity|pin ?code)\b""")
+
+    /** The product is opened first, so that only the one that was asked for goes in the cart. */
+    private suspend fun add(step: ClickTask.Add) {
+        known = false
+        val place = step.place
+        val shelves = if (place == "wishlist") listOf("wishlist", "wish list", "favourites", "favorites") else (listOf(place) + listOf("cart", "bag", "basket", "trolley")).distinct()
+        val names = shelves.map { "Add to $it" } + (if (place == "wishlist") listOf("Save to wishlist", "Wishlist", "Save", "Favourite", "Favorite", "Save for later", "Like") else listOf("Add item", "Add"))
+        if (step.name.isNotEmpty()) reveal(step.name)
+        else if (step.order != 0 || step.cheapest) choose(step.order, step.cheapest)
+        val there = shelves.flatMap { listOf("Go to $it", "View $it", "Added to $it", "In your $it") }
+        suspend fun exact() = names.firstNotNullOfOrNull { n -> look(ClickTask.Click(n)).filter { ClickTask.score(it.label, n) >= 96 }.let { all -> if (n == "Add") all.singleOrNull() else all.maxByOrNull { it.rect.top } } }
+        var button: Target? = null
+        var already = false
+        until(5000, 1300) {
+            button = exact()
+            already = button == null && spot(there, 96) != null
+            button != null || already
+        }
+        if (already) { known = true; return }
+        val it = button ?: find(ClickTask.Click(names.first())).also { t -> if (ClickTask.score(t.label, names.first()) < 74) throw Lost("I can’t see “${names.first()}” here.") }
+        click(ClickTask.Click(it.label), it, meant = true, cleared = true)
+        screen.awaitUpdate(250)
+        if (exact() != null) page().let { all -> Reading.read { all.firstOrNull { n -> sizes.containsMatchIn(n.label()) && n.label().length < 60 }?.label() } }?.let { throw Stop("It says “$it”. Choose one, then say “Add to $place” again.") }
+        else if (spot(there, 96) == null) page().let { all -> Reading.read { all.firstOrNull { n -> sizes.containsMatchIn(n.label()) && n.label().length < 60 }?.label() } }?.let { throw Stop("It says “$it”. Tell me which size or option, for example “Click on M”.") }
+    }
+
+    private val leaving = listOf("Proceed to checkout", "Proceed to buy", "Go to checkout", "Continue to checkout", "Secure checkout", "Checkout", "Check out", "Checkout now", "Proceed to pay")
+    /** On a cart these lead to the address. One page later the same words would order it. */
+    private val ordering = listOf("Place order", "Continue", "Proceed", "Buy now", "Next")
+    private val settling = Regex("""(?i)\b(?:payment (?:method|options?)|pay (?:now|₹|rs|with|using)|cash on delivery|card ending|(?:select|choose|add|confirm)(?: a| your)? (?:delivery |shipping )?address|deliver(?:y|ing)? (?:to|here|address)|shipping address|order summary|place your order)\b""")
+    private val holding = Regex("""(?i)^(?:remove|delete|save for later|move to wishlist|qty|quantity|subtotal|price details)\b""")
+
+    private suspend fun checkout() {
+        suspend fun reads(what: Regex) = page().let { all -> Reading.read { all.any { what.containsMatchIn(it.label()) } } }
+        suspend fun basket() = reads(holding)
+        suspend fun door(): Target? = spot(leaving) ?: if (basket() && !reads(settling)) spot(ordering) else null
+        var way: Target? = null
+        until(1500, 500) { way = door(); way != null }
+        if (way == null) {
+            if (!basket() && reads(settling)) { known = true; return }
+            if (!basket()) {
+                val cart = hunt(Here.Place.CART.labels.toList()) ?: throw Missing("I can’t find the cart here.")
+                click(ClickTask.Click(cart.label), cart, meant = true, cleared = true)
+            }
+            until(6000, 1500) { way = door(); way != null }
+            // A long cart keeps the button at its end.
+            var down = 0
+            while (way == null && down++ < 5 && scroll(true)) way = door()
+        }
+        val button = way ?: throw if (basket()) Missing("I can’t see the checkout button in the cart.") else Stop("Your cart looks empty.")
+        click(ClickTask.Click(button.label), button, meant = true, cleared = true)
+        if (unseen.isNotEmpty()) throw Stop("I pressed ${unseen.take(40)}, but the page didn’t change.")
+    }
+
+    private suspend fun remove(step: ClickTask.Remove) {
+        val names = listOf("Remove", "Delete", "Remove item", "Remove from ${step.place}")
+        suspend fun rows() = names.firstNotNullOfOrNull { n -> look(ClickTask.Click(n)).filter { ClickTask.score(it.label, n) >= 96 }.ifEmpty { null } }.orEmpty()
+        if (rows().isEmpty()) {
+            val cart = hunt((if (step.place == "wishlist") Here.Place.WISHLIST else Here.Place.CART).labels.toList()) ?: throw Missing("I can’t find the ${step.place} here.")
+            click(ClickTask.Click(cart.label), cart, meant = true, cleared = true)
+            until(4000, 1200) { rows().isNotEmpty() }
+        }
+        val all = rows()
+        if (all.isEmpty()) throw Stop("I can’t see anything to remove here.")
+        val button =
+            if (step.name.isEmpty()) all.singleOrNull() ?: throw Stop("There are ${all.size} things here. Say which one to remove.")
+            else {
+                val title = look(ClickTask.Click(step.name)).firstOrNull() ?: throw Missing("I can’t see ${step.name} in the ${step.place}.")
+                all.filter { it.rect.centerY() >= title.rect.top }.minByOrNull { it.rect.top } ?: all.minBy { kotlin.math.abs(it.rect.centerY() - title.rect.centerY()) }
+            }
+        click(ClickTask.Click(button.label), button, meant = true, cleared = true)
     }
 
     private suspend fun send(text: String, comment: Boolean = false) {
@@ -1369,8 +1564,11 @@ internal class Clicker(
         }
     }
 
-    /** [meant] marks a button the person asked for by what it does, such as Follow or Send. */
-    private suspend fun click(step: ClickTask.Click, target: Target, meant: Boolean = false) {
+    /**
+     * [meant] marks a button the person asked for by what it does, such as Follow or Send. [cleared] marks
+     * one that was asked for and spends nothing, such as the way from the cart to checkout.
+     */
+    private suspend fun click(step: ClickTask.Click, target: Target, meant: Boolean = false, cleared: Boolean = false) {
         val window = root()?.windowId ?: throw Stop("The screen changed.")
         val id = target.node?.viewIdResourceName.orEmpty().substringAfterLast('/').replace('_', ' ')
         val earlier = outline()
@@ -1378,10 +1576,10 @@ internal class Clicker(
         val named = meant || ClickTask.score(target.label, step.name) >= 96
         if (
             sky.reviews ||
-                !target.sure ||
-                ClickTask.serious(target.label + " " + id) ||
+                !cleared && !target.sure ||
+                !cleared && ClickTask.serious(target.label + " " + id) ||
                 // The person said this exact button. Anything looser that sends or saves is checked.
-                !named && Goal.blocked(target.label)
+                !named && !cleared && Goal.blocked(target.label)
         ) {
             val yes = CompletableDeferred<Boolean>()
             screen.confirm(
@@ -1396,7 +1594,6 @@ internal class Clicker(
             }
             screen.settle(900) { root()?.windowId == window }
         }
-        screen.cursor.arrive()
         check()
         val page = root()
         if (page == null || page.windowId != window) throw Moved("The screen changed. Try again.")
@@ -1530,7 +1727,6 @@ internal class Clicker(
         if (ClickTask.secret(about(node)))
             throw Stop("I leave private fields to you.")
         screen.cursor.fly(node.rect())
-        screen.cursor.arrive()
         screen.cursor.press()
         screen.acted()
         // The keyboard’s Search and Enter keys answer only to a focused box.

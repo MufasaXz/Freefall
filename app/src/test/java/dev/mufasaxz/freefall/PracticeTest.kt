@@ -162,6 +162,7 @@ class PracticeShopTest : PracticeRounds() {
         val phone = PracticePhone("com.kettlemart.app", "Kettle Mart")
         try {
             phone.reports = !quiet
+            phone.trace = System.getenv("FREEFALL_TRACE") == name
             val app = make(phone)
             phone.open = { if (app.where.isEmpty()) app.start() }
             val ms = phone.say(said)

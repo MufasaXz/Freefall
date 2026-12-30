@@ -9,7 +9,6 @@ import android.view.View
 import android.view.WindowManager
 import dev.mufasaxz.freefall.control.BluControl
 import kotlin.math.*
-import kotlinx.coroutines.delay
 
 /** Floating Blu turns into a pointer, travels to each control and turns back afterwards. */
 internal class BluCursor(
@@ -57,12 +56,6 @@ internal class BluCursor(
         show()?.fly(bounds.exactCenterX(), bounds.exactCenterY())
     }
 
-    /** Waits for the visible trip, which stays short so Blu remains quick. */
-    suspend fun arrive() {
-        val left = view?.remaining() ?: 0
-        if (left > 0) delay(left)
-    }
-
     fun press() {
         view?.press()
     }
@@ -93,6 +86,7 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
     private var left = 0L
     private var length = 1L
     private var pressed = -5000L
+    private val touched = PointF()
     private var born = 0L
     private var leaving = 0L
     internal var clock: () -> Long = { android.os.SystemClock.uptimeMillis() }
@@ -113,8 +107,6 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
         to.set(base)
     }
 
-    fun remaining() = if (!ValueAnimator.areAnimatorsEnabled()) 0L else max(0, left + length - clock())
-
     fun fly(x: Float, y: Float) {
         begin()
         place()
@@ -122,12 +114,14 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
         from.set(at)
         to.set(x, y)
         left = clock()
-        length = (100 + hypot(to.x - from.x, to.y - from.y) / u * .16f).toLong().coerceAtMost(220)
+        // Only the picture travels. The touch itself never waits for it.
+        length = (90 + hypot(to.x - from.x, to.y - from.y) / u * .1f).toLong().coerceAtMost(160)
         invalidate()
     }
 
     fun press() {
         pressed = clock()
+        touched.set(to)
         invalidate()
     }
 
@@ -190,7 +184,7 @@ internal class Pointer(context: Context, home: PointF?, private val gone: () -> 
                 p.strokeWidth = 3 * u * (1 - t) + .5f
                 p.color = if (ring == 0) Color.WHITE else (if (dev.mufasaxz.freefall.control.NeuralCore.chosen) 0xffff7a5c else 0xffb69bff).toInt()
                 p.alpha = (230 * (1 - t)).toInt()
-                c.drawCircle(at.x, at.y, (6 + 25 * t) * u, p)
+                c.drawCircle(touched.x, touched.y, (6 + 25 * t) * u, p)
             }
         }
         c.translate(at.x, at.y)

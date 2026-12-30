@@ -133,6 +133,9 @@ internal fun Screen.askingPerson(): Boolean {
 /** Google’s sign-in and account sheets, which slide over any app. */
 internal const val SHEETS = "com.google.android.gms"
 
+/** Something that [clearTop] deals with is in front of the app. */
+internal fun Screen.covered() = askingPerson() || rootInActiveWindow?.packageName?.toString() == SHEETS
+
 /** Waits while a question is open that only the person can answer, and closes a sign-in sheet unanswered. */
 internal suspend fun Screen.clearTop() {
     if (askingPerson()) {
