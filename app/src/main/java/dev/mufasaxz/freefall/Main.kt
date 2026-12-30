@@ -2408,7 +2408,7 @@ class Main : ComponentActivity() {
             sky.recent.text(result.description)
             sky.show("")
             if (page != "lesson") showPage("lesson")
-            board?.solve(result)
+            board?.grow(result)
             teach(result.spoken)
         }
         asked = if (photo == null || question.length > 40) question else ""
@@ -2478,12 +2478,27 @@ class Main : ComponentActivity() {
                         return@launch
                     }
                 }
+                // The first lines go up while the rest is still being worked out.
+                val notes = Study.Notes(question)
+                fun written(line: String) {
+                    if (!notes.add(line)) return
+                    val part = notes.lesson
+                    if (part.lines.isEmpty()) return
+                    runOnUiThread {
+                        if (studying !== client || page != "lesson") return@runOnUiThread
+                        if (studyBloom?.visibility == View.VISIBLE) studyBloom?.visibility = View.GONE
+                        studyStatus?.visibility = View.GONE
+                        teacher?.work(ActivityArt.TEACH)
+                        board?.grow(part)
+                    }
+                }
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         val jpg = photo?.let(ImageStudio::attachment)
                         try {
                             check(client.stillConnected() && sky.unlocked)
-                            client.reply(Study.prompt(question, drawing), jpg)
+                            if (drawing) client.reply(Study.prompt(question, true), jpg)
+                            else client.solve(Study.prompt(question, false), jpg, ::written)
                         } finally {
                             jpg?.fill(0)
                         }
@@ -2732,7 +2747,7 @@ class Main : ComponentActivity() {
                     runCatching {
                         withContext(Dispatchers.IO) {
                             check(client.stillConnected() && sky.unlocked)
-                            client.reply(prompt, null)
+                            client.solve(prompt) {}
                         }
                     }
                 if (studying !== client) return@launch
@@ -2751,9 +2766,9 @@ class Main : ComponentActivity() {
                 note("")
                 teacher?.work(ActivityArt.TEACH)
                 paper.answer(words, lines)
-                val answer = lines.joinToString("\n") { it.write }
+                val answer = lines.joinToString("\n") { Formula.plain(it.write) }
                 sky.recent.text(answer)
-                teach(lines.joinToString(" ") { it.say.ifBlank { it.write } }.take(1400))
+                teach(lines.joinToString(" ") { it.say.ifBlank { Formula.plain(it.write) } }.take(1400))
             }
         return true
     }

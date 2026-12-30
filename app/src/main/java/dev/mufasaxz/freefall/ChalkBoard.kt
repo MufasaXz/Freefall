@@ -147,7 +147,24 @@ internal class ChalkBoard(context: Context) : View(context) {
         }
     private val filters = HashMap<Int, ColorFilter>()
 
-    private class Mark(val text: String, val x: Float, val y: Float, val width: Float, val turn: Float, val size: Float)
+    /** One letter or one stroke of a line. [lift] is the time the hand needs to get there, [cost] to draw it. */
+    private class Mark(
+        val text: String,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val turn: Float,
+        val size: Float,
+        val lift: Float = 0f,
+        val cost: Float = 1f,
+        val line: Path? = null,
+        val tint: Int = 0,
+    ) {
+        val measure = line?.let { PathMeasure(it, false) }
+        var from = 0f
+    }
+
+    private val traces = HashMap<String, Trace?>()
 
     /** One line of handwriting, one hand-drawn stroke, or one diagram. */
     private class Item(
@@ -159,8 +176,19 @@ internal class ChalkBoard(context: Context) : View(context) {
         val ink: InkPlayback? = null,
         val pause: Long = 180,
         val duration: Long,
+        /** The teacher still talks about this line before going on. */
+        val hold: Long = 0,
     ) {
         var start = 0L
+        val total = marks.sumOf { (it.lift + it.cost).toDouble() }.toFloat()
+
+        init {
+            var at = 0f
+            for (m in marks) {
+                m.from = at
+                at += m.lift + m.cost
+            }
+        }
         val measure = stroke?.let { PathMeasure(it, false) }
         val end
             get() = start + duration
@@ -213,6 +241,16 @@ internal class ChalkBoard(context: Context) : View(context) {
         entries += Entry.Solution(lesson)
         rebuild()
         if (before > 0) resume(before) else restart()
+    }
+
+    /** More lines of the solution that is already going up. What was written stays as it is. */
+    fun grow(lesson: Lesson) {
+        if (entries.none { it is Entry.Solution }) return solve(lesson)
+        val before = items.size
+        val i = entries.indexOfFirst { it is Entry.Solution }
+        entries[i] = Entry.Solution(lesson)
+        rebuild()
+        if (items.size > before) resume(before)
     }
 
     /** Continues below the solution, the way a teacher answers a question from the class. */
@@ -276,9 +314,9 @@ internal class ChalkBoard(context: Context) : View(context) {
         contentDescription =
             entries.joinToString("\n") {
                 when (it) {
-                    is Entry.Title -> it.text
+                    is Entry.Title -> Formula.plain(it.text)
                     is Entry.Solution -> it.lesson.description
-                    is Entry.Doubt -> it.question + "\n" + it.lines.joinToString("\n") { l -> l.write }
+                    is Entry.Doubt -> it.question + "\n" + it.lines.joinToString("\n") { l -> Formula.plain(l.write) }
                 }
             }
         requestLayout()
@@ -289,16 +327,22 @@ internal class ChalkBoard(context: Context) : View(context) {
         var y = 14f
         private var at = 150L
         private val random = Random(17)
+        private val setter =
+            Formula.Setter({ text, size ->
+                chalk.typeface = font
+                chalk.textSize = size
+                chalk.measureText(text)
+            }) { random.nextFloat() - .5f }
 
         private fun push(item: Item) {
             item.start = at + item.pause
-            at = item.end
+            at = item.end + item.hold
             items += item
         }
 
         fun add(entry: Entry) {
             when (entry) {
-                is Entry.Title -> write(entry.text, 23f, WHITE, speed = 26)
+                is Entry.Title -> write(entry.text, 23f, WHITE, speed = 30f)
                 is Entry.Solution -> solution(entry.lesson)
                 is Entry.Doubt -> {
                     y += 16f
@@ -322,6 +366,8 @@ internal class ChalkBoard(context: Context) : View(context) {
                 y += side + 8f
             }
             lesson.lines.forEach(::line)
+            // The answer may still be on its way.
+            if (lesson.answer.isEmpty()) return
             y += 12f
             val from = y
             val right = write(lesson.answer, 25f, YELLOW, x = 16f, pause = 420, inset = 32f)
@@ -331,19 +377,20 @@ internal class ChalkBoard(context: Context) : View(context) {
 
         private fun line(row: BoardLine) {
             // Working is written large. A remark in words is smaller, in a second chalk.
-            val words = row.write.count { it.isLetter() && it.isLowerCase() }
-            val remark = row.write.none { it in "=→≈<>√∫" } && " – " !in row.write && words > 8
-            val speech = row.say.length * 52L
+            val words = row.write.replace(command, "").count { it.isLetter() && it.isLowerCase() }
+            val remark = row.write.none { it in "=→≈<>√∫\\" } && " – " !in row.write && words > 8
             write(
                 row.write,
                 if (remark) 19.5f else 23f,
                 if (remark) AQUA else WHITE,
                 x = if (remark) 4f else 10f,
                 pause = 260,
-                atLeast = speech.coerceAtMost(7000),
+                speech = (row.say.length * 52L).coerceAtMost(9000),
             )
             y += 5f
         }
+
+        private val command = Regex("""\\[A-Za-z]+""")
 
         /** Lays out handwriting and returns its right edge. */
         private fun write(
@@ -353,66 +400,102 @@ internal class ChalkBoard(context: Context) : View(context) {
             x: Float = 4f,
             pause: Long = 160,
             inset: Float = 8f,
-            speed: Int = 40,
-            atLeast: Long = 0,
+            speed: Float = 46f,
+            speech: Long = 0,
         ): Float {
-            chalk.typeface = font
-            chalk.textSize = size * scale
-            val gap = chalk.measureText(" ") * 1.12f
-            val step = size * scale * 1.32f
+            var big = size * scale
+            val line = Formula.parse(text)
+            var words = setter.words(line, big)
+            // One long piece of maths is written smaller before it is broken.
+            val most = wide - inset - x
+            val widest = words.maxOfOrNull { it.width } ?: 0f
+            if (widest > most) {
+                big *= (most / widest).coerceIn(.62f, 1f)
+                words = setter.words(line, big)
+            }
+            val gap = big * .3f
             val marks = mutableListOf<Mark>()
-            var cx = x
-            var base = y + size * scale
+            val late = mutableListOf<Mark>()
             var right = x
+            var row = mutableListOf<Pair<Formula.Box, Float>>()
+            var cx = x
             // Nobody writes along a ruler. Each line drifts a little.
-            var drift = (random.nextFloat() - .5f) * .012f
-            for (word in text.split(' ').filter { it.isNotEmpty() }) {
-                val pieces = letters(word)
-                val total = pieces.sumOf { chalk.measureText(it).toDouble() }.toFloat()
-                if (cx > x && cx + total > wide - inset) {
-                    cx = x + 3f * random.nextFloat()
-                    base += step
-                    drift = (random.nextFloat() - .5f) * .012f
-                }
-                for (piece in pieces) {
-                    val w = chalk.measureText(piece)
-                    if (cx > x && cx + w > wide - 2f) {
-                        cx = x
-                        base += step
+            fun end() {
+                if (row.isEmpty()) return
+                val up = max(big * .86f, row.maxOf { it.first.up })
+                val down = max(big * .3f, row.maxOf { it.first.down })
+                val base = y + up + big * .1f
+                val drift = (random.nextFloat() - .5f) * .012f
+                var before: Formula.Pen? = null
+                for ((box, left) in row) {
+                    for (pen in box.pens) {
+                        val made = mark(pen, left, base + drift * left, big, before, color)
+                        if (made.tint != 0) late += made else marks += made
+                        before = pen
                     }
-                    marks +=
-                        Mark(
-                            piece,
-                            cx,
-                            base + drift * cx + (random.nextFloat() - .5f) * 1.5f,
-                            w,
-                            (random.nextFloat() - .5f) * 4.2f,
-                            size * scale * (.975f + random.nextFloat() * .06f),
-                        )
-                    cx += w
-                    right = max(right, cx)
+                    right = max(right, left + box.width)
+                }
+                y = base + down + big * .04f
+                row = mutableListOf()
+                cx = x + 3f * random.nextFloat()
+            }
+            val top = y
+            for (word in words) {
+                val pieces = if (word.width > most) letters(word) else listOf(word)
+                for (piece in pieces) {
+                    if (cx > x + 4f && cx + piece.width > wide - inset) end()
+                    row += piece to cx
+                    cx += piece.width
                 }
                 cx += gap
             }
-            val bottom = base + size * scale * .36f
-            push(
-                Item(
-                    y,
-                    bottom,
-                    color,
-                    marks,
-                    pause = pause,
-                    duration = max(atLeast, (marks.size * speed + 160).toLong().coerceAtMost(6500)),
-                )
-            )
-            y = bottom + 2f
+            end()
+            marks += late
+            if (marks.isEmpty()) return x
+            val cost = marks.sumOf { (it.lift + it.cost).toDouble() }.toFloat()
+            // A teacher writes at one pace and then talks, and does not slow down to fill the time.
+            val natural = (cost * speed + 120).toLong()
+            val duration = if (speech > natural) min(speech, natural * 13 / 10) else min(natural, 6800L)
+            push(Item(top, y, color, marks, pause = pause, duration = duration, hold = (speech - duration).coerceIn(0, 5200)))
+            y += 2f
             return right
+        }
+
+        private fun mark(pen: Formula.Pen, dx: Float, dy: Float, big: Float, before: Formula.Pen?, color: Int): Mark {
+            val same = before != null && before.right <= pen.left + big * .1f && pen.left - before.right < big * .25f
+            val lift = if (before == null) 0f else if (same) .22f else .8f
+            return when (pen) {
+                is Formula.Glyph ->
+                    Mark(
+                        pen.text,
+                        pen.x + dx,
+                        pen.y + dy + (random.nextFloat() - .5f) * 1.3f,
+                        pen.width,
+                        (random.nextFloat() - .5f) * 4.2f,
+                        pen.size * (.975f + random.nextFloat() * .06f),
+                        lift,
+                        if (pen.text.length > 1) pen.text.length * .9f else (.35f + .65f * pen.size / big) * if (pen.text[0] in ".,'·-−:") .5f else 1f,
+                    )
+                is Formula.Stroke -> {
+                    val path = pen.path().apply { offset(dx, dy) }
+                    val long = PathMeasure(path, false).length
+                    Mark("", pen.left + dx, dy, pen.right - pen.left, 0f, big, lift, (long / big * .5f).coerceIn(.5f, 5f), path, if (pen.tinted && color != PINK) PINK else 0)
+                }
+            }
+        }
+
+        /** Very long words are broken between letters. */
+        private fun letters(word: Formula.Box): List<Formula.Box> {
+            val pens = word.pens
+            if (pens.any { it !is Formula.Glyph } || pens.map { (it as Formula.Glyph).y }.distinct().size > 1) return listOf(word)
+            return pens.map { p -> (p as Formula.Glyph).let { Formula.Box(listOf(it.copy(x = 0f)), it.width, word.up, word.down) } }
         }
 
         private fun underline() {
             val row = items.last().marks
+            if (row.isEmpty()) return
             val base = row.maxOf { it.y }
-            val end = row.filter { it.y > base - 8 }.maxOf { it.x + it.width }
+            val end = row.filter { it.y > base - 14 }.maxOf { it.x + it.width }.coerceAtMost(wide - 8f)
             val path =
                 Path().apply {
                     moveTo(5f, y + 1f)
@@ -445,19 +528,6 @@ internal class ChalkBoard(context: Context) : View(context) {
             }
             push(Item(t, b, YELLOW, stroke = path, pause = 120, duration = 620))
         }
-
-        /** Scripts whose letters join must stay whole. */
-        private fun letters(word: String): List<String> {
-            val simple = word.all { it.code < 0x530 || it.code in 0x1E00..0x2BFF }
-            if (!simple) return listOf(word)
-            val out = mutableListOf<String>()
-            for (c in word) {
-                if (out.isNotEmpty() && Character.getType(c) == Character.NON_SPACING_MARK.toInt())
-                    out[out.lastIndex] = out.last() + c
-                else out += c.toString()
-            }
-            return out
-        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -466,12 +536,19 @@ internal class ChalkBoard(context: Context) : View(context) {
         canvas.save()
         canvas.scale(unit, unit)
         var tip: Item? = null
+        var past: Item? = null
+        var next: Item? = null
         for (item in items) {
-            if (now < item.start) break
+            if (now < item.start) {
+                next = item
+                break
+            }
+            past = item
             val t = if (moving) ((now - item.start).toFloat() / item.duration).coerceIn(0f, 1f) else 1f
             if (t < 1f) tip = item
             if (t < 1f || !moving || near(item)) draw(canvas, item, t, now - item.start)
         }
+        if (moving && tip == null && past != null && next != null) between(canvas, past, next, now)
         canvas.restore()
         tip?.let { follow((it.bottom * unit).toInt()) }
         if (moving && now < last()) {
@@ -481,6 +558,23 @@ internal class ChalkBoard(context: Context) : View(context) {
             post { finished() }
         }
     }
+
+    private fun first(item: Item) = item.marks.firstOrNull()?.let { it.x to it.y - it.size * .4f } ?: item.measure?.let { it.getPosTan(0f, spot, null); spot[0] to spot[1] } ?: (columns * .5f to item.top)
+
+    private fun last(item: Item) = item.marks.lastOrNull()?.let { it.x + it.width to it.y - it.size * .15f } ?: item.measure?.let { it.getPosTan(it.length, spot, null); spot[0] to spot[1] } ?: (columns * .6f to item.bottom)
+
+    /** The hand rests beside the line while Blu talks about it, then goes over to the next one. */
+    private fun between(c: Canvas, past: Item, next: Item, now: Long) {
+        val (ax, ay) = last(past)
+        val (bx, by) = first(next)
+        val rest = smooth(((now - past.end) / 260f).coerceIn(0f, 1f))
+        val go = smooth(1 - ((next.start - now) / 300f).coerceIn(0f, 1f))
+        val hx = (ax + 16 * rest + sin(now / 430f) * 1.2f * rest).coerceAtMost(columns - 14f)
+        val hy = ay + 13 * rest + cos(now / 510f) * 1.1f * rest
+        hand.draw(c, hx + (bx - hx) * go, hy + (by - hy) * go, .92f, BluHand.Tool.CHALK, next.color, (.5f * rest + sin(go * PI.toFloat()) * .6f) * (1 - go * go))
+    }
+
+    private fun smooth(t: Float) = t * t * (3 - 2 * t)
 
     private fun near(item: Item): Boolean {
         val scroll = (parent as? View) ?: return true
@@ -499,7 +593,7 @@ internal class ChalkBoard(context: Context) : View(context) {
             return
         }
         chalk.shader = grain
-        chalk.colorFilter = filters.getOrPut(item.color) { PorterDuffColorFilter(item.color, PorterDuff.Mode.SRC_IN) }
+        chalk.colorFilter = tint(item.color)
         val measure = item.measure
         if (measure != null) {
             p.color = Color.WHITE
@@ -515,24 +609,122 @@ internal class ChalkBoard(context: Context) : View(context) {
             return
         }
         val marks = item.marks
-        val at = t * marks.size
-        val n = at.toInt().coerceAtMost(marks.size)
-        for (i in 0 until n) letter(c, marks[i])
-        if (n >= marks.size) return
-        val mark = marks[n]
-        val part = at - n
-        c.save()
-        c.clipRect(mark.x - 2, mark.y - 40f, mark.x + mark.width * part, mark.y + 18f)
-        letter(c, mark)
-        c.restore()
-        // The tip goes up and down the letter, not just along it.
-        val x = mark.x + mark.width * part
-        val y = mark.y - mark.size * (.3f + .27f * sin(part * 7.2f + n * 1.9f))
-        dust(c, x, mark.y, n, item.color)
-        hand.draw(c, x, y, .92f, BluHand.Tool.CHALK, item.color)
+        if (t >= 1f) {
+            for (m in marks) mark(c, m, 1f, item.color)
+            return
+        }
+        val at = t * item.total
+        var x = 0f
+        var y = 0f
+        var up = 0f
+        for ((n, m) in marks.withIndex()) {
+            if (at < m.from) break
+            val done = at - m.from - m.lift
+            if (done >= m.cost) {
+                mark(c, m, 1f, item.color)
+                continue
+            }
+            if (done <= 0) {
+                // On the way from the letter before.
+                val old = marks[max(0, n - 1)]
+                tip(old, 1f)
+                x = spot[0]
+                y = spot[1]
+                tip(m, 0f)
+                val f = smooth(1 + done / m.lift.coerceAtLeast(.01f))
+                x += (spot[0] - x) * f
+                y += (spot[1] - y) * f
+                up = sin(f * PI.toFloat()) * (m.lift * .7f).coerceAtMost(.6f)
+            } else {
+                mark(c, m, done / m.cost, item.color)
+                x = spot[0]
+                y = spot[1]
+                dust(c, x, m.y, n, item.color)
+            }
+        }
+        hand.draw(c, x, y, .92f, BluHand.Tool.CHALK, item.color, up)
     }
 
+    private fun trace(text: String): Trace? =
+        traces.getOrPut(text) {
+            chalk.typeface = font
+            if (text.length > 1 && text.any { it.code in 0x590..0x1DFF }) null else Trace.of(text, chalk)
+        }
+
+    /** Where the chalk is when a part of [m] is drawn, left in [spot]. */
+    private fun tip(m: Mark, t: Float) {
+        val measure = m.measure
+        val trace = if (measure == null) trace(m.text) else null
+        if (measure != null) measure.getPosTan(measure.length * t, spot, null)
+        else if (trace != null) {
+            trace.cover(t.coerceAtLeast(.001f), spot) { _, _ -> }
+            spot[0] = m.x + spot[0] * m.size / Trace.SIZE
+            spot[1] = m.y + spot[1] * m.size / Trace.SIZE
+        } else {
+            spot[0] = m.x + m.width * t
+            spot[1] = m.y - m.size * (.3f + .2f * sin(t * 7.2f))
+        }
+    }
+
+    /** Draws the part of [m] that is there at [t] and leaves the tip of the chalk in [spot]. */
+    private fun mark(c: Canvas, m: Mark, t: Float, color: Int) {
+        val measure = m.measure
+        if (measure != null) {
+            p.color = Color.WHITE
+            p.shader = grain
+            p.colorFilter = tint(if (m.tint != 0) m.tint else color)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = (m.size * .085f).coerceIn(1.5f, 2.4f)
+            if (t >= 1f) c.drawPath(requireNotNull(m.line), p)
+            else {
+                segment.rewind()
+                measure.getSegment(0f, measure.length * t, segment, true)
+                c.drawPath(segment, p)
+                measure.getPosTan(measure.length * t, spot, null)
+            }
+            return
+        }
+        chalk.shader = grain
+        chalk.colorFilter = tint(color)
+        if (t >= 1f) return letter(c, m)
+        val trace = trace(m.text)
+        if (trace == null) {
+            c.save()
+            c.clipRect(m.x - 2, m.y - m.size * 1.6f, m.x + m.width * t, m.y + m.size)
+            letter(c, m)
+            c.restore()
+            return tip(m, t)
+        }
+        // The letter shows only where the chalk has been.
+        val r = m.size * .4f
+        val layer = c.saveLayer(m.x - r, m.y - m.size * 1.3f, m.x + m.width + r, m.y + m.size * .7f, null)
+        letter(c, m)
+        c.saveLayer(m.x - r, m.y - m.size * 1.3f, m.x + m.width + r, m.y + m.size * .7f, keep)
+        c.save()
+        c.rotate(m.turn, m.x + m.width / 2, m.y)
+        c.translate(m.x, m.y)
+        c.scale(m.size / Trace.SIZE, m.size / Trace.SIZE)
+        trace.cover(t, spot) { path, nib ->
+            nibs.strokeWidth = nib
+            c.drawPath(path, nibs)
+        }
+        c.restoreToCount(layer)
+        spot[0] = m.x + spot[0] * m.size / Trace.SIZE
+        spot[1] = m.y + spot[1] * m.size / Trace.SIZE
+    }
+
+    private val keep = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private val nibs =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+    private fun tint(color: Int) = filters.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
+
     private fun letter(c: Canvas, mark: Mark) {
+        chalk.typeface = font
         chalk.textSize = mark.size
         c.save()
         c.rotate(mark.turn, mark.x + mark.width / 2, mark.y)
