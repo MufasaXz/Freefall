@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/41c7833a-6dc3-4071-80ba-badc74d8c9d2
 - **A teacher with a blackboard.** Blu writes the solution in chalk, line by line. Replay it, or ask a doubt about any step.
 - **Half a file name is enough.** Blu looks through Downloads, Documents, Pictures and the rest, then opens or shares the file. If several match, you pick.
 - **Similar photos, found on the phone.** Attach a picture and say “Send similar pics from my gallery”. The comparison never leaves your device.
-- **Two assistants.** Blu is small, sweet and playful. Ultron is a glowing core with a deep, metallic voice and its own dark red theme. Choose in Settings or say “Switch to Ultron”. Both speak Hindi too.
+- **Two assistants.** Blu is small, sweet and playful. Ultron is a glowing core with a deep, metallic voice and its own dark red theme. Poke him and the core becomes a face that has something to say about it. Choose in Settings or say “Switch to Ultron”. Both speak Hindi too.
 - **Blu asks instead of stopping.** If a name, button or page isn’t there, Blu tries again, then asks you and carries on from your answer.
 - **Drawings you watch being made.** Blu’s hand follows every line, in ink or color.
 
@@ -30,7 +30,8 @@ https://github.com/user-attachments/assets/41c7833a-6dc3-4071-80ba-badc74d8c9d2
 | “Open GitHub in a new tab” | Uses your browser |
 | “Compare prices for these shoes” with a photo | Checks local stores |
 | “Dusra result kholo” | Follows Hindi and Indian English too |
-| “जयपुर का रास्ता दिखाओ” or “Start navigation to the airport” | Starts the route in Google Maps |
+| “जयपुर का रास्ता दिखाओ” or “Start navigation to the airport” | Starts the route in Google Maps, or in your browser if Maps isn’t installed |
+| “Find noodle restaurants near me”, then “How far is the second one?” or “Take me there” | Reads the places on the map, tells you the distance and starts the route |
 | “बैकग्राउंड में गाना चला दो” | Finds a song on YouTube and plays it |
 
 <img src="docs/flow.png" width="100%" alt="Blu routes voice, text and photos to Android controls or your connected AI provider, then returns an answer or performs an action.">
