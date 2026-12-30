@@ -234,15 +234,26 @@ object Commands {
     fun appSearch(text: String): Pair<String, String>? {
         val first =
             Regex(
-                    """open (.{1,42}?) (?:then|and) search (?:for )?(.{1,220})""",
+                    """open (.{1,42}?)(?: app)?,? (?:and then|then|and) (?:search|look) (?:for )?(.{1,220})""",
                     RegexOption.IGNORE_CASE,
                 )
                 .matchEntire(text)
         val last =
             Regex("""search (?:for )?(.{1,220}?) (?:in|on) (.{1,42})""", RegexOption.IGNORE_CASE)
                 .matchEntire(text)
+        val found =
+            Regex("""(?:find|look for|look up|search up|buy|order|shop for) (?:me )?(.{1,220}?) (?:on|using|from) (?:the )?(.{1,42}?)(?: app)?""", RegexOption.IGNORE_CASE)
+                .matchEntire(text)
+        val hindi =
+            Regex(
+                    """(.{1,42}?) (?:(?:app )?(?:pe|par|pr|mein|me|mai|main)|(?:app )?(?:kholo|kholkar|khol kar|khol ke|open karo|open karke)(?:,? (?:aur|phir|and))?)(?: (?:jaake|jakar|jaakar))? (.{1,220}?) (?:ko )?(?:search|dhundo|dhoondo|dhundho|khojo|find)(?: (?:karo|karna|kar do|kardo|kar|kijiye|karke dikhao))?""",
+                    RegexOption.IGNORE_CASE,
+                )
+                .matchEntire(text)
         val (app, query) =
             when {
+                found != null -> found.groupValues[2] to found.groupValues[1]
+                hindi != null -> hindi.groupValues[1] to hindi.groupValues[2]
                 first != null -> first.groupValues[1] to first.groupValues[2]
                 last != null -> last.groupValues[2] to last.groupValues[1]
                 else -> return null

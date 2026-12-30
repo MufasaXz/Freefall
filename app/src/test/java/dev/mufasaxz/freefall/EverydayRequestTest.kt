@@ -174,4 +174,34 @@ class EverydayRequestTest {
         assertNull(key("stop it"))
         assertNull(key("play the crown"))
     }
+
+    @Test
+    fun questionsForBluAreNotMessages() {
+        val installed = { name: String -> name.lowercase() in setOf("kettle mart", "sparkgram") }
+        for (app in listOf("WhatsApp", "Telegram"))
+            for (words in listOf(
+                "tell me what is new on $app",
+                "tell me who messaged me on $app",
+                "tell me if I have messages on $app",
+                "tell me how many messages I have on $app",
+                "tell us what is new on $app",
+                "ask me when I get a message on $app",
+                "ask who is online on $app",
+                "open $app and tell me what is new",
+            )) assertNull(words, Requests.parse(words))
+        for (words in listOf(
+            "tell me what is new on Sparkgram",
+            "tell me what is the price of a mug on Kettle Mart",
+            "tell me how to sell on Kettle Mart",
+            "ask you what is new on Sparkgram",
+            "say hi to me on Sparkgram",
+            "ask Blu what is new on Sparkgram",
+        )) assertNull(words, Errand.parse(words, installed))
+        for (words in listOf("tell Mira I am late on WhatsApp", "open WhatsApp and tell Mira I am late")) {
+            val chat = Requests.parse(words) as Request.Chat
+            assertEquals(words, "Mira" to "I am late", chat.recipient to chat.body)
+            assertTrue(words, chat.send)
+        }
+        assertEquals(ClickTask.Search("Mira"), Errand.parse("tell Mira I am late on Sparkgram", installed)!!.steps[1])
+    }
 }

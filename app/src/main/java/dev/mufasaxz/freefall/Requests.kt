@@ -386,15 +386,30 @@ object Requests {
         Regex("""(?i) (?:to|for) (?:him|her|them|it|this (?:person|user|contact)|that (?:person|user|contact)|the same (?:person|user))[.!]*$""")
     private val pointed =
         Regex("""(?i)^(?:(?:this|that|the|a|my) )?(?:user ?name|user|profile|person|contact|friend|id|handle)(?: (?:named|called|with (?:the )?name))? (?=\S)""")
+    private val opening = Regex("""(?i)^(?:app )?(?:kholo|kholkar|khol kar|khol ke|open karo|open karke)(?:,? (?:aur|phir|and))? (?=\S)""")
+    private val theirs = Regex("""(?i)^(?:(?:my |the )?(?:chat|chats|conversation|dm|messages) )?with (?=\S)""")
     private val personFirst =
         Regex("""(?i)^(?:message|msg|text|dm|ping) (.{1,48}?) (?:on|in|via|using) ($chatApp)(?: app)?(?:[,:]| saying| that|) (.{1,480})$""")
 
     /** In “search X and send hi to him”, the pronoun points at X and is not part of the text. */
     fun parse(raw: String): Request? {
+        // “Tell me what is new on WhatsApp” wants an answer, not a message to somebody called Me.
+        asking.find(raw.trim())?.let { if (Names.nobody(raw.trim().substring(it.range.last + 1))) return null }
         personFirst.matchEntire(raw.trim())?.groupValues?.let { (_, to, app, body) ->
             val pkg = Apps.messenger(app)
             if (pkg != null && !Regex("""(?i)\b(?:and|then)\b""").containsMatchIn(to))
                 return Request.Chat(pkg, to.trim(), body.trim(), true)
+        }
+        match("""(?:please )?send (?:a |an )?($chatApp) (?:message|msg|text) to (.{1,560})""", raw)?.let { m ->
+            val pkg = Apps.messenger(m[1])
+            val parts = Names.andWords(m[2])
+            if (pkg != null && parts != null && !Regex("""(?i)\b(?:saying|that says)\b""").containsMatchIn(m[2]))
+                return Request.Chat(pkg, parts.first, parts.second, true)
+        }
+        match("""(?:please )?(?:ask|tell) (.{1,520}?) (?:on|in|via|using) ($chatApp)(?: app)?""", raw)?.let { m ->
+            val pkg = Apps.messenger(m[2])
+            val parts = Names.andWords(m[1])
+            if (pkg != null && parts != null) return Request.Chat(pkg, parts.first, parts.second, true)
         }
         val found = parseRequest(raw)
         val chat =
@@ -402,13 +417,43 @@ object Requests {
                 MessageOrder.parse(raw)?.let { sorted(it) } ?: found
             else found
         if (chat !is Request.Chat) return chat
-        val to = chat.recipient.replaceFirst(pointed, "").ifBlank { chat.recipient }
+        if (chat.body.isBlank() && !chat.readLatest && texting.containsMatchIn(raw))
+            Names.andWords(chat.recipient)?.let { (to, body) -> return Request.Chat(chat.pkg, to, body, true) }
+        val to =
+            chat.recipient.replaceFirst(opening, "").replaceFirst(pointed, "").replaceFirst(theirs, "").ifBlank { chat.recipient }
         val body =
             if (lookedUp.containsMatchIn(raw.substringBefore(chat.body.ifEmpty { "\u0000" })))
                 chat.body.replace(pronoun, "").trim()
             else chat.body
         return chat.copy(recipient = to, body = body)
     }
+
+    /**
+     * “Send hi to Mira and send hello to Ravi on WhatsApp” is two messages, not one long one.
+     * Every part has to name somebody, so “send I’ll come and tell them to Mira” stays whole.
+     */
+    fun several(raw: String): List<Request.Chat>? {
+        val app =
+            Regex("""(?i)\b(?:on|in|via|using|open) ($chatApp)\b""").findAll(raw).map { it.groupValues[1] }
+                .distinctBy { it.lowercase() }.toList().singleOrNull() ?: return null
+        val parts =
+            raw.trim().trimEnd('.', '!')
+                .replaceFirst(Regex("""(?i)^(?:please )?open $app(?: app)?,? (?:and then|then|and) """), "")
+                .split(Regex("""(?i)(?:,? and (?:then |also )?|,? then |, )(?=(?:send|text|message|msg|tell|wish|say)\b)"""))
+        if (parts.size !in 2..5) return null
+        val place = Regex("""(?i),? (?:on|in|via|using) $app(?: app)?$""")
+        val whole = Regex("""(?i)^(?:(?:send|say|wish) .+ to \S.*|(?:text|message|msg|tell) \S+ .+)$""")
+        return parts.map { part ->
+            val said = part.replace(place, "")
+            if (!whole.matches(said)) return null
+            (parse("$said on $app") as? Request.Chat)?.takeIf { it.send && it.body.isNotBlank() } ?: return null
+        }
+    }
+
+    private val asking = Regex("""(?i)^(?:please )?(?:(?:open|go to|on|in) \S+(?: \S+)?,? (?:and then |then |and )?)?(?:ask|tell) (?=\S)""")
+
+    /** “Text Mira I’m late” holds a name and a message without a word between them. */
+    private val texting = Regex("""(?i)^(?:please )?(?:(?:open|go to|on|in) \S+(?: \S+)?,? (?:and then|then|and)? ?)?(?:(?:text|message|msg|dm|ask|tell)\b|send (?:a |an )?(?:[a-z ]{0,20} )?(?:text|message|msg) to\b)""")
 
     /** “Say hi” asks to send it. “Write hi” leaves a draft. */
     private val spoken = Regex("""(?i)\b(?:and|then|to|,) (?:say|tell|wish)\b|^(?:say|tell|wish)\b""")

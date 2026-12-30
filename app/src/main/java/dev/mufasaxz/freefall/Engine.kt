@@ -597,6 +597,8 @@ class Engine(private val sky: Sky) {
                     ?.takeIf {
                         it.sure || Shopping.parse(text) == null && Research.parse(text) == null
                     }
+                    // “Open Recorder and start recording” names an app, not a file.
+                    ?.takeUnless { Errand.opens(input, ::ordinaryApp) }
                     ?.let { file ->
                         cancel()
                         val step = generation
@@ -927,6 +929,20 @@ class Engine(private val sky: Sky) {
                     intent,
                     if (route.start) "Starting navigation to ${route.place}." else "Showing the way to ${route.place}.",
                 )
+            }
+            // On the Home screen there is nothing else to navigate to.
+            if (root?.packageName?.toString().let { it == null || it == home() || "launcher" in it || it == Directions.MAPS || it == sky.packageName })
+                Regex("""(?i)^(?:please )?(?:navigate|take me) to (?:the )?(.{3,120})$""").matchEntire(input.trim().trimEnd('.', '!'))?.let { m ->
+                    val place = m.groupValues[1]
+                    if (appIntent(place, false) == null && !Regex("(?i)(?:my|the) .*|(?:home|back|settings|recents|menu|search|wi-?fi|bluetooth|notifications?|top|bottom|profile|chats?|inbox|page|tab)\\b.*").matches(place))
+                        return launch(Directions(place, true).intent().inMaps(), "Starting navigation to $place.")
+                }
+            Nearby.parse(input, root?.packageName?.toString().let { it == null || it == Directions.MAPS || it == sky.packageName || it == home() || "launcher" in it })?.let {
+                val more = if (it.rest.isEmpty()) emptyList() else ClickTask.everyday("open Maps then " + it.rest)?.steps?.drop(1)
+                if (more != null) return places(it.query, more)
+            }
+            Errand.tool(input, root?.packageName?.contains("record") == true, ::ordinaryApp)?.let {
+                return clicks(it)
             }
             (MusicRequest.parse(input) ?: MusicRequest.parse(text))?.let {
                 return music(it)
@@ -1350,6 +1366,14 @@ class Engine(private val sky: Sky) {
             AppSequence.parse(text)?.let {
                 return switchApps(it)
             }
+            Requests.several(text)?.let { chats ->
+                return message(
+                    chats.first(),
+                    null,
+                    direct = !Regex("""(?i)\b(?:don.t|do not|never|cancel|instead|not)\b""").containsMatchIn(original) && (!fromPeer || !sky.reviews && sky.prefs.contains("review")),
+                    next = chats.drop(1),
+                )
+            }
             val namedRequest = Requests.parse(text)
             if (namedRequest is Request.Chat) {
                 if (
@@ -1377,6 +1401,9 @@ class Engine(private val sky: Sky) {
                 return navigate(pkg, label) {
                     status(pursue(Goal(label, listOf(Goal.Search(query)))))
                 }
+            }
+            (Errand.parse(text, ::ordinaryApp) ?: Errand.parse(input, ::ordinaryApp))?.let {
+                return clicks(it)
             }
             if (s.startsWith("open ") || s.startsWith("find ") || s.startsWith("search for "))
                 Requests.inMessenger(text, root?.packageName?.toString())?.let {
@@ -1423,13 +1450,20 @@ class Engine(private val sky: Sky) {
             val goal = Goal.parse(text) ?: Goal.parse(input.trim())
             Destination.parse(text)?.let { destination ->
                 val app = appIntent(destination.app, false)?.component?.packageName
-                if (app != null && !Commands.protectedPackage(app) && app != sky.packageName)
+                // “Look for” means search. “Find” can also name a page of the app, so try that first.
+                val searches = Regex("""(?i)\b(?:then|and) look for\b""").containsMatchIn(text)
+                val finds = Regex("""(?i)\bfind\b""").containsMatchIn(text)
+                if (app != null && !searches && !Commands.protectedPackage(app) && app != sky.packageName)
                     return navigate(app, destination.app) {
-                        status(
-                            pursue(
-                                goal ?: Goal(destination.app, listOf(Goal.Seek(destination.goal)))
-                            )
-                        )
+                        val answer =
+                            try {
+                                pursue(goal ?: Goal(destination.app, listOf(Goal.Seek(destination.goal))))
+                            } catch (e: Navigation.Changed) {
+                                if (!finds || e is Navigation.Halt || committed) throw e
+                                search(destination.goal)
+                                "I entered your search in ${destination.app}."
+                            }
+                        status(answer)
                     }
             }
             Workflow.parse(text)
@@ -1452,6 +1486,7 @@ class Engine(private val sky: Sky) {
                 ?.takeUnless { (goal?.steps?.size ?: 0) > 1 }
                 ?.let { (app, query) ->
                     val pkg = appIntent(app, false)?.component?.packageName
+                    if (pkg == Directions.MAPS) return places(query)
                     if (pkg != null) {
                         val intent =
                             Intent(Intent.ACTION_SEARCH)
@@ -2343,6 +2378,7 @@ class Engine(private val sky: Sky) {
                     .singleOrNull()
             if (other != null) return launch(other, "Opening $name.")
         }
+        if (matches.isEmpty()) Errand.section(name, ::ordinaryApp)?.let { return clicks(it) }
         val app =
             matches.singleOrNull()
                 ?: return notFound(
@@ -2418,6 +2454,27 @@ class Engine(private val sky: Sky) {
                 return a
         }
         return choice
+    }
+
+    private fun home() =
+        sky.packageManager
+            .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+
+    private fun Intent.inMaps() = apply {
+        if (sky.packageManager.getLaunchIntentForPackage(Directions.MAPS) != null) setPackage(Directions.MAPS)
+    }
+
+    /** Maps opens with the question already asked, which no search box can make slower or lose. */
+    private fun places(query: String, steps: List<ClickTask.Step> = emptyList()) {
+        launch(Nearby.intent(query).inMaps(), "Looking for $query in Maps.")
+        if (steps.isNotEmpty()) follow(ClickTask(listOf(ClickTask.Launch("Maps")) + steps), Directions.MAPS, null, query)
+    }
+
+    /** An installed app that Blu may press things in and that has no message path of its own. */
+    private fun ordinaryApp(name: String): Boolean {
+        val pkg = appIntent(name, false)?.component?.packageName ?: return false
+        return pkg != sky.packageName && pkg !in SocialApps.chats && !Commands.protectedPackage(pkg)
     }
 
     private fun appIntent(name: String, approximate: Boolean = true): Intent? {
@@ -2603,17 +2660,27 @@ class Engine(private val sky: Sky) {
         sky.show("On it…")
         val old = root?.packageName?.toString()
         if (app != null) {
-            val intent = appIntent(app) ?: return notFound(app, "I couldn’t find an app called $app. Which app should I open?")
+            val intent =
+                appIntent(app)
+                    ?: Errand.section(app, ::ordinaryApp)?.let { return clicks(ClickTask(it.steps + task.steps.drop(1))) }
+                    ?: return notFound(app, "I couldn’t find an app called $app. Which app should I open?")
+            val first = task.steps.getOrNull(1)
+            if (intent.component?.packageName == Directions.MAPS && first is ClickTask.Search) return places(first.query, task.steps.drop(2))
             launch(intent, "Opening $app.")
             if (intent.component?.packageName?.let(Commands::protectedPackage) == true) return status(Clicker.PROTECTED)
         }
-        val target = app?.let { appIntent(it)?.component?.packageName }
+        follow(task, app?.let { appIntent(it)?.component?.packageName }, old)
+    }
+
+    /** Runs [task] once [target] is in front. [asked] is what the app was opened to look for. */
+    private fun follow(task: ClickTask, target: String?, old: String?, asked: String = "") {
+        val service = screen ?: return status("Enable screen assistance in Freefall settings so I can click.")
         sequence =
             scope.launch {
                 try {
                     if (target != null && old != target)
                         service.settle(9000) { root?.packageName?.toString() == target }
-                    status(Clicker(sky, service, "", if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
+                    status(Clicker(sky, service, asked, if (remoteOwner == null && !modelCanHelp()) ::askInside else null).run(task))
                 } catch (e: Clicker.Lost) {
                     // Once a message is part of the request, only the person decides how it goes on.
                     val sending = task.steps.any { it is ClickTask.Send || it is ClickTask.Message }
@@ -3267,7 +3334,11 @@ class Engine(private val sky: Sky) {
         current: Boolean = false,
         direct: Boolean = false,
         recent: Boolean = false,
+        next: List<Request.Chat> = emptyList(),
+        done: List<String> = emptyList(),
     ) {
+        // Asking for another name would start again with the people who already have their message.
+        if (done.isNotEmpty()) asks = 2
         val app =
             when (command.pkg) {
                 Apps.TG -> "Telegram"
@@ -3313,7 +3384,15 @@ class Engine(private val sky: Sky) {
         navigate(requested.pkg, app, saved, requested.recipient.takeUnless { current }) {
             lastDraft = null
             lastConversation = null
-            val (window, matchedName) = chat(requested, current)
+            val (window, matchedName) =
+                try {
+                    chat(requested, current)
+                } catch (e: Navigation.Missing) {
+                    val names = if (current || !requested.send || requested.body.isBlank()) emptyList() else Names.each(requested.recipient)
+                    if (names.isEmpty()) throw e
+                    val each = names.map { requested.copy(recipient = it) } + next
+                    return@navigate message(each.first(), null, direct = direct, recent = recent, next = each.drop(1), done = done)
+                }
             val request = requested.copy(recipient = matchedName)
             lastConversation =
                 Conversation(
@@ -3352,7 +3431,17 @@ class Engine(private val sky: Sky) {
                                 matchedName,
                             )) &&
                         request.pkg in SocialApps.chats
-                status(finishMessage(request, window, app, routine) { sky.recent.stopRetry() })
+                val said = finishMessage(request, window, app, routine) { sky.recent.stopRetry() }
+                val told = done + request.recipient
+                when {
+                    !said.startsWith("Sent") -> status(said)
+                    next.isNotEmpty() -> {
+                        sky.show(said)
+                        message(next.first(), null, direct = direct, recent = recent, next = next.drop(1), done = told)
+                    }
+                    told.size > 1 -> status("Sent to ${told.dropLast(1).joinToString()} and ${told.last()} on $app.")
+                    else -> status(said)
+                }
             } else
                 status(
                     if (request.body.isEmpty()) "Opened ${request.recipient}."
