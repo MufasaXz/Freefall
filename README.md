@@ -12,6 +12,7 @@ https://github.com/user-attachments/assets/41c7833a-6dc3-4071-80ba-badc74d8c9d2
 
 - **Blu becomes the cursor.** Say “Click on Library, then click on Albums”. Floating Blu turns into a pointer and presses each one, in apps and on websites. It can type, search, follow and send along the way: “Search Nova Lane on Instagram and follow this user”.
 - **One voice, three phones.** Add “on Phone 2” and it happens there. “Find my notes on Phone 2 and send them to Phone 3” works from the phone in your hand.
+- **Understands you without internet.** Your phone turns speech into words itself, in more than 70 languages and in mixed Hindi and English. Setup downloads only the languages you speak.
 - **A live conversation.** Tap the mic once and keep talking, in English, Hindi or Hinglish. Blu starts on each request about a second after you finish it and keeps listening while it works in other apps. Say “stop” to end it.
 - **A teacher with a blackboard.** Blu writes the solution in chalk, line by line. Replay it, or ask a doubt about any step.
 - **Half a file name is enough.** Blu looks through Downloads, Documents, Pictures and the rest, then opens or shares the file. If several match, you pick.
@@ -29,7 +30,7 @@ https://github.com/user-attachments/assets/41c7833a-6dc3-4071-80ba-badc74d8c9d2
 | “Play lo-fi on YouTube” · “Pause” · “Lower the brightness” | Runs the app and the phone |
 | “Open GitHub in a new tab” | Uses your browser |
 | “Compare prices for these shoes” with a photo | Checks local stores |
-| “Dusra result kholo” | Follows Hindi and Indian English too |
+| “Dusra result kholo” or “Amazon पे earphones search करो” | Follows Hindi, Hinglish and Indian English too |
 | “जयपुर का रास्ता दिखाओ” or “Start navigation to the airport” | Starts the route in Google Maps, or in your browser if Maps isn’t installed |
 | “Find noodle restaurants near me”, then “How far is the second one?” or “Take me there” | Reads the places on the map, tells you the distance and starts the route |
 | “बैकग्राउंड में गाना चला दो” | Finds a song on YouTube and plays it |
