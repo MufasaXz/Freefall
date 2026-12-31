@@ -1437,6 +1437,7 @@ class Main : ComponentActivity() {
         sky.engine.resumeDrawing()
         sky.engine.desk.resumed()
         if (prefs.getBoolean("setup", false)) sky.engine.prepareModel(true)
+        sky.prepareHearing()
         checkPicker()
     }
 
@@ -2233,6 +2234,32 @@ class Main : ComponentActivity() {
 
     private fun accentLabel() =
         if (sky.hindi) "Hindi" else if (sky.indianEnglish) "English (India)" else "English (US)"
+
+    private fun spokenLabel() =
+        sky.spoken.joinToString { SpeechPacks.title(it).substringAfter("  ·  ") } +
+            if (sky.hearing.ready) "  ·  On this phone" else ""
+
+    private fun chooseSpoken() {
+        val chosen = sky.spoken.toMutableList()
+        val list = LanguageList(this, chosen)
+        val frame = FrameLayout(this).apply {
+            setPadding(dp(16), dp(12), dp(16), 0)
+            addView(list, FrameLayout.LayoutParams(-1, dp(380)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Languages you speak")
+            .setMessage("Choose up to ${SpeechPacks.MOST}. Your phone downloads them once and then understands you without internet.")
+            .setView(frame)
+            .setPositiveButton("Done") { _, _ ->
+                if (chosen.isNotEmpty() && chosen != sky.spoken) {
+                    sky.spoken = chosen
+                    sky.prepareHearing(asked = true)
+                    showPage(page)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun chooseAccent() {
         AlertDialog.Builder(this)
@@ -3330,7 +3357,7 @@ class Main : ComponentActivity() {
             }
             return
         }
-        if (sky.muse.preferred || CloudVoice.enabled) {
+        if (sky.muse.preferred || CloudVoice.enabled || sky.hearing.ready) {
             request(listOf(RECORD_AUDIO)) {
                 if (!sky.unlocked || sky.ui !== this || page !in talkPages || voiceTap != null)
                     return@request
@@ -3455,6 +3482,7 @@ class Main : ComponentActivity() {
         if (!onboarding || !connectedAI || !sky.unlocked || sky.ui !== this) return
         val start = setupVoice && granted(RECORD_AUDIO)
         prefs.edit().putBoolean("setup", true).putBoolean("handsFree", start).apply()
+        sky.prepareHearing(asked = true)
         tourStep = 0
         showPage("tour")
         Celebration.over(findViewById(android.R.id.content))
@@ -3768,7 +3796,7 @@ class Main : ComponentActivity() {
         }
         val field = secret("Paste your $name key")
         text("Your key is saved encrypted on this phone until you disconnect.", 14)
-        text("Mic taps use Android’s speech service. It may process audio online.", 14)
+        text("Your phone understands speech itself. Until your languages are downloaded, mic taps use Android’s speech service, which may process audio online.", 14)
         val feedback = text("", 14, accent)
         button("Connect $name", true) {
             if (router != null) return@button
@@ -4037,7 +4065,7 @@ class Main : ComponentActivity() {
                 awaitingChatGpt = true
                 startActivity(BluControl.chatGpt(this))
             }
-            text("Mic taps use Android’s speech service. It may process audio online.", 14)
+            text("Your phone understands speech itself. Until your languages are downloaded, mic taps use Android’s speech service, which may process audio online.", 14)
             tag("OR USE AN OPENAI KEY")
         }
         if (backup) {
@@ -4681,10 +4709,11 @@ class Main : ComponentActivity() {
             val behavior = section("SPEECH")
             val voice = behavior
             voice.setting(R.drawable.mic, "Language", accentLabel()) { chooseAccent() }
+            voice.setting(R.drawable.globe, "Languages you speak", spokenLabel()) { chooseSpoken() }
             voice.setting(
                 R.drawable.wave,
                 "Online English speech",
-                "Use Android’s speech service for mic taps. It may process audio online.",
+                "Use Android’s speech service when your languages aren’t on this phone. It may process audio online.",
                 "androidSpeech",
             )
             behavior.setting(

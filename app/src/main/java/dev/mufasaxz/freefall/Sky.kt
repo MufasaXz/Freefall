@@ -6,7 +6,6 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.*
-import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -17,8 +16,16 @@ class Sky : Application() {
     internal val muse by lazy { MuseLink(this) }
     val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) hearing.rest()
+    }
+
     override fun onCreate() {
         super.onCreate()
+        dev.mufasaxz.freefall.control.LocalVoice.own = {
+            if (hearing.ready) OwnVoice(this) else null
+        }
         if (Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.prepare(this)
         // Typed tasks can run without the hands-free service. Drop their state on lock too.
         registerReceiver(
@@ -160,7 +167,7 @@ class Sky : Application() {
                 AccessGuide.open(activity, true)
             }
             dev.mufasaxz.freefall.control.BluControl.startTap = { listener ->
-                val tap = VoiceTap(this, listener, listener::finish)
+                val tap = VoiceTap(this, listener, done = listener::finish)
                 tap.start()
                 tap::stop
             }
@@ -201,6 +208,51 @@ class Sky : Application() {
                 java.util.Locale.getDefault().country == "IN" ||
                     java.util.TimeZone.getDefault().id in setOf("Asia/Kolkata", "Asia/Calcutta"),
             )
+
+    /** The languages someone speaks to Blu, the one they use most first. */
+    var spoken: List<String>
+        get() =
+            prefs.getString("spoken", null)?.split(' ')?.filter { it in SpeechPacks.languages }?.takeIf { it.isNotEmpty() }
+                ?: SpeechPacks.usual(resources.configuration.locales.let { all -> List(all.size()) { all[it] } }, indianEnglish)
+        set(value) {
+            prefs.edit().putString("spoken", value.joinToString(" ")).apply()
+            hearing.rest()
+        }
+
+    internal val hearing by lazy { Hearing.open(this) { spoken } }
+    private var fetching: Job? = null
+    private var fetchAgain = 0L
+
+    /**
+     * Downloads the languages on this phone, like the other dependencies. Unless someone [asked] for them,
+     * it waits for a connection that costs nothing.
+     */
+    internal fun prepareHearing(asked: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (fetching?.isActive == true && !asked || !asked && (now < fetchAgain || !prefs.getBoolean("setup", false))) return
+        val packs = VoicePacks(filesDir)
+        val wanted = spoken
+        if (packs.heard(wanted)) return packs.tidy(wanted)
+        if (!asked && getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered) return
+        fetchAgain = now + 600_000L
+        fetching?.cancel()
+        fetching =
+            CoroutineScope(Dispatchers.IO).launch {
+                suspend fun report(step: DownloadStep?) =
+                    withContext(NonCancellable + Dispatchers.Main) { downloads.report(SetupDownloads.Source.HEARING, step) }
+                try {
+                    packs.ensureHearing(wanted) { report(it) }
+                    packs.tidy(wanted)
+                } catch (e: Exception) {
+                    report(null)
+                    ensureActive()
+                    if (asked)
+                        withContext(Dispatchers.Main) {
+                            show(if (e.message == "storage") "Free up 200 MB to download your languages." else "Couldn’t download your languages. Check your internet access.")
+                        }
+                }
+            }
+    }
 
     /** Replies in Hindi. Requests can still be made in English, Hindi or both. */
     val hindi
@@ -435,7 +487,6 @@ class Session : Service() {
     private val replies by lazy { Replies(sky) }
     private var expire: Job? = null
     private var decodeJob: Job? = null
-    private val commandModel by lazy { CommandModel(File(filesDir, "voice-015/commands.bin")) }
     private var lastPartial = ""
     private var locked = false
     private var invokeWhenReady = false
@@ -572,7 +623,7 @@ class Session : Service() {
                     val packs = VoicePacks(filesDir)
                     val dir = packs.wakeDirectory(indian)
                     try {
-                        packs.ensure(indian, speaker = !replies.hasSystemVoice()) { step ->
+                        packs.ensure(indian, speaker = !replies.hasSystemVoice(), spoken = sky.spoken) { step ->
                             withContext(Dispatchers.Main) {
                                 if (sky.session === this@Session)
                                     sky.downloads.report(SetupDownloads.Source.VOICE, step)
@@ -693,7 +744,7 @@ class Session : Service() {
             withContext(Dispatchers.IO) {
                 val network = getSystemService(android.net.ConnectivityManager::class.java)
                 if (
-                    network
+                    !client.local && network
                         .getNetworkCapabilities(network.activeNetwork)
                         ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) !=
                         true
@@ -899,7 +950,7 @@ class Session : Service() {
         val pending =
             afterGreeting?.takeIf { now < greetingUntil && now < awakeUntil && it.validRecording() }
         cancelDecoding()
-        val request =
+        val shared =
             if (
                 (sky.muse.preferred || dev.mufasaxz.freefall.control.CloudVoice.enabled) &&
                     !recover &&
@@ -907,10 +958,16 @@ class Session : Service() {
             )
                 WakeCommand.parse(frame, sky.wake, audio.size, pending != null)
             else null
-        val client = if (request != null) pending ?: VoiceRoute(sky) else null
+        // The phone’s own recognizer may hear every request, also in languages the wake model can’t write.
+        val request =
+            shared
+                ?: if (sky.hearing.ready && !recover && !verify && audio.hasSpeech())
+                    WakeCommand.parse(frame, sky.wake, audio.size, pending != null || now < awakeUntil, local = true)
+                else null
+        val client = if (request != null) pending?.takeIf { shared != null } ?: VoiceRoute(sky, cloud = shared != null) else null
         val newWake = now >= awakeUntil
         arm()
-        // A tentative wake must not grant a follow-up window before Whisper confirms it.
+        // A tentative wake must not grant a follow-up window before the second pass confirms it.
         if (verify && text.isBlank() && request != WakeCommand.Greeting) awakeUntil = 0L
         if (newWake) {
             getSystemService(Vibrator::class.java)
@@ -972,7 +1029,7 @@ class Session : Service() {
                             val prefix = if (named) phrase.removeSuffix(text) else ""
                             online = Commands.tapRequest(cloud, sky.wake)
                             prefix + online
-                        } else commandModel.transcribe(clip)
+                        } else sky.hearing.words(clip)?.words
                     } finally {
                         clip.fill(0)
                         if (activeRecognition === client) activeRecognition = null
@@ -1018,7 +1075,7 @@ class Session : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        kotlin.concurrent.thread(name = "Release command model") { commandModel.close() }
+        sky.hearing.rest()
         pause()
         unregisterReceiver(lock)
         replies.shutdown()

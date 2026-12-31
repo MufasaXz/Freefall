@@ -2,10 +2,20 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p app/model
-source_file=app/model/whisper-source.tar.gz
-test -f "$source_file" || curl --retry 3 -fsSL https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$source_file"
-echo "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  $source_file" | sha256sum -c -
-tar xzf "$source_file" -C app/model
+
+# Speech recognition on the phone. Git checks the pinned commit. Its models are left out: the app downloads those.
+speech=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+if [ "$(git -C app/model/tinyasr rev-parse HEAD 2>/dev/null)" != "$speech" ]; then
+    rm -rf app/model/tinyasr
+    git init -q app/model/tinyasr
+    (
+        cd app/model/tinyasr
+        git remote add origin https://github.com/dkaraush/tinyasr
+        git sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /LICENSE
+        git fetch -q --depth 1 --filter=blob:none origin "$speech"
+        git checkout -q FETCH_HEAD
+    )
+fi
 
 # Offline neural replies. Pin the runtime. The app downloads data files during setup.
 cd app/model

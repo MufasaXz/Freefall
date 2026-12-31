@@ -13,10 +13,68 @@ import androidx.core.widget.doAfterTextChanged
 
 /** Every country in one searchable list. The current choice has a tick and is already in view. */
 internal class CountryList(context: Context, private var chosen: String, private val pick: (String) -> Unit) :
+    SearchList(context, "Search countries", Regions.codes) {
+    init {
+        open()
+    }
+
+    override fun name(code: String) = Regions.name(code)
+
+    override fun mark(code: String) = Regions.flag(code)
+
+    override fun on(code: String) = code == chosen
+
+    override fun tap(code: String) {
+        chosen = code
+        pick(code)
+    }
+}
+
+/** The languages of the phone’s recognizer. [chosen] changes with every tap, the first one is used most. */
+internal class LanguageList(context: Context, private val chosen: MutableList<String>) :
+    SearchList(
+        context,
+        "Search languages",
+        chosen + (SpeechPacks.languages - chosen.toSet()).sortedBy { SpeechPacks.title(it).substringAfter("  ·  ") },
+    ) {
+    init {
+        open()
+    }
+
+    override val markSize get() = 13f
+
+    override fun name(code: String) = SpeechPacks.title(code)
+
+    override fun mark(code: String) = code.substringBefore('-').uppercase()
+
+    override fun on(code: String) = code in chosen
+
+    override fun tap(code: String) {
+        if (code in chosen) {
+            // Somebody has to be understood.
+            if (chosen.size > 1) chosen -= code
+        } else if (chosen.size < SpeechPacks.MOST) chosen += code
+        else Toast.makeText(context, "Choose up to ${SpeechPacks.MOST}. Tap one to remove it.", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** A long list with a search field on top. */
+internal abstract class SearchList(context: Context, private val hint: String, private val codes: List<String>) :
     LinearLayout(context) {
+    abstract fun name(code: String): String
+
+    abstract fun mark(code: String): String
+
+    /** Flags are drawn larger than letters. */
+    protected open val markSize get() = 22f
+
+    abstract fun on(code: String): Boolean
+
+    abstract fun tap(code: String)
+
     private val tones = context.palette()
     private val font = resources.getFont(dev.mufasaxz.freefall.control.R.font.pip_sans)
-    private var shown = Regions.codes
+    private var shown = codes
     private val list = ListView(context)
     private val rows =
         object : BaseAdapter() {
@@ -29,16 +87,17 @@ internal class CountryList(context: Context, private var chosen: String, private
             override fun getView(i: Int, old: View?, parent: ViewGroup): View {
                 val row = old as? LinearLayout ?: blank()
                 val code = shown[i]
-                val on = code == chosen
-                (row.getChildAt(0) as TextView).text = Regions.flag(code)
+                val on = on(code)
+                (row.getChildAt(0) as TextView).text = mark(code)
                 (row.getChildAt(1) as TextView).apply {
-                    text = Regions.name(code)
+                    // The mark makes “العربية” start where the other names do.
+                    text = "\u200e" + name(code)
                     typeface = Typeface.create(font, if (on) 650 else 450, false)
                     setTextColor(if (on) tones.accent else tones.fg)
                 }
                 row.getChildAt(2).visibility = if (on) VISIBLE else INVISIBLE
                 row.isSelected = on
-                row.contentDescription = Regions.name(code) + if (on) ", selected" else ""
+                row.contentDescription = name(code) + if (on) ", selected" else ""
                 return row
             }
         }
@@ -50,8 +109,18 @@ internal class CountryList(context: Context, private var chosen: String, private
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(54)
             setPadding(px(16), 0, px(16), 0)
-            addView(TextView(context).apply { textSize = 22f }, LayoutParams(px(42), -2))
-            addView(TextView(context).apply { textSize = 16f }, LayoutParams(0, -2, 1f))
+            addView(
+                TextView(context).apply {
+                    textSize = markSize
+                    typeface = font
+                    setTextColor(tones.muted)
+                },
+                LayoutParams(px(42), -2),
+            )
+            addView(
+                TextView(context).apply { textSize = 16f },
+                LayoutParams(0, -2, 1f),
+            )
             addView(TextView(context).apply {
                 text = "✓"
                 textSize = 18f
@@ -59,7 +128,8 @@ internal class CountryList(context: Context, private var chosen: String, private
             })
         }
 
-    init {
+    /** Called by the list itself once it knows what is chosen. */
+    protected fun open() {
         orientation = VERTICAL
         background =
             GradientDrawable().apply {
@@ -70,7 +140,7 @@ internal class CountryList(context: Context, private var chosen: String, private
         clipToOutline = true
         val search =
             EditText(context).apply {
-                hint = "Search countries"
+                hint = this@SearchList.hint
                 setSingleLine()
                 isSaveEnabled = false
                 textSize = 16f
@@ -95,27 +165,26 @@ internal class CountryList(context: Context, private var chosen: String, private
         list.adapter = rows
         list.isVerticalScrollBarEnabled = false
         list.setOnItemClickListener { _, _, i, _ ->
-            chosen = shown[i]
+            tap(shown[i])
             rows.notifyDataSetChanged()
-            pick(chosen)
         }
         keepScrolling()
         addView(list, LayoutParams(-1, 0, 1f))
         search.doAfterTextChanged { text ->
             val words = text.toString().trim()
             shown =
-                if (words.isEmpty()) Regions.codes
+                if (words.isEmpty()) codes
                 else
-                    Regions.codes
-                        .filter { it.equals(words, true) || Regions.name(it).contains(words, true) }
-                        .sortedByDescending { Regions.name(it).startsWith(words, true) }
+                    codes
+                        .filter { it.equals(words, true) || name(it).contains(words, true) }
+                        .sortedByDescending { name(it).startsWith(words, true) }
             rows.notifyDataSetChanged()
             list.setSelection(if (words.isEmpty()) start() else 0)
         }
         list.setSelection(start())
     }
 
-    private fun start() = (shown.indexOf(chosen) - 1).coerceAtLeast(0)
+    private fun start() = (shown.indexOfFirst(::on) - 1).coerceAtLeast(0)
 
     /** The page around the list scrolls as well, and would otherwise take the gesture. */
     @SuppressLint("ClickableViewAccessibility")

@@ -121,10 +121,46 @@ internal interface VoiceInput {
     fun checkLocale(languageTag: String?, result: (SpeechSupport) -> Unit) =
         result(SpeechSupport.LEGACY)
 
+    /** When this one hears nothing, nothing was said. Another recognizer doesn’t need to listen again. */
+    val certain: Boolean get() = false
+
     fun listen(listener: Listener, languageTag: String?)
     fun finish() = Unit
     fun cancel()
     fun destroy()
+}
+
+/** A recognizer the app brings itself. Call on the main thread. */
+interface SpeechEngine {
+    interface Events {
+        fun ready()
+        fun level(rmsDb: Float)
+        fun partial(text: String)
+        fun processing()
+
+        /** Null when there was no clear speech. */
+        fun result(text: String?)
+    }
+
+    fun listen(events: Events)
+    fun finish()
+    fun cancel()
+}
+
+private class OwnInput(private val engine: SpeechEngine) : VoiceInput {
+    override val certain get() = true
+
+    override fun listen(listener: VoiceInput.Listener, languageTag: String?) = engine.listen(object : SpeechEngine.Events {
+        override fun ready() = listener.ready()
+        override fun level(rmsDb: Float) = listener.level(rmsDb)
+        override fun partial(text: String) = listener.partial(text)
+        override fun processing() = listener.processing()
+        override fun result(text: String?) = listener.result(text)
+    })
+
+    override fun finish() = engine.finish()
+    override fun cancel() = engine.cancel()
+    override fun destroy() = Unit
 }
 
 /** One utterance at a time. Call on the main thread and cancel when leaving the foreground. */
@@ -137,14 +173,18 @@ class LocalVoice internal constructor(
     /** With [backup], a recognizer that cannot help hands over to the phone's other one, once. */
     constructor(context: Context, network: Boolean = false, backup: Boolean = false) : this(
         context::getString,
-        { if (network) SpeechRecognizer.isRecognitionAvailable(context)
+        { if (own?.invoke() != null) true
+            else if (network) SpeechRecognizer.isRecognitionAvailable(context)
             else Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
         { if (backup) androidInput(context, !network, false) else null },
-        { androidInput(context, network, !backup) }
+        { own?.invoke()?.let(::OwnInput) ?: androidInput(context, network, !backup) }
     )
 
-    private companion object {
-        fun androidInput(context: Context, network: Boolean, retry: Boolean): VoiceInput? = when {
+    companion object {
+        /** The app’s own recognizer, while it has the languages someone speaks. It goes before the phone’s service. */
+        @Volatile var own: (() -> SpeechEngine?)? = null
+
+        private fun androidInput(context: Context, network: Boolean, retry: Boolean): VoiceInput? = when {
             network -> if (SpeechRecognizer.isRecognitionAvailable(context))
                 AndroidVoiceInput(SpeechRecognizer.createSpeechRecognizer(context), context, true, retry) else null
             Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) ->
@@ -339,7 +379,7 @@ class LocalVoice internal constructor(
 
         fun fail(resource: Int) {
             if (active !== this) return
-            if (resource != R.string.voice_error_microphone && switch()) return
+            if (resource != R.string.voice_error_microphone && !(input.certain && resource == R.string.voice_error_empty) && switch()) return
             cancel()
             onError(message(resource))
         }

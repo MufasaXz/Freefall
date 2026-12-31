@@ -4,6 +4,7 @@ import java.io.*
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -12,17 +13,19 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 
 /** Only data files come from the network. Each download is pinned before extraction. */
-class VoicePacks(private val home: File) {
-    enum class Pack(val url: String, val size: Long, val sha: String) {
+internal class VoicePacks(private val home: File) {
+    internal interface Download {
+        val key: String
+        val url: String
+        val size: Long
+        val sha: String
+    }
+
+    internal enum class Pack(override val url: String, override val size: Long, override val sha: String) : Download {
         WAKE(
             "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
             41205931,
             "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
-        ),
-        COMMANDS(
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
-            59721011,
-            "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
         ),
         SPEAKER(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
@@ -33,7 +36,9 @@ class VoicePacks(private val home: File) {
             "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip",
             37573330,
             "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7",
-        ),
+        );
+
+        override val key get() = name
     }
 
     companion object {
@@ -46,10 +51,24 @@ class VoicePacks(private val home: File) {
     fun wakeDirectory(indian: Boolean) = if (indian) india else voice
 
     private val narrator = File(home, "lj-medium-1")
-    private val commands = File(voice, "commands.bin")
+    private val hearing = File(home, "hearing")
 
-    fun installed(p: Pack): Boolean =
+    fun file(pack: SpeechPack) = File(hearing, pack.file)
+
+    /** Files are renamed into place after their digest was checked, so the size is enough here. */
+    fun heard(spoken: List<String>) = SpeechPacks.needed(spoken).all(::installed)
+
+    /** Frees the space of languages that are no longer chosen, and of the recognizer used before. */
+    fun tidy(spoken: List<String>) {
+        if (!heard(spoken)) return
+        val keep = SpeechPacks.needed(spoken).map { it.file }
+        (SpeechPacks.all + SpeechPacks.LANGUAGE).filter { it.file !in keep }.forEach { file(it).delete() }
+        File(voice, "commands.bin").delete()
+    }
+
+    fun installed(p: Download): Boolean =
         when (p) {
+            is SpeechPack -> file(p).length() == p.full
             Pack.WAKE ->
                 File(voice, "ready-v3").exists() &&
                     File(voice, "am/final.mdl").length() == 15962575L &&
@@ -60,13 +79,12 @@ class VoicePacks(private val home: File) {
                     File(india, "am/final.mdl").length() == 13767397L &&
                     File(india, "graph/Gr.fst").length() == 24029637L &&
                     File(india, "graph/HCLr.fst").length() == 10419698L
-            // commands.bin is installed by atomic rename after digest verification.
-            Pack.COMMANDS -> commands.length() == p.size
             Pack.SPEAKER ->
                 File(narrator, "ready").exists() &&
                     File(narrator, "en_US-ljspeech-medium.onnx").length() == 63531507L &&
                     File(narrator, "espeak-ng-data/phondata").isFile &&
                     File(narrator, "tokens.txt").isFile
+            else -> false
         }
 
     /** One percentage for the remaining set, including bytes from resumable transfers. */
@@ -90,19 +108,23 @@ class VoicePacks(private val home: File) {
     internal suspend fun ensure(
         indian: Boolean = false,
         speaker: Boolean = true,
+        spoken: List<String> = listOf("en"),
         report: suspend (DownloadStep) -> Unit,
-    ) =
+    ) = fetch(listOfNotNull(if (indian) Pack.INDIA else Pack.WAKE, Pack.SPEAKER.takeIf { speaker }) + SpeechPacks.needed(spoken), report)
+
+    /** Only what is needed to understand [spoken]. */
+    internal suspend fun ensureHearing(spoken: List<String>, report: suspend (DownloadStep) -> Unit) =
+        fetch(SpeechPacks.needed(spoken), report)
+
+    private suspend fun fetch(wanted: List<Download>, report: suspend (DownloadStep) -> Unit) =
         lock.withLock {
-            val wake = if (indian) Pack.INDIA else Pack.WAKE
-            val pending =
-                listOfNotNull(wake, Pack.COMMANDS, Pack.SPEAKER.takeIf { speaker })
-                    .filterNot(::installed)
+            val pending = wanted.filterNot(::installed)
             if (pending.isEmpty()) return@withLock
             val progress = Progress(pending.sumOf { it.size })
             progress.update(0)?.let { report(it) }
             var completed = 0L
             for (p in pending) {
-                val partial = File(home, p.name + ".partial")
+                val partial = File(home, p.key + ".partial")
                 if (home.usableSpace < 160_000_000L) throw IOException("storage")
                 for (attempt in 1..3) {
                     currentCoroutineContext().ensureActive()
@@ -130,7 +152,7 @@ class VoicePacks(private val home: File) {
             report(DownloadStep.complete())
         }
 
-    private suspend fun download(p: Pack, file: File, report: suspend (Long) -> Unit) {
+    private suspend fun download(p: Download, file: File, report: suspend (Long) -> Unit) {
         report(file.length())
         val connection = URL(p.url).openConnection() as HttpURLConnection
         try {
@@ -170,7 +192,7 @@ class VoicePacks(private val home: File) {
 
     private fun File.outputStreamFor(append: Boolean) = FileOutputStream(this, append).buffered()
 
-    internal suspend fun install(pack: Pack, file: File) {
+    internal suspend fun install(pack: Download, file: File) {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(131072)
@@ -210,9 +232,26 @@ class VoicePacks(private val home: File) {
                 }
                 marker.createNewFile()
             }
-            Pack.COMMANDS -> {
-                voice.mkdirs()
-                if (!file.renameTo(commands)) throw IOException("Could not install speech model")
+            is SpeechPack -> {
+                hearing.mkdirs()
+                val target = file(pack)
+                val unpacked = File(hearing, "${pack.file}.part")
+                try {
+                    GZIPInputStream(file.inputStream().buffered(131072)).use { input ->
+                        unpacked.outputStream().buffered(131072).use { out ->
+                            val data = ByteArray(131072)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val n = input.read(data)
+                                if (n < 0) break
+                                out.write(data, 0, n)
+                            }
+                        }
+                    }
+                    if (unpacked.length() != pack.full || !unpacked.renameTo(target)) throw IOException("Could not install speech model")
+                } finally {
+                    unpacked.delete()
+                }
             }
             Pack.SPEAKER -> {
                 val marker = File(narrator, "ready")

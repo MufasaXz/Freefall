@@ -28,6 +28,7 @@ internal data class DownloadStep(
 internal class SetupDownloads(private val refresh: () -> Unit) {
     enum class Source {
         VOICE,
+        HEARING,
         DEVICE,
     }
 

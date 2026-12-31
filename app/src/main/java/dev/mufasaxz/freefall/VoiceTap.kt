@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.media.*
 import dev.mufasaxz.freefall.control.CloudVoice
-import java.io.File
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 
@@ -12,6 +11,7 @@ import kotlinx.coroutines.*
 internal class VoiceTap(
     private val sky: Sky,
     private val listener: dev.mufasaxz.freefall.control.BluControl.TapListener? = null,
+    private val hearing: ((String) -> Unit)? = null,
     private val done: (String?, String) -> Unit,
 ) {
     var transcribing = false
@@ -76,20 +76,7 @@ internal class VoiceTap(
                             detail =
                                 (e as? CloudVoice.Failure)?.detail
                                     ?: "Voice service unavailable. Try offline voice."
-                            val file = File(sky.filesDir, "voice-015/commands.bin")
-                            if (!file.isFile || !sky.unlocked || !client.validRecording()) null
-                            else {
-                                if (listener == null) sky.show("Trying offline recognition…")
-                                withContext(Dispatchers.Default) {
-                                        CommandModel(file).use { it.transcribe(audio) }
-                                    }
-                                    ?.takeIf {
-                                        it.length in 1..512 &&
-                                            it.any(Char::isLetterOrDigit) &&
-                                            !it.startsWith("[") &&
-                                            !it.startsWith("(")
-                                    }
-                            }
+                            null
                         }
                 } catch (e: Exception) {
                     ensureActive()
@@ -102,6 +89,7 @@ internal class VoiceTap(
                     focus.close()
                     clip?.fill(0)
                     sky.level = 0f
+                    shown?.cancel()
                     CloudVoice.microphone(this@VoiceTap, false)
                 }
                 ensureActive()
@@ -110,10 +98,30 @@ internal class VoiceTap(
             }
     }
 
+    private var shown: Job? = null
+    private var showAt = 0L
+
+    /** The words appear while someone speaks. A slow phone shows them less often, never later. */
+    private fun show(route: VoiceRoute, data: ShortArray, size: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!route.local || shown?.isActive == true || now < showAt || size !in 9600..192000) return
+        val said = data.copyOf(size)
+        shown = job?.let { owner ->
+            CoroutineScope(owner + Dispatchers.Default).launch {
+                val words = try { route.preview(said) } finally { said.fill(0) }
+                val spent = android.os.SystemClock.elapsedRealtime() - now
+                showAt = now + spent + maxOf(350L, spent * 3)
+                if (words != null) withContext(Dispatchers.Main) {
+                    if (!transcribing && !finishing) hearing?.invoke(words) ?: if (listener == null) sky.show(words) else Unit
+                }
+            }
+        }
+    }
+
     private suspend fun transcribe(route: VoiceRoute, said: ShortArray, live: dev.mufasaxz.freefall.control.LiveHearing?): String {
         val audio = SpeechClip.prepare(said)
         try {
-            return route.transcribe(audio, sky.indianEnglish, live)
+            return route.transcribe(audio, sky.indianEnglish, live, early = true)
         } finally {
             said.fill(0)
             audio.fill(0)
@@ -188,10 +196,10 @@ internal class VoiceTap(
                         fallback
                     }
                 size += n
-                val hearing = live?.takeIf { it.usable }
+                val stream = live?.takeIf { it.usable }
                 // Nothing leaves the phone until someone speaks. The start of the sentence goes first.
-                if (hearing != null && frames?.paused != true && (frames?.speech ?: gate.speech)) {
-                    hearing.feed(data, streamed, size - streamed)
+                if (stream != null && frames?.paused != true && (frames?.speech ?: gate.speech)) {
+                    stream.feed(data, streamed, size - streamed)
                     streamed = size
                 }
                 if (client.repeatable) {
@@ -208,12 +216,12 @@ internal class VoiceTap(
                             return data.copyOf(size)
                         }
                     }
-                    if (!paused) Unit
-                    else if (early.ready || early.idle && hearing != null) {
+                    if (!paused) show(client, data, size)
+                    else if (early.ready || early.idle && (stream != null || client.local)) {
                         // A route of its own, so dropping this leaves the main request usable.
                         val route = VoiceRoute(sky)
                         val said = data.copyOf(size)
-                        early.begin(route::cancel, cheap = hearing != null) { transcribe(route, said, hearing) }
+                        early.begin(route::cancel, cheap = stream != null || client.local) { transcribe(route, said, stream) }
                     }
                 }
                 if (end) {
