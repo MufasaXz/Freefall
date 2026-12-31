@@ -147,10 +147,10 @@ class SpokenAudioTest {
     fun neverStartPlaybackOnRevokedOrCancelledSession() {
         try {
             val token = "example-google-voice-test"
-            CloudVoice(Provider.GEMINI).connect(token, "gemini-2.5-flash", false)
+            CloudVoice(Provider.GEMINI).connect(token, "gemini-2.5-flash", true, speak = false)
             val voice = CloudVoice()
             assertThrows(IllegalStateException::class.java) { voice.synthesize("Hello!") }
-            CloudVoice.enable(true)
+            CloudVoice.speak(true)
             val stopped = CloudVoice()
             stopped.cancel()
             assertThrows(IllegalStateException::class.java) { stopped.synthesize("Hello!") }

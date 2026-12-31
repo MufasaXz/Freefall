@@ -950,21 +950,17 @@ class Session : Service() {
         val pending =
             afterGreeting?.takeIf { now < greetingUntil && now < awakeUntil && it.validRecording() }
         cancelDecoding()
-        val shared =
-            if (
-                (sky.muse.preferred || dev.mufasaxz.freefall.control.CloudVoice.enabled) &&
-                    !recover &&
-                    audio.hasSpeech()
-            )
-                WakeCommand.parse(frame, sky.wake, audio.size, pending != null)
-            else null
+        // The wake model caught the name, or a request was expected.
+        val called =
+            if (!recover && audio.hasSpeech()) WakeCommand.parse(frame, sky.wake, audio.size, pending != null) else null
+        val shared = called.takeIf { sky.muse.preferred || dev.mufasaxz.freefall.control.CloudVoice.listens }
         // The phone’s own recognizer may hear every request, also in languages the wake model can’t write.
         val request =
             shared
                 ?: if (sky.hearing.ready && !recover && !verify && audio.hasSpeech())
                     WakeCommand.parse(frame, sky.wake, audio.size, pending != null || now < awakeUntil, local = true)
                 else null
-        val client = if (request != null) pending?.takeIf { shared != null } ?: VoiceRoute(sky, cloud = shared != null) else null
+        val client = if (request != null) pending?.takeIf { shared != null } ?: VoiceRoute(sky, cloud = shared != null, translate = called != null) else null
         val newWake = now >= awakeUntil
         arm()
         // A tentative wake must not grant a follow-up window before the second pass confirms it.

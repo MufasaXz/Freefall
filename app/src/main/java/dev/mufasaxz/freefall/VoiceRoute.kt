@@ -10,13 +10,16 @@ import kotlinx.coroutines.*
 /**
  * Who turns this recording into words. The phone does it when its languages are installed. A connected
  * provider is asked when they are not, when nothing was understood, and for words that go to somebody else.
+ * Providers only hear anything if that is turned on for them.
  * A microphone lease cannot silently move to a newly connected account. Without [cloud] the recording stays here.
+ * With [translate], the words of other languages may still be sent as text to become a command.
  */
-internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true) {
+internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true, translate: Boolean = cloud) {
     private val ears = sky.hearing.takeIf { it.ready }
     private val muse = sky.muse.takeIf { cloud && it.preferred }
     private val version = muse?.generation
     private val key = CloudVoice().takeIf { cloud && it.validRecording() }
+    private val translator = CloudVoice().takeIf { translate && it.stillConnected() }
     @Volatile private var cancelled = false
 
     private fun paired() = muse != null && muse.preferred && muse.generation == version
@@ -43,6 +46,7 @@ internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true) {
     fun cancel() {
         cancelled = true
         key?.cancel()
+        translator?.cancel()
     }
 
     /** Starts recognising while the person speaks, for connections that offer it. */
@@ -107,7 +111,7 @@ internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true) {
             try {
                 when {
                     paired() -> withTimeoutOrNull(4200L) { muse?.interpret(instruction) }
-                    key != null && key.validRecording() -> within(4200L) { key.quickReply(instruction) }
+                    translator != null && translator.stillConnected() -> within(4200L) { translator.quickReply(instruction) }
                     else -> null
                 }
             } catch (_: Exception) {

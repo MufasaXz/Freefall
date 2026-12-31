@@ -573,7 +573,7 @@ internal class ControlPanel(
             // Only an explicit tap may use cloud audio. Automatic follow-ups stay local.
             val tap = BluControl.startTap
             if (tap != null && resumeAt == null && !followUp && useAgent.isChecked &&
-                model != null && model === ModelSession.tasks && (BluControl.museReady || CloudVoice.enabled) && feed == null) {
+                model != null && model === ModelSession.tasks && (BluControl.museReady || CloudVoice.listens) && feed == null) {
                 cancelTap = tap(object : BluControl.TapListener {
                     private fun current() = active && generation == voiceGeneration && voicePill.isShown
                     override fun ready() { if (current()) voicePill.ready() }

@@ -154,10 +154,10 @@ internal constructor(private val service: Provider, private val bound: ModelSess
      * Rebuild a rejected request on the next connected provider, with that provider's own
      * credentials. No replay for refusals, completed actions, cancellation, or a user changing keys.
      */
-    internal fun <T> withBackup(voice: Boolean = false, request: CloudVoice.() -> T): T {
+    internal fun <T> withBackup(may: CloudVoice.() -> Boolean = { true }, request: CloudVoice.() -> T): T {
         val first = original ?: throw Failure("Connect AI in Settings.")
         val client = replacement ?: this
-        if (voice) check(!cancelled && client.validRecording())
+        check(client.may())
         if (cancelled || !client.stillConnected() || client.service != provider)
             throw Failure("Your connection changed. Try again.")
         var active = client
@@ -171,7 +171,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                         bound != null ||
                         cancelled ||
                         !active.stillConnected() ||
-                        voice && !active.validRecording()
+                        !active.may()
                 )
                     throw failure
                 val error = failure.error ?: PlannerError.LIMIT
@@ -185,7 +185,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                     cancelled ||
                         !tried.add(next.original) ||
                         !next.stillConnected() ||
-                        voice && !next.validRecording()
+                        !next.may()
                 )
                     throw failure
                 replacement = next
@@ -214,7 +214,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         return model ?: throw Failure("No compatible fast ${service.label} model was available.")
     }
 
-    fun connect(key: String, model: String, useVoice: Boolean, backup: Boolean = false) {
+    fun connect(key: String, model: String, listen: Boolean, backup: Boolean = false, speak: Boolean = true) {
         val backend =
             when (service) {
                 Provider.GEMINI -> ModelProvider.GEMINI.also { require(geminiModel(model)) }
@@ -225,7 +225,8 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         val candidate =
             ModelSession(config, null).apply {
                 homeRequests = true
-                voiceConsent = useVoice
+                voiceConsent = speak
+                listenConsent = listen
                 fallbackModel = this@CloudVoice.fallbackModel?.takeUnless { it == model }
                 speechModel = this@CloudVoice.speechModel
                 if (service == Provider.OPENAI) lightModel = speechModel
@@ -436,13 +437,19 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     val switched
         get() = replacement != null
 
-    fun validRecording(): Boolean =
+    /** The microphone may go to this connection. */
+    fun validRecording(): Boolean = allowed { listenConsent }
+
+    /** Blu may speak with this connection’s voices. */
+    fun maySpeak(): Boolean = allowed { voiceConsent }
+
+    private fun allowed(consent: ModelSession.() -> Boolean): Boolean =
         !cancelled &&
-            (replacement?.validRecording()
+            (replacement?.allowed(consent)
                 ?: (original != null &&
                     connectedSession() === original &&
                     provider == service &&
-                    original.voiceConsent))
+                    original.consent()))
 
     internal fun imageRequest(
         token: String,
@@ -655,7 +662,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     }
 
     /** Called from the voice worker only for a reply explicitly eligible for cloud speech. */
-    fun synthesize(text: String): FloatArray = withBackup(voice = true) { synthesizeOnce(text) }
+    fun synthesize(text: String): FloatArray = withBackup(CloudVoice::maySpeak) { synthesizeOnce(text) }
 
     /**
      * Every speech model has its own small daily allowance. An empty one says nothing about the key,
@@ -672,7 +679,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
             } catch (e: SpeechUnavailable) {
                 SpeechAllowance.rest(token, model, e.pause)
             }
-            check(validRecording())
+            check(maySpeak())
         }
         error("No speech allowance left")
     }
@@ -680,7 +687,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     private class SpeechUnavailable(val pause: Long) : Exception()
 
     private fun speechFrom(text: String, model: String): FloatArray {
-        check(validRecording())
+        check(maySpeak())
         val token = requireNotNull(original).config.token
         val request =
             if (model == COMPATIBLE)
@@ -696,7 +703,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         val handle = speechClient.newCall(request)
         call = handle
         try {
-            check(validRecording())
+            check(maySpeak())
             return handle.execute().use { response ->
                 if (service == Provider.GEMINI && response.code in setOf(400, 403, 404, 422, 429, 500, 503))
                     throw SpeechUnavailable(
@@ -708,7 +715,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                     )
                 if (!response.isSuccessful && Quota.exhausted(response))
                     throw exhausted(response.code)
-                check(response.isSuccessful && validRecording())
+                check(response.isSuccessful && maySpeak())
                 if (service == Provider.OPENAI) {
                     val type = response.body.contentType()
                     check(type?.type == "audio" || type?.subtype == "octet-stream")
@@ -717,7 +724,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 check(!source.request(SpokenAudio.MAX_WIRE + 1))
                 val wire = source.readByteArray()
                 try {
-                    check(validRecording())
+                    check(maySpeak())
                     SpokenAudio.samples(service, wire)
                 } finally {
                     wire.fill(0)
@@ -868,7 +875,7 @@ internal constructor(private val service: Provider, private val bound: ModelSess
     }
 
     fun transcribe(samples: ShortArray, indian: Boolean): String =
-        withBackup(voice = true) { transcribeOnce(samples, indian) }
+        withBackup(CloudVoice::validRecording) { transcribeOnce(samples, indian) }
 
     private fun transcribeOnce(samples: ShortArray, indian: Boolean): String {
         check(validRecording())
@@ -1019,8 +1026,11 @@ internal constructor(private val service: Provider, private val bound: ModelSess
         val connected
             get() = provider != null
 
-        val enabled
+        val speaks
             get() = connectedSession()?.voiceConsent == true
+
+        val listens
+            get() = connectedSession()?.listenConsent == true
 
         val sharing
             get() = connectedSession()?.access?.ordinal ?: 0
@@ -1032,8 +1042,12 @@ internal constructor(private val service: Provider, private val bound: ModelSess
                 session.access = access
         }
 
-        fun enable(value: Boolean) {
+        fun speak(value: Boolean) {
             connectedSession()?.voiceConsent = value
+        }
+
+        fun listen(value: Boolean) {
+            connectedSession()?.listenConsent = value
         }
 
         fun disconnect() {

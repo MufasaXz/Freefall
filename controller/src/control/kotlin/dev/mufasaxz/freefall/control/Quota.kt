@@ -115,6 +115,7 @@ internal object Quota {
                 if (spare != null) {
                     session.backup = null
                     next.voiceConsent = next.voiceConsent && session.voiceConsent
+                    next.listenConsent = next.listenConsent && session.listenConsent
                 }
                 ModelSession.switch(session, next)
             }

@@ -73,7 +73,7 @@ class DrawingTest {
         click("Continue")
         click("Continue")
         click("Continue without")
-        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
+        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false, speak = false)
         click("Continue")
         click("Finish setup")
         click("Skip")

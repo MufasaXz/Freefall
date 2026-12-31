@@ -167,13 +167,13 @@ class QuotaTest {
         val client = start(false)
         var calls = 0
         assertThrows(CloudVoice.Failure::class.java) {
-            client.withBackup<Unit>(voice = true) {
+            client.withBackup<Unit>(CloudVoice::validRecording) {
                 calls++
                 throw CloudVoice.Failure("empty", 429, true)
             }
         }
         assertEquals(1, calls)
-        assertFalse(CloudVoice.enabled)
+        assertFalse(CloudVoice.listens)
         assertFalse(client.validRecording())
     }
 

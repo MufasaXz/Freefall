@@ -84,7 +84,7 @@ class FlowTest {
             ui.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
         )
         ui.onBackPressedDispatcher.onBackPressed()
-        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
+        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false, speak = false)
         ui.onBackPressedDispatcher.onBackPressed()
         find("Continue").performClick()
         find("Finish setup").performClick()

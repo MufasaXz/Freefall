@@ -77,7 +77,15 @@ internal class ModelSession(
     // Where work in progress continues after an automatic switch.
     @Volatile internal var successor: ModelSession? = null
     @Volatile internal var homeRequests = false
+    /** Blu may speak with this provider’s voices. */
     @Volatile internal var voiceConsent = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (held(this)) changed?.invoke()
+        }
+    /** This provider may receive the microphone. Off unless someone turns it on, because the phone understands speech itself. */
+    @Volatile internal var listenConsent = false
         set(value) {
             if (field == value) return
             field = value

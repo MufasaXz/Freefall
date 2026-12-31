@@ -3357,7 +3357,7 @@ class Main : ComponentActivity() {
             }
             return
         }
-        if (sky.muse.preferred || CloudVoice.enabled || sky.hearing.ready) {
+        if (sky.muse.preferred || CloudVoice.listens || sky.hearing.ready) {
             request(listOf(RECORD_AUDIO)) {
                 if (!sky.unlocked || sky.ui !== this || page !in talkPages || voiceTap != null)
                     return@request
@@ -4015,7 +4015,7 @@ class Main : ComponentActivity() {
         if (!backup && (if (google) standbySetup("Gemini") else standbySetup("OpenAI", "ChatGPT"))) return
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
-            "$company receives voice commands after a mic tap or wake phrase, plus guidance and replies for speech. Wake detection stays on your phone. API fees may apply."
+            "Your phone understands you by itself. $company receives Blu’s replies to speak them, and your voice only if you let $name listen too. API fees may apply."
         if (CloudVoice.provider == provider && !backup) {
             text("${BluControl.keyModelName}  ·  This session", 16, accent)
             val spare = CloudVoice.backupProvider
@@ -4032,9 +4032,10 @@ class Main : ComponentActivity() {
             }
             tag("VOICE")
             text(disclosure)
-            switchRow("Use $name for voice", CloudVoice.enabled) { CloudVoice.enable(it) }
-            if (CloudVoice().talks) {
-                liveSwitch("After a mic tap, $name hears each sentence until you say stop or stay quiet for a minute. Silence isn’t sent.")
+            switchRow("Speak with $name", CloudVoice.speaks) { CloudVoice.speak(it) }
+            switchRow("Listen with $name", CloudVoice.listens) { CloudVoice.listen(it) }
+            if (CloudVoice().talks || LiveChat.phone(sky) != null) {
+                liveSwitch("After a mic tap, Blu hears each sentence until you say stop or stay quiet for a minute.")
             }
             BluControl.live(this)?.let { live ->
                 button("Live voice and screen") { startActivity(live) }
@@ -4053,7 +4054,7 @@ class Main : ComponentActivity() {
                 text("${BluControl.keyModelName}  ·  Connected", 16, accent)
                 button("Change model") { startActivity(BluControl.models(this)) }
                 if (LiveChat.phone(sky) != null) {
-                    liveSwitch("After a mic tap, your phone’s speech service hears each sentence until you say stop or stay quiet for a minute. A Gemini key makes listening faster, because a ChatGPT plan can’t carry sound.")
+                    liveSwitch("After a mic tap, your phone hears each sentence until you say stop or stay quiet for a minute.")
                 }
                 button("Disconnect ChatGPT") {
                     BluControl.forgetProvider()
@@ -4114,7 +4115,7 @@ class Main : ComponentActivity() {
                 }
         }
         val input = secret("Paste your $name key")
-        val opt = switchRow("Use $name for voice", true) {}
+        val opt = switchRow("Listen with $name", false) {}
         text(disclosure, 14, gap = 0)
         space()
         text(
@@ -4135,7 +4136,7 @@ class Main : ComponentActivity() {
                 input.text.clear()
                 getSystemService(InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
-                val useVoice = opt.isChecked
+                val listen = opt.isChecked
                 val client = CloudVoice(provider)
                 verification = client
                 notice.text = "Checking available models…"
@@ -4151,7 +4152,7 @@ class Main : ComponentActivity() {
                             return@runOnUiThread
                         verification = null
                         result
-                            .mapCatching { model -> client.connect(key, model, useVoice, backup) }
+                            .mapCatching { model -> client.connect(key, model, listen, backup) }
                             .onSuccess {
                                 sky.show("")
                                 if (backup) {

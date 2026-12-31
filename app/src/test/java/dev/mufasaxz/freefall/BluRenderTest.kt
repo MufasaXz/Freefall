@@ -389,6 +389,7 @@ class BluRenderTest {
         }
         press("Connect Gemini")
         draw("gemini")
+        assertFalse(all(root).filterIsInstance<android.widget.CompoundButton>().single { it.text == "Listen with Gemini" }.isChecked)
         val field = all(root).filterIsInstance<android.widget.EditText>().single()
         assertFalse(field.isSaveEnabled)
         assertTrue(
@@ -821,7 +822,7 @@ class BluRenderTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(560))
             render("choice-${choice.name}", 720, 1536, root::draw)
         }
-        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false)
+        dev.mufasaxz.freefall.control.CloudVoice().connect("offline-test-credential", "gemini-4-hydrogen", false, speak = false)
         host.get().onBackPressedDispatcher.onBackPressed()
         tap("Continue")
         tap("Finish setup")
@@ -928,6 +929,12 @@ class BluRenderTest {
                     it.visibility == View.VISIBLE && it.text.contains("Gemini")
                 }
             )
+            Main::class.java.getDeclaredMethod("showPage", String::class.java).apply { isAccessible = true }.invoke(ui, "ai")
+            layout()
+            render("gemini-connected", 720, 1536, root::draw)
+            val switches = all(root).filterIsInstance<android.widget.CompoundButton>().associate { it.text.toString() to it.isChecked }
+            assertEquals(true, switches["Speak with Gemini"])
+            assertEquals(false, switches["Listen with Gemini"])
         } finally {
             dev.mufasaxz.freefall.control.CloudVoice.disconnect()
             host.pause().stop().destroy()

@@ -44,7 +44,7 @@ class RepliesTest {
         ShadowTextToSpeech.addVoice(Voice("web", Locale("en", "IN"), 500, 100, true, emptySet()))
         ShadowTextToSpeech.addVoice(Voice("US", Locale.US, 500, 100, false, emptySet()))
         try {
-            assertFalse(CloudVoice.enabled)
+            assertFalse(CloudVoice.speaks)
             replies.start()
             val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
             tts.onInitListener.onInit(TextToSpeech.SUCCESS)

@@ -96,14 +96,14 @@ class CloudVoiceTest {
         val voice = CloudVoice()
         try {
             voice.connect("example-for-local-test", model!!, false)
-            assertFalse(CloudVoice.enabled)
+            assertFalse(CloudVoice.listens)
             assertEquals(0, CloudVoice.sharing)
-            CloudVoice.enable(true)
-            assertTrue(CloudVoice.enabled)
+            CloudVoice.listen(true)
+            assertTrue(CloudVoice.listens)
             CloudVoice.sharing(2)
             assertEquals(2, CloudVoice.sharing)
             voice.connect("another-test-credential", model, false)
-            assertFalse(CloudVoice.enabled)
+            assertFalse(CloudVoice.listens)
             assertEquals(0, CloudVoice.sharing)
         } finally {
             CloudVoice.disconnect()
@@ -159,5 +159,25 @@ class CloudVoiceTest {
         assertEquals("open", rows.getJSONArray(0).getString(1))
         assertEquals("Open", view.item(rows.getJSONArray(0).getInt(0))?.label)
         assertEquals(0, page.copy(visionSafe = false).forAgent("Example").marks().length())
+    }
+
+    @Test
+    fun aNewConnectionSpeaksButHearsNothingUntilAllowed() {
+        try {
+            CloudVoice(CloudVoice.Provider.GEMINI).connect("example-for-local-test", "gemini-2.5-flash", false)
+            val voice = CloudVoice()
+            assertTrue(CloudVoice.speaks && voice.maySpeak())
+            assertFalse(CloudVoice.listens || voice.validRecording() || voice.talks)
+            assertNull(voice.listen())
+            assertThrows(IllegalStateException::class.java) { voice.transcribe(ShortArray(16000), true) }
+            assertTrue(voice.stillConnected())
+            CloudVoice.listen(true)
+            assertTrue(voice.validRecording() && voice.talks)
+            CloudVoice.speak(false)
+            assertFalse(voice.maySpeak())
+            assertTrue(voice.validRecording())
+        } finally {
+            CloudVoice.disconnect()
+        }
     }
 }

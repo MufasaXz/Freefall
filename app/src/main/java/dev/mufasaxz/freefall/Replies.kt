@@ -132,7 +132,7 @@ class Replies(private val sky: Sky) {
         if (
             phrase != null &&
                 Build.VERSION.SDK_INT >= 31 &&
-                CloudVoice.enabled &&
+                CloudVoice.speaks &&
                 Phrasing.wanted(phrase)
         )
             return phrased(phrase, words)
@@ -214,7 +214,7 @@ class Replies(private val sky: Sky) {
         if (
             Build.VERSION.SDK_INT < 31 ||
                 !allowCloud ||
-                !CloudVoice.enabled ||
+                !CloudVoice.speaks ||
                 !ReplyTone.eligible(words)
         )
             return otherwise()
@@ -231,7 +231,7 @@ class Replies(private val sky: Sky) {
                         val key = "$voice|$words"
                         val samples = cache[key] ?: client.synthesize(words).also { cache[key] = it }
                         run {
-                            if (id == turn && client.validRecording() && sky.unlocked) {
+                            if (id == turn && client.maySpeak() && sky.unlocked) {
                                 val rate = CloudVoice.SPEECH_RATE_HZ
                                 val ultron = voice == Persona.ULTRON.id
                                 val speed = Pace.steady(words, samples, rate, if (ultron) Pace.ULTRON_FILM else Pace.BLU_FILM)
@@ -246,7 +246,7 @@ class Replies(private val sky: Sky) {
                     speech = null
                     busy = false
                     guardedUntil = SystemClock.elapsedRealtime() + 250
-                    if (!played && sky.unlocked && !closed && client.validRecording()) otherwise()
+                    if (!played && sky.unlocked && !closed && client.maySpeak()) otherwise()
                 }
             }
         }
@@ -432,14 +432,14 @@ class Replies(private val sky: Sky) {
             if (pace != 1f || pitch != 1f)
                 runCatching { output.playbackParams = android.media.PlaybackParams().setSpeed(pace).setPitch(pitch) }
             synchronized(this) {
-                if (id != turn || !sky.unlocked || provider?.validRecording() == false) return
+                if (id != turn || !sky.unlocked || provider?.maySpeak() == false) return
                 track = output
                 output.play()
             }
             val deadline = SystemClock.elapsedRealtime() + (1000L * samples.size / sampleRate / minOf(pace, 1f)).toLong() + 500
             while (
                 id == turn &&
-                    provider?.validRecording() != false &&
+                    provider?.maySpeak() != false &&
                     output.playbackHeadPosition < samples.size &&
                     SystemClock.elapsedRealtime() < deadline
             ) Thread.sleep(20)

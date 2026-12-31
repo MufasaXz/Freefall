@@ -59,10 +59,22 @@ class SavedConnectionsTest {
         assertEquals("Gemini", BluControl.accountName)
         assertEquals(listOf("AgentRouter"), BluControl.standbyNames)
         assertEquals("example-primary-for-test", ModelSession.current!!.config.token)
-        assertTrue(CloudVoice.enabled)
+        assertTrue(CloudVoice.listens)
         assertEquals(CloudVoice.Provider.OPENAI, CloudVoice.backupProvider)
         assertEquals("example-artist", ModelSession.standby.single().artModel)
         assertEquals("Screen access is never restored from the saved key", 0, CloudVoice.sharing)
+    }
+
+    @Test
+    fun aProviderFromAnOlderBuildSpeaksButNoLongerListens() {
+        CloudVoice(CloudVoice.Provider.GEMINI).connect("example-primary-for-test", CloudVoice.HYDROGEN, true)
+        val methods = SavedConnections::class.java.declaredMethods.onEach { it.isAccessible = true }
+        val row = methods.first { it.name == "pack" }.invoke(SavedConnections, ModelSession.current) as JSONObject
+        assertTrue(row.getBoolean("voice") && row.getBoolean("listen"))
+        row.remove("listen")
+        val old = methods.first { it.name == "unpack" }.invoke(SavedConnections, row) as ModelSession
+        assertTrue(old.voiceConsent)
+        assertFalse(old.listenConsent)
     }
 
     @Test

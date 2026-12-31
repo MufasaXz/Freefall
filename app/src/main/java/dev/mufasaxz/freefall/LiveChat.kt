@@ -388,7 +388,7 @@ internal class LiveChat(
     companion object {
         /** Null when a connected assistant already hears by itself, or the phone has no speech service. */
         fun phone(sky: Sky): ((LiveChat) -> suspend () -> String?)? {
-            if (android.os.Build.VERSION.SDK_INT < 31 || CloudVoice.enabled || !sky.hearing.ready && !sky.prefs.getBoolean("androidSpeech", true)) return null
+            if (android.os.Build.VERSION.SDK_INT < 31 || CloudVoice.listens || !sky.hearing.ready && !sky.prefs.getBoolean("androidSpeech", true)) return null
             if (dev.mufasaxz.freefall.control.BluControl.accountName == null) return null
             if (!sky.hearing.ready && !android.speech.SpeechRecognizer.isRecognitionAvailable(sky)) return null
             return { chat ->
