@@ -103,10 +103,13 @@ internal object HindiRequest {
             "फाइल्स" to "files", "प्ले स्टोर" to "Play Store", "कैलेंडर" to "calendar",
             "व्हाट्सएप" to "WhatsApp", "व्हाट्सऐप" to "WhatsApp", "वॉट्सऐप" to "WhatsApp",
             "यूट्यूब" to "YouTube", "टेलीग्राम" to "Telegram", "कैमरा" to "camera",
+            "नोटिफिकेशन सेटिंग्स" to "notification settings", "नोटिफिकेशन सेटिंग" to "notification settings",
+            "वाईफाई सेटिंग्स" to "wifi settings", "अमेज़न" to "Amazon", "अमेजन" to "Amazon", "फ्लिपकार्ट" to "Flipkart",
+            "फोटोज" to "photos", "कॉन्टैक्ट्स" to "contacts", "मैसेजेस" to "messages",
         ).mapKeys { flat(it.key) }
     private val open = rule("(.{2,24}?)(?: (?:ऐप|एप|app))? $OPEN")
 
-    private fun flat(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace("़", "")
+    internal fun flat(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace("़", "")
 
     fun parse(raw: String): String? {
         if (raw.length !in 3..240) return null
@@ -148,7 +151,10 @@ internal object HindiRequest {
                     else -> place
                 }
         }
-        open.matchEntire(text)?.let { m -> apps[flat(m.groupValues[1])]?.let { return "open $it" } }
-        return null
+        open.matchEntire(text)?.let { m -> app(m.groupValues[1])?.let { return "open $it" } }
+        return HindiTasks.parse(text)
     }
+
+    /** An app or page written in Devanagari. */
+    internal fun app(name: String) = apps[flat(name)]
 }

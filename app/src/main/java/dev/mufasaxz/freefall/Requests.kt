@@ -402,7 +402,7 @@ object Requests {
         Regex("""(?i)^(?:message|msg|text|dm|ping) (.{1,48}?) (?:on|in|via|using) ($chatApp)(?: app)?(?:[,:]| saying| that|) (.{1,480})$""")
 
     /** In “search X and send hi to him”, the pronoun points at X and is not part of the text. */
-    fun parse(raw: String): Request? = person(raw, true) ?: parseSaid(lookedFor(raw)) ?: person(raw)
+    fun parse(raw: String): Request? = if (forbids(raw)) null else person(raw, true) ?: parseSaid(lookedFor(raw)) ?: person(raw)
 
     private const val LOOK = """(?:(?:search|sarch|find|look ?up|सर्च|फाइंड)(?: ?(?:kar|kr|कर)(?: ?(?:ke|kar|na|o|lo|do|के|ना|ो|लो|दो))?)|(?:dh(?:oo?|u)n?dh?|khoj|ढूंढ|ढूँढ|ढूंड|खोज)(?: ?(?:kar|kr|कर)(?: ?(?:ke|के))?|o|na|lo| lo| do|ो|ना| लो| दो| के|ke)?)"""
     private val lookFirst =
@@ -419,12 +419,46 @@ object Requests {
     private const val INSIDE = """(?:pe|par|pr|mein|main|me|में|मे|पर|पे|kholo|kholkar|khol ke|open karo|open karke|खोलो|खोलकर)"""
     private val hindiFind = Regex("""(?i)^($chatApp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|टेलीग्राम) $INSIDE(?:,? (?:aur|phir|और|फिर))? (.{2,48}?)(?: (?:ko|को) $LOOK| (?:ka|ko|का|को) (?:contact|कॉन्टैक्ट) $LOOK| (?:ki|ka|की|का) (?:chat|chaat|चैट) (?:khol\w*|open kar\w*|खोल\S*|ओपन कर\S*))$""")
     private val hindiNameFirst = Regex("""(?i)^(.{2,48}?) (?:ko|को) ($chatApp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|टेलीग्राम) $INSIDE $LOOK$""")
+    private const val HINDI_APP = """($chatApp|व्हाट्स ?[एऐ]प|वॉट्स ?[एऐ]प|वाट्स ?[एऐ]प|टेलीग्राम) (?:pe|par|pr|mein|main|me|में|मे|पर|पे)"""
+    private const val GIVE = """(?: ?(?:dijiye|dena|do|de|iye|ie|na|o|दीजिए|दीजिये|देना|दो|दे|िए|िये|ना|ो|ओ))?"""
+    private const val WRITE = """(?:(?:ek |एक )?(?:message|msg|text|मैसेज|मेसेज|संदेश|टेक्स्ट) (?:(?:bhej|likh|भेज|लिख)$GIVE|(?:kar|कर)$GIVE)|(?:bhej|likh|bol|bata|keh|kah|भेज|लिख|बोल|बता|कह)$GIVE)"""
+    /** “Mira को WhatsApp पर मैसेज भेजो कि …”: the person, the app and the words, in the order Hindi puts them. */
+    private val hindiSays =
+        listOf(
+            Regex("""(?i)^(?<to>.{2,48}?) (?:ko|को) $HINDI_APP $WRITE(?:,? (?:ki|ke|कि|की)|[:,]) (?<body>.{1,480})$""") to 2,
+            Regex("""(?i)^$HINDI_APP (?<to>.{2,48}?) (?:ko|को) $WRITE(?:,? (?:ki|ke|कि|की)|[:,]) (?<body>.{1,480})$""") to 1,
+            Regex("""(?i)^(?<to>.{2,48}?) (?:ko|को) $HINDI_APP (?<body>.{1,480}?) (?:(?:bhej|likh|भेज|लिख)$GIVE)$""") to 2,
+        )
+    private val everyone = Regex("""(?i)आस ?-?पास|aa?s ?-?paa?s|(?:^| )(?:सभी|सारे|सब|उन|sabhi|saa?re|sab|un)(?: |$)""")
+    private val thing = Regex("""(?i)^(?:(?:ek|ye|yeh|meri|mera|apni|एक|ये|यह|मेरी|मेरा|अपनी|इस|is) )*(?:photo|video|pic|picture|selfie|location|file|document|message|msg|link|screenshot|contact|फोटो|फ़ोटो|वीडियो|लोकेशन|फाइल|मैसेज|लिंक|स्क्रीनशॉट|नंबर|number)(?: .{0,8})?$""")
+
+    /** “मैसेज मत भेजो” forbids it. Only the order itself counts, not the words of a message after “कि”. */
+    private val forbidden =
+        Regex("""(?i)(?:^| )(?:मत|नहीं|नही|ना|न|mat|nahi|nahin|nhi|na) (?:(?:भेज|लिख|बोल|बता|कह|कर|bhej|likh|bol|bata|keh|kah|kar)$GIVE)(?: (?:है|hai))?$""")
+
+    private fun forbids(raw: String) =
+        forbidden.containsMatchIn(raw.trim().trimEnd('.', '!', '?', '।').split(Regex("""(?i),? (?:कि|ki) """), 2).first().trim())
+
+    private fun hindiMessage(text: String): Request.Chat? {
+        for ((rule, app) in hindiSays) {
+            val said = rule.matchEntire(text) ?: continue
+            val to = said.groups["to"]?.value.orEmpty()
+            val body = said.groups["body"]?.value?.trim().orEmpty()
+            val name = said.groupValues[app]
+            val pkg = Apps.messenger(if (name.any { it > '\u0900' }) (if (name.startsWith("ट")) "telegram" else "whatsapp") else name)?.takeIf { it in SocialApps.chats } ?: continue
+            if (everyone.containsMatchIn(to) || thing.matches(body) || !validRecipient(to) || notPerson.containsMatchIn(to) || to.split(' ').size > 4) return null
+            return Request.Chat(pkg, cleanRecipient(to), body, true)
+        }
+        return null
+    }
+
     private val communities = listOf("slack", "discord", "teams", "googlechat", "element", "threema").mapNotNull { SocialApps.packages[it] }
     private val notPerson = Regex("""(?i)\b(?:messages?|photos?|videos?|links?|docs?|documents?|files?|about|settings?|status|updates?|groups?|channels?|communit(?:y|ies)|chats?|calls?|search|unread|archived|starred|for|and|then|backup|privacy|account|wallpaper|theme|notifications?|stickers?|polls?)\b""")
 
     /** “Search Mira in WhatsApp” and “open Mira’s chat”: somebody from the contacts, sometimes with words for them. */
     private fun person(raw: String, hindi: Boolean = false): Request.Chat? {
-        val text = raw.trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")
+        val text = raw.trim().trimEnd('.', '!', '?', '।').replace(Regex("""\s+"""), " ")
+        if (hindi) hindiMessage(raw.trim().trimEnd('।').replace(Regex("""\s+"""), " "))?.let { return it }
         val (app, name, body) =
             if (!hindi)
                 findInApp.matchEntire(text)?.groupValues?.let { Triple(it[2], it[1], it[3]) }
