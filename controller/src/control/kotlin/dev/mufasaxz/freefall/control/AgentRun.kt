@@ -1,5 +1,6 @@
 package dev.mufasaxz.freefall.control
 
+import dev.mufasaxz.freefall.control.root.FastRootControl
 import dev.mufasaxz.freefall.control.root.RootAccess
 import dev.mufasaxz.freefall.control.root.RootShell
 import dev.mufasaxz.freefall.control.root.rootCommandProblem
@@ -1073,7 +1074,20 @@ internal class AgentRun(
                 if ((back || hide) && ime != service.keyboardVisible(onFailure = !ime)) return@read fail(R.string.agent_focus)
                 phase = Phase.CHECKING
                 feed?.follow(null)
-                if (!service.performGlobalAction(key.action)) return@read fail(R.string.agent_unverified)
+                if (!service.performGlobalAction(key.action)) {
+                    if (!RootAccess.isGranted) return@read fail(R.string.agent_unverified)
+                    val token = generation
+                    service.reads.execute {
+                        val fallbackOk = FastRootControl.performGlobalFallback(key.action)
+                        main.post {
+                            if (!valid() || generation != token) return@post
+                            if (!fallbackOk) return@post fail(R.string.agent_unverified)
+                            if (panel) finish(text(R.string.agent_panel_handoff), PipMood.PAUSED)
+                            else observe()
+                        }
+                    }
+                    return@read
+                }
                 if (panel) {
                     return@read finish(text(R.string.agent_panel_handoff), PipMood.PAUSED)
                 }
@@ -1155,8 +1169,36 @@ internal class AgentRun(
             fun running() = generation == token && valid()
             fun complete(sent: Boolean) {
                 if (!active || generation != token) return
-                pendingClick = false
-                if (sent) outcome(current, label, tapped = true) else fail(R.string.agent_focus)
+                if (sent) {
+                    pendingClick = false
+                    outcome(current, label, tapped = true)
+                    return
+                }
+                if (!RootAccess.isGranted) {
+                    pendingClick = false
+                    fail(R.string.agent_focus)
+                    return
+                }
+                val dm = service.resources.displayMetrics
+                service.reads.execute {
+                    val res = if (action is AgentAction.Swipe) {
+                        val b = area?.target?.let { Rect(it.left, it.top, it.right, it.bottom) }
+                        FastRootControl.swipeDirection(action.direction.name, b, dm.widthPixels, dm.heightPixels)
+                    } else {
+                        val f = checkNotNull(from)
+                        val t = checkNotNull(to)
+                        FastRootControl.swipe(
+                            (f.left + f.right) / 2, (f.top + f.bottom) / 2,
+                            (t.left + t.right) / 2, (t.top + t.bottom) / 2,
+                            durationMs = 360,
+                        )
+                    }
+                    main.post {
+                        if (!active || generation != token) return@post
+                        pendingClick = false
+                        if (res.ok) outcome(current, label, tapped = true) else fail(R.string.agent_focus)
+                    }
+                }
             }
             if (action is AgentAction.Swipe) {
                 service.agentSwipe(origin, observed, action.direction, { strip.bounds }, ::running, ::complete, target = area?.target)

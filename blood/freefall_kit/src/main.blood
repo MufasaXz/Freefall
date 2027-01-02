@@ -1,0 +1,134 @@
+namespace freefall_kit
+
+/// First [maxSentences] sentences of a reply, for a short spoken answer.
+pub fn brief(text: str, maxSentences: i64) -> str {
+    let trimmed = text.trim().clone()
+    if maxSentences <= 0 { return "" }
+    let out = std.bytes.Bytes.new()
+    let sentences = 0i64
+    let i = 0u64
+    while i < trimmed.len() {
+        let b = trimmed.byte(i)
+        out.push_byte(b)
+        if b == 46 || b == 33 || b == 63 {
+            sentences = sentences + 1
+            if sentences >= maxSentences { break }
+        }
+        i = i + 1
+    }
+    out.to_str() ?? trimmed
+}
+
+/// Fast case-insensitive intent router for Freefall phone-control commands.
+pub fn route(text: str) -> str {
+    if containsFolded(text, "root ") || containsFolded(text, "su ") { return "root" }
+    if containsFolded(text, "go back") || containsFolded(text, "press back") { return "back" }
+    if containsFolded(text, "go home") || containsFolded(text, "home screen") { return "home" }
+    if containsFolded(text, "recents") || containsFolded(text, "recent apps") { return "recents" }
+    if containsFolded(text, "swipe") { return "swipe" }
+    if containsFolded(text, "scroll") { return "scroll" }
+    if containsFolded(text, "tap ") || containsFolded(text, "click ") { return "tap" }
+    if containsFolded(text, "type ") || containsFolded(text, "enter ") { return "type" }
+    if containsFolded(text, "open ") || containsFolded(text, "launch ") { return "open" }
+    "answer"
+}
+
+/// Mirrors Freefall's RootPolicy destructive-command guard: returns "refuse" or "allow".
+pub fn policy(command: str) -> str {
+    let trimmed = command.trim()
+    if trimmed.len() == 0 || trimmed.len() > 2000 { return "refuse" }
+    if containsFolded(trimmed, "mkfs") { return "refuse" }
+    if containsFolded(trimmed, "wipe data") || containsFolded(trimmed, "format data") { return "refuse" }
+    if containsFolded(trimmed, "wipe system") || containsFolded(trimmed, "format system") { return "refuse" }
+    if containsFolded(trimmed, "--wipe_data") { return "refuse" }
+    if containsFolded(trimmed, "of=/dev/block") || containsFolded(trimmed, "of=/dev/mmcblk") { return "refuse" }
+    if containsFolded(trimmed, "rm -rf / ") || trimmed == "rm -rf /" || containsFolded(trimmed, "rm -rf /*") { return "refuse" }
+    if containsFolded(trimmed, "rm -rf /data") || containsFolded(trimmed, "rm -rf /system") { return "refuse" }
+    if containsFolded(trimmed, "sfdisk /dev/") || containsFolded(trimmed, "fdisk /dev/") || containsFolded(trimmed, "parted /dev/") { return "refuse" }
+    "allow"
+}
+
+/// Formats a literal string for Android `input text` (single-quoted, spaces as %s).
+pub fn escapeInput(text: str) -> str {
+    if text.len() == 0 { return "''" }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(39) // '
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 32 {
+            out.push_byte(37) // %
+            out.push_byte(115) // s
+        } else if b == 39 {
+            out.push_byte(39) // '
+            out.push_byte(92) // \
+            out.push_byte(39) // '
+            out.push_byte(39) // '
+        } else if b != 13 {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    out.push_byte(39) // '
+    out.to_str() ?? "''"
+}
+
+fn lowerByte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn containsFolded(hay: str, needle: str) -> bool {
+    let n = needle.len()
+    if n == 0 { return true }
+    if n > hay.len() { return false }
+    let i = 0u64
+    while i + n <= hay.len() {
+        let same = true
+        let j = 0u64
+        while j < n {
+            if lowerByte(hay.byte(i + j)) != lowerByte(needle.byte(j)) { same = false; break }
+            j = j + 1
+        }
+        if same { return true }
+        i = i + 1
+    }
+    false
+}
+
+test "route detects fast phone actions" {
+    assert route("swipe up on feed") == "swipe"
+    assert route("TAP the Settings icon") == "tap"
+    assert route("go home") == "home"
+    assert route("root id -u") == "root"
+    assert route("what time is it") == "answer"
+}
+
+test "policy refuses destructive root commands" {
+    assert policy("mkfs.ext4 /dev/block/sda") == "refuse"
+    assert policy("rm -rf /system") == "refuse"
+    assert policy("dd if=/dev/zero of=/dev/block/mmcblk0") == "refuse"
+    assert policy("input tap 500 800") == "allow"
+    assert policy("wm size") == "allow"
+}
+
+test "escapeInput quotes and replaces spaces" {
+    assert escapeInput("hello world") == "'hello%sworld'"
+    assert escapeInput("") == "''"
+}
+
+test "brief keeps first two sentences" {
+    assert brief("Done. Tapped it. Extra.", 2) == "Done. Tapped it."
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let cmd = if a.len() > 0 { a[0].clone() } else { "route".clone() }
+        let input = if a.len() > 1 { a[1].clone() } else { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? }
+        let result = if cmd == "policy" { policy(input) }
+            else if cmd == "escape" { escapeInput(input) }
+            else if cmd == "brief" { brief(input, 2) }
+            else { route(input) }
+        std.sys.Stdio.write_out(result)?
+    }
+}
