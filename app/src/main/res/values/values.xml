@@ -1,4 +1,5 @@
 <resources>
+    <string name="xposed_description">Keeps Freefall\'s screen assistance on and gives Blu an LSPosed-level accessibility guard.</string>
     <string name="assist">During a session, Freefall reads visible controls, shows directions and follows your explicit commands. Screen text stays on this phone unless you choose to share it. Stop from the persistent notification.</string>
     <style name="SkyTheme" parent="Theme.Material3Expressive.Light.NoActionBar">
         <item name="android:windowBackground">#F8F7FC</item>

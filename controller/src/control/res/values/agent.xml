@@ -111,4 +111,12 @@
     <string name="agent_swipe_left">Swipe left</string>
     <string name="agent_swipe_right">Swipe right</string>
     <string name="agent_swipe_area">%1$s inside “%2$s”</string>
+    <string name="agent_root_label">Run as root: %1$s</string>
+    <string name="agent_root_running">Running as root…</string>
+    <string name="agent_root_done">Root command finished</string>
+    <string name="agent_root_failed">Root command failed</string>
+    <string name="agent_root_needed">Root access is not granted. Enable it in Settings, then try again.</string>
+    <string name="agent_root_refused">That root command is refused because it could wipe or rewrite the device.</string>
+    <string name="agent_root_denied">Root refused the command. Grant root access in Settings and try again.</string>
+    <string name="agent_root_unavailable">Root is not available on this phone.</string>
 </resources>

@@ -27,6 +27,8 @@ class Sky : Application() {
             if (hearing.ready) OwnVoice(this) else null
         }
         if (Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.prepare(this)
+        dev.mufasaxz.freefall.control.root.RootAccess.initialize(this)
+        dev.mufasaxz.freefall.lsposed.LsposedBridge.initialize(this)
         // Typed tasks can run without the hands-free service. Drop their state on lock too.
         registerReceiver(
             object : BroadcastReceiver() {

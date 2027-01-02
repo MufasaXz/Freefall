@@ -1,7 +1,11 @@
 plugins { id 'com.android.application' }
 android {
     namespace 'dev.mufasaxz.freefall'
-    compileSdk 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     defaultConfig {
         applicationId 'dev.mufasaxz.skydive'
         minSdk 29
@@ -31,7 +35,10 @@ android {
         unitTests.includeAndroidResources = true
         unitTests.all { maxParallelForks = Math.min(4, Math.max(1, Runtime.runtime.availableProcessors().intdiv(4))) }
     }
-    packaging { resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
+    packaging {
+        resources.excludes += ['META-INF/LICENSE*','META-INF/NOTICE*']
+        resources.merges += 'META-INF/xposed/*'
+    }
 }
 dependencies {
     implementation project(':controller')
@@ -56,6 +63,8 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp-tls:5.3.2'
     implementation 'com.squareup.okhttp3:okhttp:5.3.2'
     implementation 'org.jsoup:jsoup:1.22.1'
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    implementation 'io.github.libxposed:service:102.0.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.16.1'
 }

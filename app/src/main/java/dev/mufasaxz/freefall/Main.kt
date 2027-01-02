@@ -4760,6 +4760,46 @@ class Main : ComponentActivity() {
         ) {
             activityReport()
         }
+        val root = dev.mufasaxz.freefall.control.root.RootShell.ensure(this)
+        system.setting(
+            R.drawable.shield,
+            "Root access",
+            when {
+                root.isGranted -> "Root commands available for Blu"
+                root.isChecking -> "Checking root…"
+                root.suPresent -> "Not granted · Tap to ask root"
+                else -> "No root (su) on this phone"
+            },
+        ) {
+            dev.mufasaxz.freefall.control.root.RootShell.request(this)
+            Toast.makeText(this, "Confirm the root prompt, then check again", Toast.LENGTH_SHORT).show()
+            showPage("settings")
+        }
+        val lsposed = dev.mufasaxz.freefall.lsposed.LsposedBridge.status(this)
+        if (lsposed.frameworkConnected) {
+            system.setting(
+                R.drawable.shield,
+                "Keep screen assistance on",
+                "LSPosed guard · Restores Freefall's services if they are switched off",
+                on = lsposed.guardEnabled,
+                changed = { enabled ->
+                    if (!dev.mufasaxz.freefall.lsposed.LsposedBridge.setGuardEnabled(this, enabled))
+                        Toast.makeText(this, "LSPosed did not accept the change", Toast.LENGTH_SHORT).show()
+                },
+            )
+        } else {
+            system.setting(
+                R.drawable.shield,
+                "LSPosed access",
+                "Enable Freefall in LSPosed (system scope) to unlock the accessibility guard",
+            ) {
+                Toast.makeText(
+                    this,
+                    "Open LSPosed, enable the Freefall module and pick the system scope.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
         if (aiAvailable && Build.VERSION.SDK_INT >= 34)
             system.setting(
                 R.drawable.photo,

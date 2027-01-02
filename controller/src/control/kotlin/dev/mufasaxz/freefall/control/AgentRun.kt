@@ -1,5 +1,9 @@
 package dev.mufasaxz.freefall.control
 
+import dev.mufasaxz.freefall.control.root.RootAccess
+import dev.mufasaxz.freefall.control.root.RootShell
+import dev.mufasaxz.freefall.control.root.rootCommandProblem
+
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -320,7 +324,8 @@ internal class AgentRun(
         val checkNumber = output?.let { screen?.source?.targets?.contains(it) } == true
         val turn = AgentTurn(goal, screen, journal.history, namedApps, journal.feedback, image,
             checkNumber, journal.progressed, previous = previous, availableApps = availableApps,
-            keyboard = screen != null && service.keyboardVisible(onFailure = false), delegated = call != null)
+            keyboard = screen != null && service.keyboardVisible(onFailure = false), delegated = call != null,
+            rootAvailable = RootAccess.isGranted)
         val early = prepared
         val status = if (image != null) R.string.agent_seeing else R.string.agent_thinking
         strip.update(PipMood.THINKING, heading, text(status), pauseButton, clicked = ::pause)
@@ -415,6 +420,7 @@ internal class AgentRun(
     private fun AgentAction.availableFromSettings() = when (this) {
         is AgentAction.Answer, is AgentAction.Launch, is AgentAction.Draft,
         is AgentAction.LocateApp, AgentAction.Apps -> true
+        is AgentAction.Root -> RootAccess.isGranted
         is AgentAction.Draw -> canvas == null
         is AgentAction.Navigate -> when (key) {
             SystemNavigation.HIDE_KEYBOARD -> false
@@ -482,6 +488,7 @@ internal class AgentRun(
                 else withDirectory { launch(action) }
             }
             is AgentAction.Draw -> draw(action)
+            is AgentAction.Root -> root(action)
             is AgentAction.Navigate -> navigate(action)
             else -> {
                 if (current == null) return fail(if (sharing) R.string.agent_manual else R.string.agent_needs_screen)
@@ -1414,6 +1421,35 @@ internal class AgentRun(
                 }
             }
             if (!shown) fail(R.string.agent_canvas_missing)
+        }
+    }
+
+    private fun root(action: AgentAction.Root) {
+        val problem = rootCommandProblem(action.command)
+        if (problem != null) return retry(problem, R.string.agent_root_refused)
+        if (!RootAccess.isGranted) {
+            val state = RootShell.ensure(service)
+            if (!state.isGranted) {
+                return fail(if (state.suPresent) R.string.agent_root_needed else R.string.agent_root_unavailable)
+            }
+        }
+        val command = action.command.trim()
+        val short = if (command.length > 48) command.take(45) + "…" else command
+        preview(action, text(R.string.agent_root_label, short), Decision.REVIEW) {
+            if (!guard()) return@preview
+            val token = generation
+            strip.update(PipMood.WORKING, heading, text(R.string.agent_root_running), pauseButton, clicked = ::pause)
+            service.reads.execute {
+                val result = RootShell.execute(service, command)
+                main.post {
+                    if (token != generation || !active) return@post
+                    val summary = RootShell.summarize(result, 180)
+                    val mood = if (result.ok) PipMood.DONE else PipMood.ERROR
+                    val title = text(if (result.ok) R.string.agent_root_done else
+                        if (result.denied) R.string.agent_root_denied else R.string.agent_root_failed)
+                    finish("$title · $summary", mood)
+                }
+            }
         }
     }
 
