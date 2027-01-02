@@ -22,7 +22,6 @@ internal class MuseLink(private val sky: Sky) {
     @Volatile private var epoch = 0L
     private var lease: CoroutineScope? = null
     private var cooldown: Job? = null
-    private var pending: MuseConversation.Speech? = null
     private val gate = Any()
     private val live = MutableStateFlow<MuseConversation?>(null)
     val state = MutableStateFlow("Offline")
@@ -219,7 +218,6 @@ internal class MuseLink(private val sky: Sky) {
 
     private fun deactivate(note: String) {
         live.value = null
-        pending = null
         lease?.cancel()
         lease = null
         if (BluControl.museReady) BluControl.muse(null)
@@ -266,24 +264,6 @@ internal class MuseLink(private val sky: Sky) {
         return live.value ?: withTimeoutOrNull(850L) { live.first { it != null } }
     }
 
-    suspend fun hear(pcm: ShortArray): String? {
-        val client = current() ?: return null
-        val result = withContext(Dispatchers.IO) { client.hear(pcm) } ?: return null
-        return withContext(Dispatchers.Main) {
-            if (client !== live.value || !sky.unlocked) return@withContext null
-            pending?.answer?.cancel()
-            pending = result
-            scope.launch {
-                delay(3000)
-                if (pending === result) {
-                    pending = null
-                    result.answer.cancel()
-                }
-            }
-            result.transcript
-        }
-    }
-
     suspend fun interpret(prompt: String): String? {
         val client = current() ?: return null
         val link = connection ?: return null
@@ -297,29 +277,9 @@ internal class MuseLink(private val sky: Sky) {
         return result.takeIf { client === live.value && sky.unlocked }
     }
 
-    suspend fun answer(text: String, spoken: Boolean): String? {
+    suspend fun answer(text: String): String? {
         val client = current() ?: return null
-        val earlier = pending
-        pending = null
-        val words = earlier?.transcript?.let { Commands.tapRequest(it, sky.wake) }
-        val reply =
-            if (
-                spoken &&
-                    words != null &&
-                    ChatIntent.words(words)
-                        .trimEnd('.', '!', '?')
-                        .equals(ChatIntent.words(text).trimEnd('.', '!', '?'), true)
-            ) {
-                try {
-                    earlier.answer.await()
-                } catch (_: CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                    null
-                }
-            } else {
-                earlier?.answer?.cancel()
-                withContext(Dispatchers.IO) { client.ask(text) }
-            }
+        val reply = withContext(Dispatchers.IO) { client.ask(text) }
         return reply?.takeIf { sky.unlocked && client === live.value }
     }
 

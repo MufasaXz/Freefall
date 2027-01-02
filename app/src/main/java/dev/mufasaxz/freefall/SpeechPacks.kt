@@ -18,13 +18,14 @@ internal data class SpeechPack(
 
 /** The languages Freefall understands on the phone, and which files they need. Nothing here ships with the app. */
 internal object SpeechPacks {
-    const val VERSION = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
+    const val VERSION = "cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98"
 
     /** Tells the languages apart. */
     val LANGUAGE = SpeechPack("tinylid", 3877996L, 4443098L, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", "")
 
     val all = listOf(
         SpeechPack("hi-mr-ur", 31845582L, 42916681L, "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed", "hi mr ur"),
+        SpeechPack("en", 35370459L, 39890767L, "90099a89382206519d84202a902d818cac6779187932e2b1f4571c48ba314574", "en"),
         SpeechPack("en-es-it-pt", 32201841L, 36923569L, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20", "en es it pt"),
         SpeechPack("en-ru-uk", 33400935L, 38257705L, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", "en ru uk"),
         SpeechPack("en-fa", 30111631L, 34619127L, "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411", "en fa"),

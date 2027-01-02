@@ -17,6 +17,8 @@ data class Transcript(
     val keyword: String,
     val partial: Boolean,
     val timing: List<SpokenWord> = emptyList(),
+    /** Where the name ends, if the wake decoder heard it first. The general decoder often writes “i blew”. */
+    val named: Int = 0,
 )
 
 /** Both decoders receive identical samples. Only the general decoder can supply a command. */
@@ -34,7 +36,7 @@ class VoiceDecoder(model: Model, name: String, indian: Boolean) : AutoCloseable 
                 if (Commands.isDefaultWake(name))
                     """["hey blue","hey free fall","free fall","free falling","$pronunciation","[unk]"]"""
                 else """["hey blue","[unk]"]"""
-            Recognizer(model, 16000f, grammar)
+            Recognizer(model, 16000f, grammar).apply { setWords(true) }
         } else null
     private var previous: Transcript? = null
     private var processed = 0L
@@ -47,10 +49,12 @@ class VoiceDecoder(model: Model, name: String, indian: Boolean) : AutoCloseable 
         val field = if (end) "text" else "partial"
         fun result(r: Recognizer) = JSONObject(if (end) r.finalResult else r.partialResult)
         val decoded = result(speech)
-        val keyword = wake?.let { result(it).optString(field) }.orEmpty()
+        val cue = wake?.let(::result)
+        val keyword = cue?.optString(field).orEmpty()
         val timing = if (end) timings(decoded) else emptyList()
+        val named = if (end && cue != null) WakeCommand.named(keyword, timings(cue)) else 0
         if (end) segmentStart = processed
-        val frame = Transcript(decoded.optString(field), keyword, !end, timing)
+        val frame = Transcript(decoded.optString(field), keyword, !end, timing, named)
         if (!end && frame == previous) return null
         previous = if (end) null else frame
         return frame

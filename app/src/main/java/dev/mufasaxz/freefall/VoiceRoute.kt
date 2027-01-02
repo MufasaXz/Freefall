@@ -3,101 +3,53 @@ package dev.mufasaxz.freefall
 import android.content.res.AssetManager
 import com.k2fsa.sherpa.onnx.*
 import dev.mufasaxz.freefall.control.CloudVoice
-import dev.mufasaxz.freefall.control.LiveHearing
 import kotlin.math.abs
 import kotlinx.coroutines.*
 
 /**
- * Who turns this recording into words. The phone does it when its languages are installed. A connected
- * provider is asked when they are not, when nothing was understood, and for words that go to somebody else.
- * Providers only hear anything if that is turned on for them.
- * A microphone lease cannot silently move to a newly connected account. Without [cloud] the recording stays here.
- * With [translate], the words of other languages may still be sent as text to become a command.
+ * Turns a recording into words. Telegram’s TinyASR on this phone is the only recognizer, so nothing anybody
+ * says is uploaded. With [translate], the words of other languages may be sent as text to become a command.
  */
-internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true, translate: Boolean = cloud) {
+internal class VoiceRoute(private val sky: Sky, translate: Boolean = true) {
     private val ears = sky.hearing.takeIf { it.ready }
-    private val muse = sky.muse.takeIf { cloud && it.preferred }
+    private val muse = sky.muse.takeIf { translate && it.preferred }
     private val version = muse?.generation
-    private val key = CloudVoice().takeIf { cloud && it.validRecording() }
     private val translator = CloudVoice().takeIf { translate && it.stillConnected() }
     @Volatile private var cancelled = false
 
+    /** The words weren’t English. The wake model’s version of them is then worth nothing. */
+    @Volatile var foreign = false
+        private set
+
     private fun paired() = muse != null && muse.preferred && muse.generation == version
 
-    private fun connected() =
-        paired() ||
-            (muse == null || muse.preferred && muse.limited(version)) &&
-                key?.validRecording() == true
-
-    /** The phone understands this by itself. */
-    val local
+    /** The languages are on this phone. */
+    val ready
         get() = ears != null
 
-    /** Muse receives a real voice note, so a request to it is only ever sent once. */
-    val repeatable
-        get() = muse == null || local
+    fun warm() = ears?.wake() ?: Unit
 
-    fun warm() {
-        ears?.wake() ?: if (repeatable) key?.warm() else Unit
-    }
-
-    fun validRecording() = !cancelled && sky.unlocked && (local || connected())
+    fun validRecording() = !cancelled && sky.unlocked && ready
 
     fun cancel() {
         cancelled = true
-        key?.cancel()
         translator?.cancel()
     }
-
-    /** Starts recognising while the person speaks, for connections that offer it. */
-    fun listen() = if (!local && repeatable && validRecording()) key?.listen() else null
 
     /** The words so far, for showing them while someone still speaks. */
     suspend fun preview(audio: ShortArray) = ears?.words(audio)?.words
 
-    /** An [early] attempt is made while the person may still go on, so it never costs a request. */
-    suspend fun transcribe(audio: ShortArray, indian: Boolean, live: LiveHearing? = null, early: Boolean = false): String {
+    suspend fun transcribe(audio: ShortArray): String {
         check(validRecording())
-        val own = ears?.words(audio)
+        val heard = ears?.words(audio)
         currentCoroutineContext().ensureActive()
         check(validRecording())
-        if (own != null) {
-            val exact = connected() && key != null && own.language in setOf("en", "hi") && message(own.words)
-            check(!early || !exact)
-            return english(if (exact) again(own.words, audio, indian) else own.words, own.language)
-        }
-        check(!early || !local)
-        if (!connected()) throw CloudVoice.Failure("No clear speech. Try again.")
-        val heard = if (paired()) muse?.hear(audio) else null
-        currentCoroutineContext().ensureActive()
-        check(validRecording())
-        val text =
-            if (heard != null && paired()) heard
-            else {
-                val service =
-                    key?.takeIf { it.validRecording() }
-                        ?: throw CloudVoice.Failure("Muse is unavailable. Check your connection.")
-                live?.words()?.also { check(validRecording()) }
-                    ?: withContext(Dispatchers.IO) { service.transcribe(audio, indian) }
-            }
-        return english(text)
+        if (heard == null) throw CloudVoice.Failure("No clear speech. Try again.")
+        foreign = heard.foreign
+        return english(heard.words, heard.language)
     }
 
-    /** Words that someone else will read deserve a second listener. The phone’s own version is the fallback. */
-    private suspend fun again(own: String, audio: ShortArray, indian: Boolean): String {
-        val copy = audio.copyOf()
-        val second =
-            try {
-                within(3800L) { key?.transcribe(copy, indian) }
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                null
-            }
-        check(validRecording())
-        return second?.takeIf(::message) ?: own
-    }
-
-    private suspend fun english(text: String, language: String = ""): String {
+    private suspend fun english(text: String, language: String): String {
         // Everyday Hindi needs no second model call.
         HindiRequest.parse(text)?.let { return it }
         if (
@@ -127,11 +79,6 @@ internal class VoiceRoute(private val sky: Sky, cloud: Boolean = true, translate
         val answer = CoroutineScope(SupervisorJob() + Dispatchers.IO).async { ask() }
         return withTimeoutOrNull(millis) { answer.await() }
     }
-
-    companion object {
-        /** A request that carries words for another person. */
-        fun message(text: String) = (Requests.parse(HindiRequest.parse(text) ?: text) as? Request.Chat)?.body?.isNotBlank() == true
-    }
 }
 
 internal object SpokenLanguage {
@@ -146,7 +93,7 @@ internal object SpokenLanguage {
     private val literal =
         Regex("""(?i)^(?:type|write|send|text|message|reply|draft|email|share)\b""")
 
-    /** [language] is what the phone recognised, or empty when a provider wrote the words down. */
+    /** [language] is what the phone recognised. */
     fun interpret(text: String, language: String = "") =
         text.length in 3..512 &&
             !literal.containsMatchIn(text) &&

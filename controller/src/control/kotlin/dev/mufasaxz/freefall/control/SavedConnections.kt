@@ -95,7 +95,7 @@ object SavedConnections {
             .put("token", config.token).put("noThinking", config.noThinking)
             .putOpt("effort", config.effort).putOpt("account", account)
             .putOpt("input", session.rates?.input?.toPlainString()).putOpt("output", session.rates?.output?.toPlainString())
-            .put("home", session.homeRequests).put("voice", session.voiceConsent).put("listen", session.listenConsent)
+            .put("home", session.homeRequests).put("voice", session.voiceConsent)
             .putOpt("fallback", session.fallbackModel).putOpt("speech", session.speechModel)
             .putOpt("light", session.lightModel)
             .putOpt("art", session.artModel).put("images", JSONArray(session.imageModels))
@@ -115,8 +115,6 @@ object SavedConnections {
         return ModelSession(config, rates).apply {
             homeRequests = row.getBoolean("home")
             voiceConsent = row.getBoolean("voice")
-            // Missing in connections from before the phone understood speech itself.
-            listenConsent = row.optBoolean("listen")
             fallbackModel = text("fallback")
             // Connections saved by an earlier build named a slower model here.
             speechModel = if (provider == ModelProvider.GEMINI) CloudVoice.QUICK else text("speech")

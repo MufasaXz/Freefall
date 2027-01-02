@@ -16,7 +16,7 @@ object Commands {
                 else -> Regex.escape(wake)
             }
         return raw.trim()
-            .replaceFirst(Regex("""(?i)^(?:hey|hi|okay|ok)[, ]+(?:$aliases)(?:[,.!? ]+|$)"""), "")
+            .replaceFirst(Regex("""(?i)^(?:hey|hi|okay|ok)[, ]+(?:$aliases)(?:[,.!?। ]+|$)"""), "")
     }
 
     // Skip the expensive second recognizer only for exact, reversible first-pass commands.
@@ -320,10 +320,21 @@ object Commands {
 
     fun acceptsBlu(name: String) = isDefaultWake(name) || clean(name) in setOf("blu", "blue")
 
-    fun verifiedBluGreeting(first: String, second: String?, name: String, key: String = "") =
-        acceptsBlu(name) &&
-            (clean(first) == "hey blew" || clean(key) == "hey blue") &&
-            clean(second.orEmpty()).trimEnd('.', ',', '!', '?') in setOf("hey blu", "hey blue")
+    private val greeting = Regex("""(?:hey|hay|hi|he|high|a|k|pay|they) (?:blu|blue|blew)""")
+
+    fun verifiedBluGreeting(first: String, second: String?, name: String, key: String = ""): Boolean {
+        if (!acceptsBlu(name)) return false
+        val said = clean(second.orEmpty().replace(Regex("[,.!?।-]"), " "))
+        // Two recognizers that don’t know each other have to agree on anything less than the exact name.
+        return if (clean(key) == "hey blue") greeting.matches(said)
+        else clean(first) == "hey blew" && said in setOf("hey blu", "hey blue")
+    }
+
+    /** What the phone’s recognizer wrote after the name. Null if the name was [needed] and isn’t there. */
+    internal fun own(words: String, wake: String, needed: Boolean): String? {
+        val rest = tapRequest(words, wake)
+        return rest.takeIf { !needed || it != words.trim() }
+    }
 
     // Short unstressed "hey" can transcribe as "a". Only repair it if the
     // independent keyword recognizer heard the same name with "hey".

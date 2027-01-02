@@ -7,7 +7,7 @@ import dev.mufasaxz.freefall.control.CloudVoice
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 
-/** Only an explicit microphone tap reaches this recorder. Wake audio stays local. */
+/** Records one request after a microphone tap. The phone writes it down by itself. */
 internal class VoiceTap(
     private val sky: Sky,
     private val listener: dev.mufasaxz.freefall.control.BluControl.TapListener? = null,
@@ -33,7 +33,6 @@ internal class VoiceTap(
     }
 
     private val early = HeadStart()
-    @Volatile private var live: dev.mufasaxz.freefall.control.LiveHearing? = null
 
     fun stop() {
         early.drop()
@@ -43,6 +42,10 @@ internal class VoiceTap(
     }
 
     fun start() {
+        if (!client.ready) {
+            job = CoroutineScope(Dispatchers.Main).launch { done(null, sky.hearingNote()) }
+            return
+        }
         CloudVoice.microphone(this, true)
         job =
             CoroutineScope(Dispatchers.Main.immediate).launch {
@@ -52,7 +55,6 @@ internal class VoiceTap(
                 try {
                     focus.acquire()
                     client.warm()
-                    live = client.listen()
                     if (sky.session?.listening == true) delay(90)
                     val audio =
                         withContext(Dispatchers.IO) {
@@ -69,13 +71,13 @@ internal class VoiceTap(
                     words =
                         try {
                             withContext(Dispatchers.IO) {
-                                early.result() ?: client.transcribe(audio, sky.indianEnglish, live)
+                                early.result() ?: client.transcribe(audio)
                             }
                         } catch (e: Exception) {
                             ensureActive()
                             detail =
                                 (e as? CloudVoice.Failure)?.detail
-                                    ?: "Voice service unavailable. Try offline voice."
+                                    ?: "No clear speech. Try again."
                             null
                         }
                 } catch (e: Exception) {
@@ -85,7 +87,6 @@ internal class VoiceTap(
                             ?: "No clear speech. Check microphone access and try again."
                 } finally {
                     early.drop()
-                    live?.close()
                     focus.close()
                     clip?.fill(0)
                     sky.level = 0f
@@ -104,7 +105,7 @@ internal class VoiceTap(
     /** The words appear while someone speaks. A slow phone shows them less often, never later. */
     private fun show(route: VoiceRoute, data: ShortArray, size: Int) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!route.local || shown?.isActive == true || now < showAt || size !in 9600..192000) return
+        if (shown?.isActive == true || now < showAt || size !in 9600..192000) return
         val said = data.copyOf(size)
         shown = job?.let { owner ->
             CoroutineScope(owner + Dispatchers.Default).launch {
@@ -118,10 +119,10 @@ internal class VoiceTap(
         }
     }
 
-    private suspend fun transcribe(route: VoiceRoute, said: ShortArray, live: dev.mufasaxz.freefall.control.LiveHearing?): String {
+    private suspend fun transcribe(route: VoiceRoute, said: ShortArray): String {
         val audio = SpeechClip.prepare(said)
         try {
-            return route.transcribe(audio, sky.indianEnglish, live, early = true)
+            return route.transcribe(audio)
         } finally {
             said.fill(0)
             audio.fill(0)
@@ -153,7 +154,6 @@ internal class VoiceTap(
         val gate = SpeechBoundary()
         var frames = SpeechFrames.open(sky.assets)
         var quiet = 0
-        var streamed = 0
         try {
             mic.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
@@ -196,32 +196,24 @@ internal class VoiceTap(
                         fallback
                     }
                 size += n
-                val stream = live?.takeIf { it.usable }
-                // Nothing leaves the phone until someone speaks. The start of the sentence goes first.
-                if (stream != null && frames?.paused != true && (frames?.speech ?: gate.speech)) {
-                    stream.feed(data, streamed, size - streamed)
-                    streamed = size
-                }
-                if (client.repeatable) {
-                    val paused = frames?.paused ?: gate.paused
-                    if (!paused) {
-                        early.drop()
-                        quiet = 0
-                    } else {
-                        // Pauses count from their first 300 ms.
-                        quiet += n / 16
-                        val enough = early.peek()?.let(QuickEnd::wait)
-                        if (enough != null && 300 + quiet >= enough) {
-                            check(frames?.speech == true || gate.speech)
-                            return data.copyOf(size)
-                        }
+                val paused = frames?.paused ?: gate.paused
+                if (!paused) {
+                    early.drop()
+                    quiet = 0
+                    show(client, data, size)
+                } else {
+                    // Pauses count from their first 300 ms.
+                    quiet += n / 16
+                    val enough = early.peek()?.let(QuickEnd::wait)
+                    if (enough != null && 300 + quiet >= enough) {
+                        check(frames?.speech == true || gate.speech)
+                        return data.copyOf(size)
                     }
-                    if (!paused) show(client, data, size)
-                    else if (early.ready || early.idle && (stream != null || client.local)) {
+                    if (early.idle) {
                         // A route of its own, so dropping this leaves the main request usable.
                         val route = VoiceRoute(sky)
                         val said = data.copyOf(size)
-                        early.begin(route::cancel, cheap = stream != null || client.local) { transcribe(route, said, stream) }
+                        early.begin(route::cancel, cheap = true) { transcribe(route, said) }
                     }
                 }
                 if (end) {

@@ -46,6 +46,56 @@ class HearingTest {
     }
 
     @Test
+    fun hindiLettersAreNeverReplacedByAnEnglishGuess() {
+        val script = Script("en" to .3f, mapOf("hi" to "मौसम का हाल बताओ.", "en" to "Open the camera."))
+        assertEquals(Heard("मौसम का हाल बताओ.", "hi"), hear(listOf("hi", "en"), script))
+        assertEquals(listOf("hi"), script.asked)
+        assertTrue(Heard("WhatsApp खोलो.", "hi").foreign)
+        assertFalse(Heard("Open WhatsApp।", "hi").foreign)
+        assertTrue(Heard("Abre la calculadora", "es").foreign)
+    }
+
+    @Test
+    fun longerEnglishBelongsToTheEnglishModel() {
+        val lines = mapOf("hi" to "The sate is made of bamboo and palm.", "en" to "The gate is made of bamboo and palm.")
+        assertEquals(Heard("The gate is made of bamboo and palm.", "en"), hear(listOf("hi", "en"), Script("en" to .4f, lines)))
+        assertEquals("hi", hear(listOf("hi", "en"), Script("hi" to .4f, lines))?.language)
+        // A request the Hindi model already got needs no second try.
+        val quick = Script("en" to .4f, mapOf("hi" to "Open WhatsApp.", "en" to "Open what's app?"))
+        assertEquals(Heard("Open WhatsApp.", "hi"), hear(listOf("hi", "en"), quick))
+    }
+
+    @Test
+    fun whatsAppIsWrittenTheUsualWay() {
+        for (heard in listOf("HatsApp खोलो.", "Hats app खोलो.", "WhatsApp खोलो.")) {
+            assertEquals("WhatsApp खोलो.", Hearing.tidy(heard))
+            assertTrue(Hearing.understood(Hearing.tidy(heard)))
+        }
+        assertEquals("Open WhatsApp?", Hearing.tidy("Open what's app?"))
+        assertTrue(Hearing.understood(Hearing.tidy("Open what’s app?")))
+        assertEquals("What's apple pie made of?", Hearing.tidy("What's apple pie made of?"))
+    }
+
+    @Test
+    fun aClippedOrderToOpenAnAppIsStillAnOrder() {
+        for (heard in listOf("HatsApp खो.", "WhatsApp को.", "Telegram खोल", "कैमरा को।")) assertTrue(heard, Hearing.understood(Hearing.tidy(heard)))
+        assertEquals("Hey Blu, YouTube खोलो.", Hearing.tidy("हे ब्लू, YouTube को."))
+        for (said in listOf("Rohan को.", "WhatsApp को बंद करो.", "Settings को खोलो.", "को.")) assertEquals(said, Hearing.tidy(said))
+        assertEquals("Brightness बढ़ाओ.", Hearing.tidy("Writness बढ़ाओ."))
+        assertEquals("The witness कम बोला.", Hearing.tidy("The witness कम बोला."))
+    }
+
+    @Test
+    fun theRequestIsWhatFollowsTheName() {
+        assertEquals("टॉर्च चालू करो.", Commands.own("Hey Blu, टॉर्च चालू करो.", "Freefall", true))
+        assertEquals("", Commands.own("Hey Blu।", "Freefall", true))
+        assertNull(Commands.own("टॉर्च चालू करो.", "Freefall", true))
+        assertEquals("टॉर्च चालू करो.", Commands.own("टॉर्च चालू करो.", "Freefall", false))
+        for (said in listOf("Hey, Blue.", "K Blue.", "Hey Blu।", "Hay blue!")) assertTrue(said, Commands.verifiedBluGreeting("hebrew", said, "Freefall", "hey blue"))
+        assertFalse(Commands.verifiedBluGreeting("the sky", "The sky is blue.", "Freefall", "hey blue"))
+    }
+
+    @Test
     fun oneLanguageNeedsNoGuess() {
         val script = Script(null, mapOf("ja" to "電卓を開いて。"))
         assertEquals(Heard("電卓を開いて。", "ja"), hear(listOf("ja"), script))
@@ -69,6 +119,8 @@ class HearingTest {
         assertEquals("Hey Blu, Calculator खोलो.", Hearing.tidy(" हे ब्लू, Calculator खोलो."))
         assertEquals("Hey Blu calculator खोलो", Hearing.tidy("अरे blue calculator खोलो"))
         assertEquals("हे भगवान", Hearing.tidy("हे भगवान"))
+        assertEquals("Hey Blu, WhatsApp खोलो.", Hearing.tidy("हिबलू, WhatsApp खोलो."))
+        assertEquals("A blue shirt", Hearing.tidy("A blue shirt"))
     }
 
     @Test
@@ -94,11 +146,11 @@ class HearingTest {
     @Test
     fun theFewestFilesCoverEveryLanguage() {
         fun files(vararg spoken: String) = SpeechPacks.cover(spoken.toList()).map { it.name }
-        assertEquals(listOf("en-es-it-pt"), files("en"))
+        assertEquals(listOf("en"), files("en"))
         assertEquals(listOf("en-es-it-pt"), files("es", "en"))
         assertEquals(listOf("en-ru-uk"), files("ru", "en"))
         assertEquals(listOf("en-fa"), files("fa", "en"))
-        assertEquals(setOf("hi-mr-ur", "en-es-it-pt"), files("hi", "en").toSet())
+        assertEquals(setOf("hi-mr-ur", "en"), files("hi", "en").toSet())
         assertTrue(SpeechPacks.LANGUAGE in SpeechPacks.needed(listOf("hi", "en")))
         assertEquals(1, SpeechPacks.needed(listOf("en")).size)
         for (code in SpeechPacks.languages) assertTrue(code, SpeechPacks.cover(listOf(code)).single().languages.contains(code))
@@ -126,13 +178,6 @@ class HearingTest {
             "Rohan को WhatsApp पर मैसेज भेजो कि मैं 10 मिनट लेट आऊंगा.",
         )
         for (line in lines) assertTrue(line, Hearing.understood(line))
-    }
-
-    @Test
-    fun onlyWordsForSomeoneElseGetASecondListener() {
-        assertTrue(VoiceRoute.message("Send a message to Omar on WhatsApp saying I will be late"))
-        assertTrue(VoiceRoute.message("Omar को WhatsApp पर मैसेज भेजो कि मैं रास्ते में हूँ"))
-        for (said in listOf("open the calculator", "torch on करो", "search for shoes on Amazon", "what is the capital of Peru")) assertFalse(said, VoiceRoute.message(said))
     }
 
     @Test
@@ -187,7 +232,7 @@ class HearingTest {
             File(dir, "voice-015").mkdirs()
             val old = File(dir, "voice-015/commands.bin").apply { writeText("old") }
             packs.tidy(listOf("en"))
-            assertFalse(old.exists() || packs.file(SpeechPacks.all[0]).exists())
+            assertFalse(old.exists() || packs.file(SpeechPacks.cover(listOf("hi")).single()).exists())
             assertTrue(packs.heard(listOf("en")))
             println("LIVE ${File(dir, "hearing").list()!!.toList()} ${steps.size} steps")
         } finally {

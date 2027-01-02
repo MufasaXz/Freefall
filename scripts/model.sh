@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p app/model
 
 # Speech recognition on the phone. Git checks the pinned commit. Its models are left out: the app downloads those.
-speech=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+speech=8fe38ebb62eb4a3e20956a19eebe41331d333bcf
 if [ "$(git -C app/model/tinyasr rev-parse HEAD 2>/dev/null)" != "$speech" ]; then
     rm -rf app/model/tinyasr
     git init -q app/model/tinyasr

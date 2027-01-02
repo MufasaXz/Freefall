@@ -65,7 +65,7 @@ class VoicePacksTest {
             if (!live) {
                 for ((p, name) in
                     (VoicePacks.Pack.entries + SpeechPacks.needed(listOf("hi", "en"))).zip(
-                        listOf("voice.zip", "voice.tar.bz2", "india.zip", "tinylid.bin.gz", "hi-mr-ur.tzf.gz", "en-es-it-pt.tzf.gz")
+                        listOf("voice.zip", "voice.tar.bz2", "india.zip", "tinylid.bin.gz", "hi-mr-ur.tzf.gz", "en.tzf.gz")
                     )) {
                     File(source, name).copyTo(File(dir, "${p.key}.partial"))
                 }

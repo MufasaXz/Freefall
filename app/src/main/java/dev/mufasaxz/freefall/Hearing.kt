@@ -9,7 +9,10 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 
 /** What was said and the language it was said in. */
-internal data class Heard(val words: String, val language: String)
+internal data class Heard(val words: String, val language: String) {
+    /** Not English, so what an English model made of the same sound means nothing. */
+    val foreign get() = language !in setOf("en", "hi") || Hearing.hindi(words)
+}
 
 /** Listens to one finished recording. Every call comes from the same thread. */
 internal interface Ears {
@@ -154,9 +157,13 @@ internal class Hearing(
         val heard = Heard(tidy(ears.words(clip, best)), best)
         // A few short words can belong to any language. The one that makes a request out of them is right.
         if (sure || spoken.size < 2 || understood(heard.words)) return heard
+        // The Hindi model keeps English words in English letters. Hindi letters mean that it was Hindi.
+        if (best == "hi" && spoken.all { it == "hi" || it == "en" } && hindi(heard.words)) return heard
         val next = guess?.first?.takeIf { it != best } ?: spoken.first { it != best }
         val other = Heard(tidy(ears.words(clip, next)), next)
-        return if (understood(other.words) || heard.words.isBlank()) other else heard
+        // The Hindi model follows short English requests. Longer English belongs to the English model.
+        val english = best == "hi" && next == "en" && guess?.first == "en" && !hindi(heard.words) && other.words.isNotBlank()
+        return if (english || understood(other.words) || heard.words.isBlank()) other else heard
     }
 
     companion object {
@@ -167,9 +174,21 @@ internal class Hearing(
         private fun first(spoken: List<String>, guess: String? = null) =
             "hi".takeIf { it in spoken && (guess == null || guess == "hi" || guess == "en") } ?: guess ?: spoken.first()
 
-        private val name = Regex("""^(?:हे|है|अरे|ओके|हाय|हेलो|हैलो)[, ]+(?:ब्लू|ब्लु|blu|blue)(?=[ ,.!?।]|$)""", RegexOption.IGNORE_CASE)
+        private val name = Regex("""^(?:(?:हे|है|हेय|ए|अरे|ओके|हाय|हेलो|हैलो)[, ]+(?:ब्लू|ब्लु|ब्रू|blu|blue)|(?:हि|हे)(?:ब्लू|ब्लु|बलू))(?=[ ,.!?।]|$)""", RegexOption.IGNORE_CASE)
 
-        fun tidy(words: String) = words.trim().replaceFirst(name, "Hey Blu").take(1500)
+        fun hindi(words: String) = words.any { it in '\u0900'..'\u097f' && it != '।' }
+
+        /** The models write this name as it sounds: “HatsApp खोलो”, “Open what’s app?” */
+        private val whatsApp = Regex("""\b(?:h|w|wh)at['’]?s[ -]?app\b""", RegexOption.IGNORE_CASE)
+
+        /** A quick खोलो after an app loses its end. “WhatsApp को” alone is no sentence, so nothing else can be meant. */
+        private val opened =
+            Regex("""^((?:Hey Blu[,.!]? )?(?:WhatsApp|Telegram|Instagram|YouTube|Spotify|Amazon|Flipkart|PhonePe|Google Pay|Gmail|Google Maps|Chrome|Play Store|Settings|Calculator|Camera|Gallery|कैमरा|गैलरी)) (?:को|खो|खोल)[.।!]?$""", RegexOption.IGNORE_CASE)
+
+        private val brightness = Regex("""\b(?:wr|br)ite?ness(?= (?:बढ़|कम|ज़्यादा|फुल|full))""", RegexOption.IGNORE_CASE)
+
+        fun tidy(words: String) =
+            words.trim().replaceFirst(name, "Hey Blu").replace(whatsApp, "WhatsApp").replace(opened, "$1 खोलो.").replace(brightness, "Brightness").take(1500)
 
         fun understood(words: String): Boolean {
             if (words.isBlank()) return false

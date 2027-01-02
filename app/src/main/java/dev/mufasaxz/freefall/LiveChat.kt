@@ -8,7 +8,6 @@ import android.os.SystemClock
 import dev.mufasaxz.freefall.control.CloudVoice
 import dev.mufasaxz.freefall.control.LiveTalk
 import dev.mufasaxz.freefall.control.LocalVoice
-import dev.mufasaxz.freefall.control.SpeechLanguage
 import dev.mufasaxz.freefall.control.SpeechFocus
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
@@ -386,14 +385,12 @@ internal class LiveChat(
     }
 
     companion object {
-        /** Null when a connected assistant already hears by itself, or the phone has no speech service. */
+        /** Null without a connected assistant or the languages on this phone. */
         fun phone(sky: Sky): ((LiveChat) -> suspend () -> String?)? {
-            if (android.os.Build.VERSION.SDK_INT < 31 || CloudVoice.listens || !sky.hearing.ready && !sky.prefs.getBoolean("androidSpeech", true)) return null
+            if (android.os.Build.VERSION.SDK_INT < 31 || !sky.hearing.ready) return null
             if (dev.mufasaxz.freefall.control.BluControl.accountName == null) return null
-            if (!sky.hearing.ready && !android.speech.SpeechRecognizer.isRecognitionAvailable(sky)) return null
             return { chat ->
-                val voice = LocalVoice(sky, network = true, backup = true)
-                voice.language = requireNotNull(SpeechLanguage.parse(if (sky.indianEnglish) "en-IN" else "en-US"));
+                val voice = LocalVoice(sky);
                 { chat.sentence(voice) }
             }
         }

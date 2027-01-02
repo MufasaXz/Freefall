@@ -78,6 +78,52 @@ class WakeCommandTest {
         }
     }
 
+    /** [name] is where the wake decoder heard the name end. */
+    private fun own(words: String, name: Int, key: String = "hey blue", wake: String = "Freefall") =
+        WakeCommand.parse(frame(words, key).copy(named = name), wake, 96000, false, local = true)
+
+    @Test
+    fun theNameCountsWhenTheGeneralDecoderWritesSomethingLikeIt() {
+        // All of these were written for a clear “Hey Blu” by different voices.
+        for (said in listOf("i blew", "hebrew", "he blew", "hey do", "a blue", "hi below", "halo blue", "hey lou blue", "hey"))
+            assertEquals(said, WakeCommand.Greeting, own(said, 1600 + 4800 * said.split(" ").size))
+        assertEquals(WakeCommand.Greeting, own("hey free fall", 16000, "hey free fall"))
+        assertNull(own("i blew", 11200, wake = "Nova"))
+        assertNull(own("i blew", 0))
+    }
+
+    @Test
+    fun aHindiRequestAfterTheNameIsLeftToThePhonesOwnRecognizer() {
+        assertEquals(WakeCommand.Speech(11200, 96000), own("i blew mary photo gallery the cow", 11200, "hey blue [unk]"))
+        assertEquals(WakeCommand.Speech(11200, 96000), own("hey blue dodge challenger crew", 11200, "hey blue [unk]"))
+        // The same words never leave the phone as a recording.
+        assertNull(request(frame("i blew mary photo gallery the cow").copy(named = 11200)))
+    }
+
+    @Test
+    fun ordinaryTalkThatSoundsLikeTheNameIsNotARequest() {
+        assertNull(own("day by day live and class threatened", 11200, "hey blue free [unk]"))
+        assertNull(own("most of the wife of the hebrew family", 30400, "hey blue falling"))
+        assertNull(own("in her click career", 20800))
+    }
+
+    @Test
+    fun theWakeDecoderSaysWhereTheNameEnds() {
+        fun cue(words: String, sure: Double = 1.0) = words.split(" ").mapIndexed { i, word -> SpokenWord(word, 4800 * i, 4800 * (i + 1), sure) }
+        assertEquals(9600, WakeCommand.named("hey blue [unk]", cue("hey blue [unk]")))
+        assertEquals(14400, WakeCommand.named("hey free fall", cue("hey free fall")))
+        assertEquals(14400, WakeCommand.named("hey blue blue", cue("hey blue blue")))
+        assertEquals(0, WakeCommand.named("[unk] hey blue", cue("[unk] hey blue")))
+        assertEquals(0, WakeCommand.named("hey blue", cue("hey blue", .4)))
+        assertEquals(0, WakeCommand.named("hey blue", emptyList()))
+    }
+
+    @Test
+    fun aGreetingLeavesAtLeastTenSecondsToSpeak() {
+        assertTrue(WakeCommand.NEXT_COMMAND_MS >= 10_000L)
+        for (on in listOf(true, false)) assertTrue(Session.followUp(on) >= 10_000L)
+    }
+
     @Test
     fun onlyACommandCanUseTheOneShotGreetingWindow() {
         val next = frame("please search for a laptop", "[unk]")

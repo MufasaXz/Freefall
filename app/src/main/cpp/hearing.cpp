@@ -84,7 +84,8 @@ Java_dev_mufasaxz_freefall_PhoneEars_decode(JNIEnv* env, jobject, jlong model, j
     char why[256] = "";
     auto* f = tinyasr_file_new(reinterpret_cast<tinyasr_models*>(model), text(env, language).c_str(), 0, why, sizeof why);
     if (!f) return nullptr;
-    tinyasr_file_set_context(f, text(env, hints).c_str(), nullptr, nullptr, 0);
+    // The default of 1.5 writes an app into the silence after “Hey Blu”. This still helps a name that was said.
+    tinyasr_file_set_context(f, text(env, hints).c_str(), nullptr, nullptr, .7f);
     auto audio = samples(env, pcm);
     tinyasr_file_push(f, audio.data(), audio.size());
     tinyasr_file_finish(f);

@@ -214,8 +214,7 @@ class ControlService : AccessibilityService() {
     }
 
     private fun phoneVoice(): LocalVoice {
-        val online = getSharedPreferences("setup", 0).getBoolean("androidSpeech", true)
-        return LocalVoice(this, online && android.speech.SpeechRecognizer.isRecognitionAvailable(this), backup = online)
+        return LocalVoice(this)
     }
 
     internal fun open(voice: LocalVoice = phoneVoice(), initialGoal: String? = null, listen: Boolean = false) {

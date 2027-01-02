@@ -166,11 +166,6 @@ class Sky : Application() {
             dev.mufasaxz.freefall.control.BluControl.accessGuide = { activity ->
                 AccessGuide.open(activity, true)
             }
-            dev.mufasaxz.freefall.control.BluControl.startTap = { listener ->
-                val tap = VoiceTap(this, listener, done = listener::finish)
-                tap.start()
-                tap::stop
-            }
             dev.mufasaxz.freefall.control.BluControl.microphoneChanged = {
                 session?.bluMicrophone(it)
             }
@@ -253,6 +248,22 @@ class Sky : Application() {
                 }
             }
     }
+
+    internal val fetchingHearing
+        get() = fetching?.isActive == true
+
+    /** The megabytes that the languages someone speaks still need. */
+    internal fun missingHearing() = VoicePacks(filesDir).let { packs ->
+        if (packs.heard(spoken)) 0 else (SpeechPacks.needed(spoken).filterNot(packs::installed).sumOf { it.size } / 1_000_000 + 1).toInt()
+    }
+
+    /** Why nobody can be heard right now. Only one recognizer turns speech into words. */
+    internal fun hearingNote() =
+        when {
+            fetchingHearing -> "Downloading your languages. Try again in a moment."
+            missingHearing() > 0 -> "Open Freefall and tap the microphone to download your languages."
+            else -> "Speech couldn’t start. Restart Freefall and try again."
+        }
 
     /** Replies in Hindi. Requests can still be made in English, Hindi or both. */
     val hindi
@@ -427,6 +438,11 @@ class Sky : Application() {
 }
 
 class Session : Service() {
+    internal companion object {
+        /** How long Blu listens when nobody speaks. */
+        fun followUp(on: Boolean) = if (on) 45_000L else 12_000L
+    }
+
     val sky
         get() = application as Sky
 
@@ -734,28 +750,19 @@ class Session : Service() {
         speech: WakeCommand.Speech,
         clip: ShortArray,
     ): String? = coroutineScope {
-        // Bound time spent waiting for a network before using the local decoder.
+        // Bound the time a slow phone or a slow translation may take.
         val timeout = launch {
-            delay(if (sky.muse.preferred) 9500 else 6200)
+            delay(9500)
             client.cancel()
         }
         try {
-            val indian = sky.indianEnglish
             withContext(Dispatchers.IO) {
-                val network = getSystemService(android.net.ConnectivityManager::class.java)
-                if (
-                    !client.local && network
-                        .getNetworkCapabilities(network.activeNetwork)
-                        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) !=
-                        true
-                )
-                    return@withContext null
                 val selected = clip.copyOfRange(speech.start, speech.end)
                 val prepared = SpeechClip.prepare(selected)
                 try {
                     ensureActive()
                     if (!sky.unlocked || !client.validRecording()) return@withContext null
-                    client.transcribe(prepared, indian)
+                    client.transcribe(prepared)
                 } finally {
                     selected.fill(0)
                     if (prepared !== selected) prepared.fill(0)
@@ -782,7 +789,7 @@ class Session : Service() {
     }
 
     private val followUpMs
-        get() = if (sky.prefs.getBoolean("followUp", true)) 45000L else 12000L
+        get() = followUp(sky.prefs.getBoolean("followUp", true))
 
     private val speechFocus by lazy { dev.mufasaxz.freefall.control.SpeechFocus(this) { pause() } }
 
@@ -836,9 +843,8 @@ class Session : Service() {
 
     private fun startLive() {
         if (sky.live != null || !sky.unlocked || Build.VERSION.SDK_INT < 31) return
-        val client = dev.mufasaxz.freefall.control.CloudVoice()
         lateinit var next: LiveChat
-        next = LiveChat(sky, client::talk, client::validRecording, replies::answer, if (client.talks) null else LiveChat.phone(sky)) { endLive(next, it) }
+        next = LiveChat(sky, { null }, speak = replies::answer, phone = LiveChat.phone(sky)) { endLive(next, it) }
         // The wake phrase gives up the microphone first.
         dev.mufasaxz.freefall.control.CloudVoice.microphone(next, true)
         sky.live = next
@@ -892,6 +898,23 @@ class Session : Service() {
         sky.update()
     }
 
+    private var written: Job? = null
+    private var writeAt = 0L
+
+    /** The words so far, in the language that is spoken. A slow phone shows them less often, never later. */
+    private fun showWords(audio: UtteranceBuffer, now: Long) {
+        if (written?.isActive == true || now < writeAt || audio.size < 9600) return
+        val said = audio.copy()
+        val version = inputVersion
+        written =
+            scope.launch {
+                val words = try { sky.hearing.words(said)?.words } finally { said.fill(0) }
+                val spent = SystemClock.elapsedRealtime() - now
+                writeAt = now + spent + maxOf(350L, spent * 3)
+                if (words != null && version == inputVersion && sky.active && decodeJob?.isActive != true) sky.show(words)
+            }
+    }
+
     private fun hear(frame: Transcript, audio: UtteranceBuffer) {
         if (locked || !ready || !sky.unlocked || sky.session !== this) return
         val (phrase, key, partial) = frame
@@ -941,26 +964,33 @@ class Session : Service() {
                 sky.syncStatus()
             }
             if (now < awakeUntil) awakeUntil = now + followUpMs
+            if (sky.hearing.ready) {
+                // The wake model turns Hindi into English nonsense, so the phone’s own recognizer writes the words.
+                if (text.isNotEmpty() && now < awakeUntil) showWords(audio, now)
+                else if (sky.status != "Listening…") sky.show("Listening…")
+                return
+            }
             if (text == lastPartial && sky.status == "Listening…") return
             lastPartial = text
             sky.show(text.ifEmpty { "Listening…" })
             return
         }
         lastPartial = ""
+        written?.cancel()
         val pending =
             afterGreeting?.takeIf { now < greetingUntil && now < awakeUntil && it.validRecording() }
         cancelDecoding()
         // The wake model caught the name, or a request was expected.
         val called =
             if (!recover && audio.hasSpeech()) WakeCommand.parse(frame, sky.wake, audio.size, pending != null) else null
-        val shared = called.takeIf { sky.muse.preferred || dev.mufasaxz.freefall.control.CloudVoice.listens }
         // The phone’s own recognizer may hear every request, also in languages the wake model can’t write.
         val request =
-            shared
-                ?: if (sky.hearing.ready && !recover && !verify && audio.hasSpeech())
-                    WakeCommand.parse(frame, sky.wake, audio.size, pending != null || now < awakeUntil, local = true)
-                else null
-        val client = if (request != null) pending?.takeIf { shared != null } ?: VoiceRoute(sky, cloud = shared != null, translate = called != null) else null
+            if (sky.hearing.ready && !recover && audio.hasSpeech())
+                WakeCommand.parse(frame, sky.wake, audio.size, pending != null || now < awakeUntil, local = true)
+            else null
+        // Words right after the name are meant for Blu, so a connected model may translate them as text.
+        val meant = called != null || verify || pending != null
+        val client = if (request != null) VoiceRoute(sky, translate = meant) else null
         val newWake = now >= awakeUntil
         arm()
         // A tentative wake must not grant a follow-up window before the second pass confirms it.
@@ -1010,6 +1040,7 @@ class Session : Service() {
         decodeJob =
             scope.launch {
                 var online: String? = null
+                var own: Heard? = null
                 val raw =
                     try {
                         val cloud =
@@ -1025,7 +1056,7 @@ class Session : Service() {
                             val prefix = if (named) phrase.removeSuffix(text) else ""
                             online = Commands.tapRequest(cloud, sky.wake)
                             prefix + online
-                        } else sky.hearing.words(clip)?.words
+                        } else sky.hearing.words(clip)?.also { own = it }?.words
                     } finally {
                         clip.fill(0)
                         if (activeRecognition === client) activeRecognition = null
@@ -1034,10 +1065,16 @@ class Session : Service() {
                 ensureActive()
                 if (!sky.unlocked || sky.session !== this@Session || !sky.active) return@launch
                 val action =
-                    if (online != null) Commands.online(text, online)
-                    else sky.engine.refine(text, second, named)
+                    when {
+                        online != null -> if (client?.foreign == true) online else Commands.online(text, online)
+                        own?.foreign == true -> Commands.own(raw.orEmpty(), sky.wake, verify && request == null).orEmpty()
+                        // Nobody understood it. What the wake model guessed only counts as a plain request.
+                        client != null && raw.isNullOrBlank() && !Hearing.understood(text) -> ""
+                        else -> sky.engine.refine(text, second, named)
+                    }
                 if (
                     verify &&
+                        request == null &&
                         action.isBlank() &&
                         text.isBlank() &&
                         !Commands.verifiedBluGreeting(phrase, second, sky.wake, key) &&
@@ -1050,6 +1087,11 @@ class Session : Service() {
                     return@launch
                 }
                 arm()
+                if (verify && action.isBlank()) {
+                    // The name was confirmed a moment later. The request may still follow.
+                    afterGreeting = VoiceRoute(sky)
+                    greetingUntil = SystemClock.elapsedRealtime() + WakeCommand.NEXT_COMMAND_MS
+                }
                 if (action.isBlank()) sky.show("Listening…")
                 else if (action in Commands.stop) sky.engine.run(action)
                 else if (recover && DrawingRequest.parse(action) == null) {

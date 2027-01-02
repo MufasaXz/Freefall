@@ -18,7 +18,6 @@ object BluControl {
         fun finish(text: String?, error: String)
     }
     var accessGuide: ((android.app.Activity) -> Unit)? = null
-    var startTap: ((TapListener) -> (() -> Unit))? = null
     var microphoneChanged: ((Boolean) -> Unit)? = null
     val usingMicrophone get() = captures.isNotEmpty()
 

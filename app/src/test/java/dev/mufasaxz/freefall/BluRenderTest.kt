@@ -389,7 +389,7 @@ class BluRenderTest {
         }
         press("Connect Gemini")
         draw("gemini")
-        assertFalse(all(root).filterIsInstance<android.widget.CompoundButton>().single { it.text == "Listen with Gemini" }.isChecked)
+        assertTrue("Only the phone listens", all(root).filterIsInstance<android.widget.CompoundButton>().none { it.text.startsWith("Listen") })
         val field = all(root).filterIsInstance<android.widget.EditText>().single()
         assertFalse(field.isSaveEnabled)
         assertTrue(
@@ -934,7 +934,7 @@ class BluRenderTest {
             render("gemini-connected", 720, 1536, root::draw)
             val switches = all(root).filterIsInstance<android.widget.CompoundButton>().associate { it.text.toString() to it.isChecked }
             assertEquals(true, switches["Speak with Gemini"])
-            assertEquals(false, switches["Listen with Gemini"])
+            assertTrue("Only the phone listens", switches.keys.none { it.startsWith("Listen") })
         } finally {
             dev.mufasaxz.freefall.control.CloudVoice.disconnect()
             host.pause().stop().destroy()

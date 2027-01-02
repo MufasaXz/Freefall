@@ -57,7 +57,6 @@ class Main : ComponentActivity() {
     private var floatLabel: TextView? = null
     private var floatRequested = false
     private var transcript: TextView? = null
-    private var direct: dev.mufasaxz.freefall.control.LocalVoice? = null
     private var oneShot: Replies? = null
     private var spokenTurn = false
 
@@ -234,7 +233,7 @@ class Main : ComponentActivity() {
     internal fun chatWithBlu(question: String, spoken: Boolean = false) {
         val pane = beginChat(question) ?: return
         val turn = chatTurn
-        pane.session.ask(lifecycleScope, question, spoken) { reply ->
+        pane.session.ask(lifecycleScope, question) { reply ->
             if (turn == chatTurn && pane === chat && canChat) {
                 if (pane.session.shareableReply) sky.recent.text(reply)
                 pane.finish(reply)
@@ -1555,7 +1554,7 @@ class Main : ComponentActivity() {
         }
         val ready = session?.ready == true
         val live = session?.listening == true
-        val talking = direct?.isListening == true || voiceTap != null || sky.live?.working == false
+        val talking = voiceTap != null || sky.live?.working == false
         val active =
             sky.active || talking || modelRequest?.busy == true || sky.engine.sketching || replying
         val thinking =
@@ -1930,7 +1929,6 @@ class Main : ComponentActivity() {
                 sky.active ||
                 sky.engine.working ||
                 voiceTap != null ||
-                direct?.isListening == true ||
                 modelRequest?.busy == true ||
                 !prefs.getBoolean("setupSpeech", true) ||
                 getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -2724,8 +2722,8 @@ class Main : ComponentActivity() {
         fun send() {
             val words = entry.text.toString().trim()
             if (words.isEmpty()) {
-                if (voiceTap != null || direct?.isListening == true) {
-                    voiceTap?.finish() ?: direct?.finish()
+                if (voiceTap != null) {
+                    voiceTap?.finish()
                 } else listenOnce()
                 return
             }
@@ -3214,15 +3212,12 @@ class Main : ComponentActivity() {
     private fun stopInput() {
         hearing?.let(main::removeCallbacks)
         hearing = null
-        main.removeCallbacksAndMessages(quickEnd)
         voiceTap?.stop()
         voiceTap = null
         router?.cancel()
         router = null
         verification?.cancel()
         verification = null
-        direct?.cancel()
-        direct = null
         sky.level = 0f
         cancelModel()
     }
@@ -3272,7 +3267,6 @@ class Main : ComponentActivity() {
         sky.engine.run(command, voiceFirst = command)
     }
 
-    private val quickEnd = Any()
     private val talkPages = setOf("home", "lesson")
 
     /** The latest request on Home was spoken, so its follow-up can be spoken too. */
@@ -3291,7 +3285,7 @@ class Main : ComponentActivity() {
             object : Runnable {
                 override fun run() {
                     if (hearing !== this || sky.ui !== this@Main || !sky.unlocked || page !in talkPages) return
-                    if (voiceTap != null || direct != null || !editor?.text.isNullOrBlank()) return
+                    if (voiceTap != null || !editor?.text.isNullOrBlank()) return
                     val time = SystemClock.elapsedRealtime() - from
                     if (time < 12_000 && (time < 500 || oneShot?.speaking == true)) {
                         main.postDelayed(this, 120)
@@ -3340,7 +3334,7 @@ class Main : ComponentActivity() {
             !sky.muse.preferred &&
             prefs.getBoolean("liveTalk", true) &&
             SystemClock.elapsedRealtime() >= liveRest &&
-            (CloudVoice().talks || LiveChat.phone(sky) != null)
+            LiveChat.phone(sky) != null
 
     private fun listenOnce() {
         if (example != null) heard("")
@@ -3357,86 +3351,41 @@ class Main : ComponentActivity() {
             }
             return
         }
-        if (sky.muse.preferred || CloudVoice.listens || sky.hearing.ready) {
-            request(listOf(RECORD_AUDIO)) {
-                if (!sky.unlocked || sky.ui !== this || page !in talkPages || voiceTap != null)
-                    return@request
-                if (!granted(RECORD_AUDIO))
-                    return@request sky.show("Allow microphone access to speak.")
-                prepareSpeech()
-                val tap =
-                    VoiceTap(sky) { words, detail ->
-                        voiceTap = null
-                        if (sky.ui === this && page in talkPages && sky.unlocked) {
-                            if (!words.isNullOrBlank()) {
-                                missed = 0
-                                submitVoice(words)
-                            } else if (!detail.startsWith("No clear speech") || !sayAgain()) sky.show(detail)
-                        }
-                    }
-                voiceTap = tap
-                tap.start()
-            }
-            return
-        }
-        // The phone's full speech service follows accents better than the small wake model.
-        val online = prefs.getBoolean("androidSpeech", true)
-        val useNetwork = online && android.speech.SpeechRecognizer.isRecognitionAvailable(this)
-        if (!useNetwork && sky.session?.ready == true) {
-            endSpeech()
-            return voice(true)
-        }
-        val voice = dev.mufasaxz.freefall.control.LocalVoice(this, useNetwork, backup = online)
-        if (!voice.isAvailable()) {
-            if (!prefs.getBoolean("handsFree", false)) showPage("access") else voice(true)
-            return
-        }
+        if (!sky.hearing.ready) return fetchHearing()
         request(listOf(RECORD_AUDIO)) {
-            if (page !in talkPages || !sky.unlocked || isDestroyed) return@request
-            if (!granted(RECORD_AUDIO)) return@request sky.show("Allow microphone access to speak.")
-            voice.language =
-                requireNotNull(
-                    dev.mufasaxz.freefall.control.SpeechLanguage.parse(
-                        if (sky.indianEnglish) "en-IN" else "en-US"
-                    )
-                )
+            if (!sky.unlocked || sky.ui !== this || page !in talkPages || voiceTap != null)
+                return@request
+            if (!granted(RECORD_AUDIO))
+                return@request sky.show("Allow microphone access to speak.")
             prepareSpeech()
-            direct = voice
-            voice.start(
-                object : dev.mufasaxz.freefall.control.LocalVoice.Feedback {
-                    override fun ready() = sky.show("Listening…")
-
-                    override fun level(rmsDb: Float) {
-                        sky.level = ((rmsDb + 2) / 12).coerceIn(0f, 1f)
+            val tap =
+                VoiceTap(sky) { words, detail ->
+                    voiceTap = null
+                    if (sky.ui === this && page in talkPages && sky.unlocked) {
+                        if (!words.isNullOrBlank()) {
+                            missed = 0
+                            submitVoice(words)
+                        } else if (!detail.startsWith("No clear speech") || !sayAgain()) sky.show(detail)
                     }
-
-                    override fun processing() = sky.show("Understanding…")
-                },
-                { words ->
-                    sky.show(words)
-                    // A finished command starts now instead of after the service’s own long pause.
-                    main.removeCallbacksAndMessages(quickEnd)
-                    QuickEnd.wait(words)?.let { pause ->
-                        main.postDelayed({ if (direct === voice) voice.finish() }, quickEnd, pause)
-                    }
-                },
-                { request ->
-                    main.removeCallbacksAndMessages(quickEnd)
-                    direct = null
-                    sky.level = 0f
-                    missed = 0
-                    submitVoice(request)
-                },
-                { error ->
-                    direct = null
-                    sky.level = 0f
-                    val unclear =
-                        error == getString(dev.mufasaxz.freefall.control.R.string.voice_error_empty)
-                    if (!unclear || !sayAgain()) sky.show("$error Set up offline voice in Settings.")
-                },
-            )
-            if (voice.isListening) sky.show("Listening…")
+                }
+            voiceTap = tap
+            tap.start()
         }
+    }
+
+    /** Nothing else can hear a request, so a tap on the microphone offers the missing languages. */
+    private fun fetchHearing() {
+        val size = sky.missingHearing()
+        if (size == 0 || sky.fetchingHearing) return sky.show(sky.hearingNote())
+        AlertDialog.Builder(this)
+            .setTitle("Download your languages?")
+            .setMessage("Blu needs ${sky.spoken.joinToString(" and ") { SpeechPacks.title(it).substringAfter("  ·  ") }} on this phone to understand you. That is $size MB, once, and may use mobile data.")
+            .setPositiveButton("Download") { _, _ ->
+                sky.prepareHearing(asked = true)
+                sky.show("Downloading your languages…")
+            }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private var selectedCard = ProviderChoice.GEMINI
@@ -3796,7 +3745,7 @@ class Main : ComponentActivity() {
         }
         val field = secret("Paste your $name key")
         text("Your key is saved encrypted on this phone until you disconnect.", 14)
-        text("Your phone understands speech itself. Until your languages are downloaded, mic taps use Android’s speech service, which may process audio online.", 14)
+        text("Your phone turns your speech into words by itself.", 14)
         val feedback = text("", 14, accent)
         button("Connect $name", true) {
             if (router != null) return@button
@@ -3868,7 +3817,7 @@ class Main : ComponentActivity() {
                 showPage("muse")
             }
             text(
-                "Blu sends requests and voice notes to your paired Muse. Wake detection stays on this phone.",
+                "Blu sends your requests to your paired Muse as text. Your voice stays on this phone.",
                 14,
                 gap = 0,
             )
@@ -3894,7 +3843,7 @@ class Main : ComponentActivity() {
             return
         }
         text(
-            "Pair your Muse account for voice, chat and tasks. Muse receives your requests and voice notes first.",
+            "Pair your Muse account for voice, chat and tasks. Muse receives your requests first, as text.",
             15,
         )
         button("Scan Muse Pair QR", true) {
@@ -4015,7 +3964,7 @@ class Main : ComponentActivity() {
         if (!backup && (if (google) standbySetup("Gemini") else standbySetup("OpenAI", "ChatGPT"))) return
         val company = if (google) "Google" else "OpenAI"
         val disclosure =
-            "Your phone understands you by itself. $company receives Blu’s replies to speak them, and your voice only if you let $name listen too. API fees may apply."
+            "Your phone turns your speech into words by itself. $company receives Blu’s replies to speak them, and your voice only while you use Live voice and screen. API fees may apply."
         if (CloudVoice.provider == provider && !backup) {
             text("${BluControl.keyModelName}  ·  This session", 16, accent)
             val spare = CloudVoice.backupProvider
@@ -4033,9 +3982,8 @@ class Main : ComponentActivity() {
             tag("VOICE")
             text(disclosure)
             switchRow("Speak with $name", CloudVoice.speaks) { CloudVoice.speak(it) }
-            switchRow("Listen with $name", CloudVoice.listens) { CloudVoice.listen(it) }
-            if (CloudVoice().talks || LiveChat.phone(sky) != null) {
-                liveSwitch("After a mic tap, Blu hears each sentence until you say stop or stay quiet for a minute.")
+            if (LiveChat.phone(sky) != null) {
+                liveSwitch("After a mic tap, your phone hears each sentence until you say stop or stay quiet for a minute.")
             }
             BluControl.live(this)?.let { live ->
                 button("Live voice and screen") { startActivity(live) }
@@ -4066,7 +4014,7 @@ class Main : ComponentActivity() {
                 awaitingChatGpt = true
                 startActivity(BluControl.chatGpt(this))
             }
-            text("Your phone understands speech itself. Until your languages are downloaded, mic taps use Android’s speech service, which may process audio online.", 14)
+            text("Your phone turns your speech into words by itself.", 14)
             tag("OR USE AN OPENAI KEY")
         }
         if (backup) {
@@ -4115,8 +4063,7 @@ class Main : ComponentActivity() {
                 }
         }
         val input = secret("Paste your $name key")
-        val opt = switchRow("Listen with $name", false) {}
-        text(disclosure, 14, gap = 0)
+        text(disclosure, 14)
         space()
         text(
             "$company receives requests and photos you send. Chat can include four turns from this connection. Your key is saved encrypted on this phone until you disconnect.",
@@ -4136,7 +4083,6 @@ class Main : ComponentActivity() {
                 input.text.clear()
                 getSystemService(InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
-                val listen = opt.isChecked
                 val client = CloudVoice(provider)
                 verification = client
                 notice.text = "Checking available models…"
@@ -4152,7 +4098,7 @@ class Main : ComponentActivity() {
                             return@runOnUiThread
                         verification = null
                         result
-                            .mapCatching { model -> client.connect(key, model, listen, backup) }
+                            .mapCatching { model -> client.connect(key, model, false, backup) }
                             .onSuccess {
                                 sky.show("")
                                 if (backup) {
@@ -4318,7 +4264,6 @@ class Main : ComponentActivity() {
                 }
                 if (
                     voiceTap != null ||
-                        direct?.isListening == true ||
                         modelRequest?.busy == true ||
                         replying
                 ) {
@@ -4363,7 +4308,7 @@ class Main : ComponentActivity() {
                     sky.show("")
                 }
             }
-            if (!it.isNullOrBlank() && (voiceTap != null || direct != null)) {
+            if (!it.isNullOrBlank() && voiceTap != null) {
                 stopInput()
                 sky.show("")
             }
@@ -4389,7 +4334,7 @@ class Main : ComponentActivity() {
                 }
             finish =
                 quiet(R.drawable.send, "Finish speaking") {
-                    voiceTap?.finish() ?: direct?.finish() ?: sky.show("Pause when you’re done.")
+                    voiceTap?.finish() ?: sky.show("Pause when you’re done.")
                 }
             level = { sky.level }
             place(plus, input, keyboard, finish, action)
@@ -4711,12 +4656,6 @@ class Main : ComponentActivity() {
             val voice = behavior
             voice.setting(R.drawable.mic, "Language", accentLabel()) { chooseAccent() }
             voice.setting(R.drawable.globe, "Languages you speak", spokenLabel()) { chooseSpoken() }
-            voice.setting(
-                R.drawable.wave,
-                "Online English speech",
-                "Use Android’s speech service when your languages aren’t on this phone. It may process audio online.",
-                "androidSpeech",
-            )
             behavior.setting(
                 R.drawable.mic,
                 "Keep listening after a task",

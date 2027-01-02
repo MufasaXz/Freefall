@@ -35,7 +35,6 @@ internal class BluChat(
     fun ask(
         scope: CoroutineScope,
         question: String,
-        spoken: Boolean = false,
         done: (String) -> Unit,
     ) {
         stop()
@@ -56,7 +55,7 @@ internal class BluChat(
                 val basic = instant ?: localAnswer(Commands.request(words))
                 val preferred =
                     if (instant != null) instant
-                    else if (safe && muse?.preferred == true) muse.answer(question, spoken) else null
+                    else if (safe && muse?.preferred == true) muse.answer(question) else null
                 ensureActive()
                 val online =
                     if (!preferred.isNullOrBlank()) preferred

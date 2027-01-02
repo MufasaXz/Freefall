@@ -173,15 +173,17 @@ class LocalVoice internal constructor(
     /** With [backup], a recognizer that cannot help hands over to the phone's other one, once. */
     constructor(context: Context, network: Boolean = false, backup: Boolean = false) : this(
         context::getString,
-        { if (own?.invoke() != null) true
+        { val app = own
+            if (app != null) app() != null
             else if (network) SpeechRecognizer.isRecognitionAvailable(context)
             else Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
-        { if (backup) androidInput(context, !network, false) else null },
-        { own?.invoke()?.let(::OwnInput) ?: androidInput(context, network, !backup) }
+        { if (backup && own == null) androidInput(context, !network, false) else null },
+        { val app = own
+            if (app != null) app()?.let(::OwnInput) else androidInput(context, network, !backup) }
     )
 
     companion object {
-        /** The app’s own recognizer, while it has the languages someone speaks. It goes before the phone’s service. */
+        /** The app’s own recognizer, or null from it while it lacks the languages someone speaks. Android’s service is then never used. */
         @Volatile var own: (() -> SpeechEngine?)? = null
 
         private fun androidInput(context: Context, network: Boolean, retry: Boolean): VoiceInput? = when {

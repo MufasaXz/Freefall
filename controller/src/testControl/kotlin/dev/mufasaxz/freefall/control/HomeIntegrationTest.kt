@@ -10,6 +10,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class HomeIntegrationTest {
+    @Test fun androidsServiceIsNeverUsedInPlaceOfTheAppsRecognizer() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val before = LocalVoice.own
+        try {
+            LocalVoice.own = { null }
+            val waiting = LocalVoice(context, network = true, backup = true)
+            assertFalse("The languages are still missing", waiting.isAvailable())
+            var error = ""
+            waiting.start({}, { fail("Nobody listened") }) { error = it }
+            assertEquals(context.getString(R.string.voice_error_engine), error)
+
+            var listened = 0
+            val engine = object : SpeechEngine {
+                override fun listen(events: SpeechEngine.Events) { listened++; events.result(null) }
+                override fun finish() = Unit
+                override fun cancel() = Unit
+            }
+            LocalVoice.own = { engine }
+            val voice = LocalVoice(context, network = true, backup = true)
+            assertTrue(voice.isAvailable())
+            voice.start({}, { fail("Nothing was said") }) { error = it }
+            assertEquals("No other recognizer gets a second try", 1, listened)
+            assertEquals(context.getString(R.string.voice_error_empty), error)
+        } finally {
+            LocalVoice.own = before
+        }
+    }
+
     @Test fun indianEnglishCarriesTheLocaleAndLocalBias() {
         val request = speechIntent("en-IN")
         assertEquals("en-IN", request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))

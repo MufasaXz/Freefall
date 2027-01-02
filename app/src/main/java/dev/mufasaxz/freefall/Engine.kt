@@ -1812,7 +1812,7 @@ class Engine(private val sky: Sky) {
         val chat = BluChat(sky.muse) { sky.hindi }
         spokenChat = chat
         sky.show("Thinking…")
-        chat.ask(scope, question, spoken) { answer ->
+        chat.ask(scope, question) { answer ->
             if (spokenChat === chat && sky.unlocked) {
                 spokenChat = null
                 if (ChatIntent.safe(question) && ChatIntent.safe(answer)) sky.generatedReply(answer)
