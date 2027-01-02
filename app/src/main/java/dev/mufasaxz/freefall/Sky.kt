@@ -28,6 +28,7 @@ class Sky : Application() {
         }
         if (Build.VERSION.SDK_INT >= 31) dev.mufasaxz.freefall.control.BluControl.prepare(this)
         dev.mufasaxz.freefall.control.root.RootAccess.initialize(this)
+        dev.mufasaxz.freefall.control.root.FastRootControl.warmUp(this)
         dev.mufasaxz.freefall.lsposed.LsposedBridge.initialize(this)
         // Typed tasks can run without the hands-free service. Drop their state on lock too.
         registerReceiver(
