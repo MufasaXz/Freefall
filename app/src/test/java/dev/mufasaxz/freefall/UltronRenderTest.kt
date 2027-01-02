@@ -27,11 +27,11 @@ class UltronRenderTest {
         return image
     }
 
-    private fun light(image: Bitmap, x: Float, y: Float, half: Int = 6): Double {
+    private fun light(image: Bitmap, x: Float, y: Float, half: Int = 6, channel: (Int) -> Int = Color::red): Double {
         val cx = (side * (.5f + .33f * x)).toInt()
         val cy = (side * (.5f + .33f * y)).toInt()
         var sum = 0.0
-        for (i in -half..half) for (j in -half..half) sum += Color.green(image.getPixel(cx + i, cy + j))
+        for (i in -half..half) for (j in -half..half) sum += channel(image.getPixel(cx + i, cy + j))
         return sum / ((2 * half + 1) * (2 * half + 1))
     }
 
@@ -56,11 +56,28 @@ class UltronRenderTest {
         }
         save("ultron-face.png", shots)
         val face = frame(core) { mask = 1f; anger = .5f }
-        for (x in listOf(-.31f, .31f)) assertTrue("eye at $x", light(face, x, -.1f) > 90)
-        assertTrue("The armour around the eyes is darker", light(face, .31f, -.1f) > 1.6 * light(face, .31f, .2f))
+        for (x in listOf(-.38f, .38f)) assertTrue("eye at $x", light(face, x, -.13f) > 150)
+        assertTrue("The armour around the eyes is darker", light(face, .38f, -.13f) > 1.6 * light(face, .38f, -.28f))
         val shut = frame(core) { mask = 1f }
         val open = frame(core) { mask = 1f; jaw = 1f }
         assertTrue("The mouth opens", light(open, .03f, .68f, 5) > light(shut, .03f, .68f, 5) + 20)
+    }
+
+    @Test
+    fun theFaceIsSteelWithRedLightInside() {
+        val core = NeuralCore()
+        frame(core) {}
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        val face = frame(core) { mask = 1f }
+        save("ultron-views.png", listOf(face, frame(core) { mask = 1f; yaw = -.45f }, frame(core) { mask = 1f; yaw = .45f; pitch = -.1f }, frame(core) { mask = 1f; jaw = .8f; anger = 1f }))
+        // The skull is steel. Only the haze behind it adds a little red.
+        assertTrue(light(face, 0f, -.75f, 20, Color::blue) > 25)
+        assertTrue(light(face, 0f, -.75f, 20, Color::blue) > .75 * light(face, 0f, -.75f, 20))
+        for (side in listOf(-1, 1)) {
+            assertTrue("The disc on the cheek glows red", light(face, .57f * side, .24f) > 2 * light(face, .57f * side, .24f, channel = Color::blue))
+            assertTrue("A prong stands beside the head", light(face, 1.05f * side, .07f, 8) > 20)
+            assertTrue("There is a gap between them", light(face, .86f * side, .07f, 3) < 20)
+        }
     }
 
     @Test
