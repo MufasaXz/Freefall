@@ -33,6 +33,9 @@ jobs:
       - name: Run root unit tests
         run: ./gradlew :controller:testDebugUnitTest --tests "dev.mufasaxz.freefall.control.root.*"
 
+      - name: Download voice models and runtime
+        run: bash scripts/model.sh
+
       - name: Build debug APK
         run: ./gradlew assembleDebug
 
